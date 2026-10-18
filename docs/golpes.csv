@@ -1,0 +1,13 @@
+id,nome,tipo,poder,efeito,descricao,quem_usa
+1,,Normal,,nenhum,,
+2,,Normal,,nenhum,,
+3,,Planta,,nenhum,,
+4,,Planta,,nenhum,,
+5,,Fogo,,nenhum,,
+6,,Fogo,,nenhum,,
+7,,Agua,,nenhum,,
+8,,Agua,,nenhum,,
+9,,Terra,,nenhum,,
+10,,Terra,,nenhum,,
+11,,Normal,0,agilidade propria sobe,,
+12,,Normal,0,agilidade do inimigo cai,,

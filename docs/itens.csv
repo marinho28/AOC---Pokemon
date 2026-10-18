@@ -1,0 +1,4 @@
+id,nome,efeito,preco,estoque_inicial
+1,Pokebola,captura selvagem se HP*4 < HP_max,30,5
+2,Pocao,cura 40% do HP maximo,50,2
+3,Revive,revive com metade do HP,150,0

@@ -1,0 +1,55 @@
+# Design do sistema de batalha
+
+Resumo das decisões do grupo (rascunho vivo). Itens marcados com (?) ainda precisam ser confirmados.
+
+## Tipos (5)
+Planta, Fogo, Água, Normal e Terra. Tabela no esquema do Pokémon (ver `tabela_tipos.csv`).
+- Tipos iguais resistem entre si (Planta, Fogo e Água contra o próprio tipo = ×½).
+- Normal não tem vantagem nem fraqueza.
+- Tipo duplo: soma as duas relações do alvo (cada uma vale -1, 0 ou +1) e aplica shift pelo total.
+
+## Criaturas (10)
+- 3 iniciais: 1 Planta, 1 Fogo, 1 Água (panda bebê, vulcão humanoide, tubarão humanoide).
+- 3 Normais, selvagens no bosque (nos gramados).
+- 2 de Terra, só no ginásio (não capturáveis).
+- 2 mistas: Normal/Planta e Normal/Água.
+- Sem evolução. Sprites feitos pelo grupo.
+
+## Encontro fixo no bosque
+- Uma das 2 mistas, sorteada, em batalha.
+- Se o jogador derrotar a criatura, não há segundo encontro.
+- Motivo: todo jogador ter um tipo forte contra Terra (Água ou Planta) no ginásio.
+
+## Batalha
+- Menu: Lutar, Time, Mochila, Capturar, Fugir (a Mochila pode ficar em Time ou em Capturar).
+- Time máximo: 4.
+- Máximo de 3 golpes por criatura: 1 Normal + 2 do tipo dela. Golpes de agilidade permitidos. Cerca de 12 golpes no total.
+- Ordem do turno pela agilidade (empate: o jogador). Golpes sobem ou derrubam a agilidade só durante a batalha.
+- Dano: `poder + ATQ - DEF` (mínimo 1), com ×2 / ×½ por shift conforme o tipo.
+- Variação pequena de dano e crítico de 1 em 16 (?). Sem erro de golpe. Sem bônus de mesmo tipo na v1.
+- Fuga: sempre possível contra selvagem, impossível contra treinador.
+- Efeitos de status (veneno etc.): só se sobrar tempo.
+
+## Níveis e XP
+- Iniciais começam no nível 5. Nível máximo 12.
+- Por nível: +4 HP e +1 nos demais status, igual para todas.
+- XP só ao derrotar: 5 × nível do inimigo.
+
+## Captura
+- Só contra selvagem, usando uma Pokébola.
+- Funciona quando `HP_atual * 4 < HP_max`. Sem sorteio.
+
+## Itens, loja e cura
+- Itens: Pokébola, Poção, Revive (ver `itens.csv`).
+- Poção cura 40% do HP máximo, calculado como `(HP_max * 51) >> 7`.
+- Revive devolve metade do HP.
+- Estoque inicial: Pokébolas dadas pelo professor (5?), 2 Poções no máximo, sem Revive (?).
+- 500 créditos no início, sem outra fonte de dinheiro. Preços sugeridos: Pokébola 30, Poção 50, Revive 150 (?).
+- Pokécenter com loja na cidade. A casa da mãe também cura de graça.
+- Se o time inteiro desmaiar: volta para a casa da mãe com HP cheio.
+
+## Em aberto
+- Nomes e conceito visual das 10 criaturas.
+- Times dos treinadores do bosque e do líder do ginásio (e níveis).
+- Onde cada selvagem aparece.
+- Ligação do modo pet com a batalha.
