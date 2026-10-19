@@ -4,3 +4,6 @@ __pycache__/
 *.pyc
 .obsidian/workspace*
 build/
+.vscode/
+*.dSYM/
+c/batalhas
