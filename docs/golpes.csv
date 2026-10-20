@@ -10,5 +10,5 @@ id,nome,tipo,poder,pp,nivel_aprende,efeito,descricao
 9,Tremeterra,Terra,7,8,7,nenhum,Faz o chão tremer e atinge o alvo com a força do impacto.
 10,Escavação Sísmica,Terra,5,20,5,nenhum,Cava rápido e surge de baixo do alvo.
 11,Maratona,Normal,0,10,5,agilidade propria sobe,Aquece o corpo e aumenta a própria agilidade.
-12,Preguiçinha,Normal,0,10,5,agilidade do inimigo cai,Contagia o alvo com moleza e reduz a agilidade dele.
+12,Espreguiçar,Normal,0,10,5,agilidade do inimigo cai,Contagia o alvo com moleza e reduz a agilidade dele.
 13,Esforço,Normal,3,99,1,nenhum,Golpe de emergência usado quando todos os PP acabam.
