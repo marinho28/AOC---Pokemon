@@ -30,6 +30,12 @@ Planta, Fogo, Água, Normal e Terra. Tabela no esquema do Pokémon (ver `tabela_
 - Fuga: sempre possível contra selvagem, impossível contra treinador.
 - Efeitos de status (veneno etc.): só se sobrar tempo.
 
+## PP e aprendizado de golpes
+- Cada golpe tem PP (usos limitados). Regra: quanto mais forte, menos PP. Poder 7 = 8 PP, 6 = 15, 5 = 20, 4 = 25, status = 10 (ver `golpes.csv`).
+- Golpes de poder 7 só são aprendidos no nível 7; os demais já no nível 5 (coluna `nivel_aprende`). Antes disso o espaço do golpe fica bloqueado.
+- PP atual é de cada criatura (não da espécie) e é restaurado no Pokécenter e na casa da mãe. Poção não restaura PP.
+- Se todos os PP acabarem, a criatura usa Esforço (poder 3, sem limite de uso).
+
 ## Níveis e XP
 - Iniciais começam no nível 5. Nível máximo 12.
 - Por nível: +4 HP e +1 nos demais status, igual para todas.
