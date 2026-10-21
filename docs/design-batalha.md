@@ -10,9 +10,10 @@ Planta, Fogo, Água, Normal e Terra. Tabela no esquema do Pokémon (ver `tabela_
 
 ## Criaturas (10)
 - 3 iniciais: 1 Planta, 1 Fogo, 1 Água (panda bebê, vulcão humanoide, tubarão humanoide).
-- 3 Normais, selvagens no bosque (nos gramados).
-- 2 de Terra, só no ginásio (não capturáveis).
-- 2 mistas: Normal/Planta e Normal/Água.
+- 3 selvagens nos gramados do bosque: Trincaço (Normal), Giralolo (Normal) e Rabito (Normal/Terra).
+- 2 de Terra puro, só no ginásio (não capturáveis): Rocky e Richterino.
+- 2 mistas, no encontro fixo do bosque: Rosaldo (Normal/Planta) e Nimbus (Normal/Água).
+- Terra deixou de ser exclusivo do ginásio: o Rabito é Normal/Terra e aparece no bosque.
 - Sem evolução. Sprites feitos pelo grupo.
 
 ## Encontro fixo no bosque
@@ -23,7 +24,7 @@ Planta, Fogo, Água, Normal e Terra. Tabela no esquema do Pokémon (ver `tabela_
 ## Batalha
 - Menu: Lutar, Time, Mochila, Capturar, Fugir (a Mochila pode ficar em Time ou em Capturar).
 - Time máximo: 4.
-- Máximo de 3 golpes por criatura: 1 Normal + 2 do tipo dela. Golpes de agilidade permitidos. Cerca de 12 golpes no total.
+- Máximo de 3 golpes por criatura: 1 Normal + 2 do tipo dela. Golpes de agilidade permitidos. 14 golpes no total (ver `golpes.csv`), incluindo o Gira-Gira, golpe especial do Giralolo (valores provisórios).
 - Ordem do turno pela agilidade (empate: o jogador). Golpes sobem ou derrubam a agilidade só durante a batalha.
 - Dano: `poder + ATQ - DEF` (mínimo 1), com ×2 / ×½ por shift conforme o tipo.
 - Variação pequena de dano e crítico de 1 em 16 (?). Sem erro de golpe. Sem bônus de mesmo tipo na v1.
@@ -32,7 +33,7 @@ Planta, Fogo, Água, Normal e Terra. Tabela no esquema do Pokémon (ver `tabela_
 
 ## PP e aprendizado de golpes
 - Cada golpe tem PP (usos limitados). Regra: quanto mais forte, menos PP. Poder 7 = 8 PP, 6 = 15, 5 = 20, 4 = 25, status = 10 (ver `golpes.csv`).
-- Golpes de poder 7 só são aprendidos no nível 7; os demais já no nível 5 (coluna `nivel_aprende`). Antes disso o espaço do golpe fica bloqueado.
+- Golpes de poder 7 só são aprendidos no nível 7; os demais podem ser usados desde o nível 1 (coluna `nivel_aprende`), para que selvagens de nível 3–4 também tenham golpes. Antes disso o espaço do golpe fica bloqueado.
 - PP atual é de cada criatura (não da espécie) e é restaurado no Pokécenter e na casa da mãe. Poção não restaura PP.
 - Se todos os PP acabarem, a criatura usa Esforço (poder 3, sem limite de uso).
 
