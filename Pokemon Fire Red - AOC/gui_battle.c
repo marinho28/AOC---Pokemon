@@ -851,13 +851,17 @@ static void render_attack_effect(HDC hdc) {
 
     int target_cx, target_cy;
     if (g_ctx.anim_target == 1) { // Oponente
-        int enemy_x = (g_ctx.bg_type == BG_FIELD) ? 444 : ((g_ctx.bg_type == BG_GYM) ? 495 : 510);
-        int enemy_y = (g_ctx.bg_type == BG_FIELD) ? 63 : ((g_ctx.bg_type == BG_GYM) ? 12 : 22);
+        int enemy_x = 510, enemy_y = 22;
+        if (g_ctx.bg_type == BG_FIELD)       { enemy_x = 444; enemy_y = 63; }
+        else if (g_ctx.bg_type == BG_FOREST) { enemy_x = 468; enemy_y = 60; }
+        else if (g_ctx.bg_type == BG_GYM)    { enemy_x = 495; enemy_y = 12; }
         target_cx = enemy_x + 90;
         target_cy = enemy_y + 90;
     } else { // Jogador
-        int player_x = (g_ctx.bg_type == BG_FIELD) ? 158 : 130;
-        int player_y = (g_ctx.bg_type == BG_FIELD) ? 152 : ((g_ctx.bg_type == BG_GYM) ? 150 : 160);
+        int player_x = 130, player_y = 160;
+        if (g_ctx.bg_type == BG_FIELD)       { player_x = 158; player_y = 152; }
+        else if (g_ctx.bg_type == BG_FOREST) { player_x = 180; player_y = 152; }
+        else if (g_ctx.bg_type == BG_GYM)    { player_x = 130; player_y = 150; }
         target_cx = player_x + 105;
         target_cy = player_y + 105;
     }
@@ -916,6 +920,16 @@ static void render_scene(HDC hdc) {
         player_x = 158;
         player_y = 152;
         player_shadow_x = 263;
+        player_shadow_y = 345;
+    } else if (g_ctx.bg_type == BG_FOREST) {
+        enemy_x = 468;
+        enemy_y = 60;
+        enemy_shadow_x = 558;
+        enemy_shadow_y = 225;
+
+        player_x = 180;
+        player_y = 152;
+        player_shadow_x = 285;
         player_shadow_y = 345;
     } else if (g_ctx.bg_type == BG_GYM) {
         enemy_x = 495;
