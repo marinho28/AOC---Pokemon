@@ -30,7 +30,7 @@
  * 1. CONSTANTES E ENUMS
  * ===================================================================== */
 
-enum TIPO   { NORMAL, PLANTA, FOGO, AGUA, TERRA, SEM_TIPO };
+enum TIPO   { NORMAL, PLANTA, FOGO, AGUA, TERRA, ELETRICO, SEM_TIPO };
 enum EFEITO { NENHUM, AGI_SOBE, AGI_DESCE };
 enum ITEM   { POKEBOLA, POCAO, REVIVE, N_ITENS };
 
@@ -57,19 +57,20 @@ enum RESULTADO { VITORIA, DERROTA, FUGA, CAPTURA };
  * ===================================================================== */
 
 /* nomes, na MESMA ordem dos enums (o valor do enum é o índice) */
-const char *nome_tipo[] = {"Normal", "Planta", "Fogo", "Agua", "Terra", "-"};
+const char *nome_tipo[] = {"Normal", "Planta", "Fogo", "Agua", "Terra", "Eletrico", "-"};
 const char *nome_item[] = {"Pokebola", "Pocao", "Revive"};
 
 /* tabela_tipos[tipo do golpe][tipo do alvo] = expoente do multiplicador
  *   +1 -> dano x2      0 -> normal      -1 -> dano x1/2
  * Mesmos valores de docs/tabela_tipos.csv. */
-const int tabela_tipos[5][5] = {
-    /*  alvo:    NOR  PLA  FOG  AGU  TER */
-    /* NORMAL */ { 0,   0,   0,   0,   0 },
-    /* PLANTA */ { 0,  -1,  -1,   1,   1 },
-    /* FOGO   */ { 0,   1,  -1,  -1,   0 },
-    /* AGUA   */ { 0,  -1,   1,  -1,   1 },
-    /* TERRA  */ { 0,  -1,   1,   0,   0 },
+const int tabela_tipos[6][6] = {
+    /*  alvo:    NOR  PLA  FOG  AGU  TER  ELE */
+    /* NORMAL   */ { 0,   0,   0,   0,   0,   0 },
+    /* PLANTA   */ { 0,  -1,  -1,   1,   1,   0 },
+    /* FOGO     */ { 0,   1,  -1,  -1,   0,   0 },
+    /* AGUA     */ { 0,  -1,   1,  -1,   1,   0 },
+    /* TERRA    */ { 0,  -1,   1,   0,   0,   0 },
+    /* ELETRICO */ { 0,   0,   0,   1,  -1,  -1 },
 };
 
 struct Golpe {
@@ -81,7 +82,7 @@ struct Golpe {
     int efeito;          /* enum EFEITO */
 };
 
-struct Golpe golpes[15] = {
+struct Golpe golpes[16] = {
     {"---",               SEM_TIPO, 0,  0,  0, NENHUM},
     {"Investida",         NORMAL,   6, 15,  1, NENHUM},    /*  1 */
     {"Arranhar",          NORMAL,   4, 25,  1, NENHUM},    /*  2 */
@@ -97,6 +98,7 @@ struct Golpe golpes[15] = {
     {"Espreguicar",       NORMAL,   0, 10,  1, AGI_DESCE}, /* 12 */
     {"Esforco",           NORMAL,   3, 99,  1, NENHUM},    /* 13 */
     {"Gira-Gira",         NORMAL,   5, 15,  1, NENHUM},    /* 14 (PROVISÓRIO) */
+    {"Giga-Volt",         ELETRICO, 7,  8,  7, NENHUM},    /* 15 */
 };
 
 struct Especie {
@@ -107,7 +109,7 @@ struct Especie {
     int golpes[MAX_GOLPES];         /* ids dos golpes (0 = sem golpe) */
 };
 
-struct Especie especies[11] = {
+struct Especie especies[12] = {
     {"---",        SEM_TIPO, SEM_TIPO,  0,  0,  0, 0, {0, 0, 0}},
     {"Bearso",     PLANTA,   SEM_TIPO, 40,  8,  9, 6, {2,  4,  3}},   /*  1 */
     {"Lavitite",   FOGO,     SEM_TIPO, 35, 11,  8, 7, {1,  6,  5}},   /*  2 */
@@ -116,9 +118,10 @@ struct Especie especies[11] = {
     {"Trincaco",   NORMAL,   SEM_TIPO, 38,  6,  8, 4, {2, 11,  1}},   /*  5 */
     {"Giralolo",   NORMAL,   SEM_TIPO, 34,  8,  7, 6, {14, 11, 2}},   /*  6 */
     {"Rosaldo",    NORMAL,   PLANTA,   40,  7,  8, 5, {4, 12,  1}},   /*  7 */
-    {"Nimbus",     NORMAL,   AGUA,     36,  8,  7, 7, {8, 11,  1}},   /*  8 */
+    {"Nimbus",     ELETRICO, AGUA,     36,  8,  7, 7, {8, 11,  1}},   /*  8 */
     {"Rocky",      TERRA,    SEM_TIPO, 40,  9,  9, 4, {2, 12, 10}},   /*  9 */
     {"Richterino", TERRA,    SEM_TIPO, 46, 10, 10, 5, {1, 10,  9}},   /* 10 */
+    {"Spyke",      ELETRICO, SEM_TIPO, 36,  9,  7, 10, {2, 15, 11}},   /* 11 */
 };
 
 /* =====================================================================
@@ -327,7 +330,10 @@ void rodar_testes(void) {
     confere(multiplicador(AGUA,   FOGO,   SEM_TIPO),  1, "Agua -> Fogo e forte");
     confere(multiplicador(NORMAL, TERRA,  SEM_TIPO),  0, "Normal -> Terra e neutro");
     confere(multiplicador(PLANTA, NORMAL, TERRA),     1, "Planta -> Rabito (Normal/Terra)");
-    confere(multiplicador(AGUA,   NORMAL, AGUA),     -1, "Agua -> Nimbus (Normal/Agua)");
+    confere(multiplicador(ELETRICO, AGUA,   SEM_TIPO),  1, "Eletrico -> Agua e forte");
+    confere(multiplicador(ELETRICO, TERRA,  SEM_TIPO), -1, "Eletrico -> Terra e fraco (imunidade simplificada)");
+    confere(multiplicador(AGUA,   ELETRICO, AGUA),     -1, "Agua -> Nimbus (Eletrico/Agua): so o Agua resiste");
+    confere(multiplicador(ELETRICO, ELETRICO, AGUA),   0, "Eletrico -> Nimbus (Eletrico/Agua): -1 + 1 = 0");
 
     /* calcula_dano */
     confere(calcula_dano(5, 11, 9, FOGO, PLANTA, SEM_TIPO), 14, "Brasa de Lavitite em Bearso: 7 x2");
@@ -343,6 +349,12 @@ void rodar_testes(void) {
     confere(g.def,    10, "Giralolo Lv8 DEF");
     confere(g.agi,     9, "Giralolo Lv8 AGI");
     confere(g.pp[0],  15, "Giralolo PP do Gira-Gira");
+
+    /* Spyke (Eletrico) */
+    struct Criatura sp = criar_criatura(11, 5);
+    confere(sp.hp_max, 36, "Spyke Lv5 HP");
+    confere(sp.agi,    10, "Spyke Lv5 AGI");
+    confere(golpe_disponivel(&sp, 1), 0, "Spyke Lv5 nao usa Giga-Volt");
 
     /* golpe bloqueado por nível */
     struct Criatura b5 = criar_criatura(1, 5), b7 = criar_criatura(1, 7);
