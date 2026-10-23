@@ -13,3 +13,4 @@ id,nome,tipo,poder,pp,nivel_aprende,efeito,descricao
 12,Espreguiçar,Normal,0,10,1,agilidade do inimigo cai,Contagia o alvo com moleza e reduz a agilidade dele.
 13,Esforço,Normal,3,99,1,nenhum,Golpe de emergência usado quando todos os PP acabam.
 14,Gira-Gira,Normal,5,15,1,nenhum,Golpe especial do Giralolo. Valores provisorios: definir no processo criativo dele.
+15,Giga-Volt,Eletrico,7,8,7,nenhum,Descarga elétrica de alta voltagem que atinge o alvo.

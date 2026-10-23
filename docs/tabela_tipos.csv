@@ -1,6 +1,7 @@
-golpe_x_alvo,Normal,Planta,Fogo,Agua,Terra
-Normal,0,0,0,0,0
-Planta,0,-1,-1,1,1
-Fogo,0,1,-1,-1,0
-Agua,0,-1,1,-1,1
-Terra,0,-1,1,0,0
+golpe_x_alvo,Normal,Planta,Fogo,Agua,Terra,Eletrico
+Normal,0,0,0,0,0,0
+Planta,0,-1,-1,1,1,0
+Fogo,0,1,-1,-1,0,0
+Agua,0,-1,1,-1,1,0
+Terra,0,-1,1,0,0,0
+Eletrico,0,0,0,1,-1,-1
