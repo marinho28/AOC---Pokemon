@@ -311,7 +311,7 @@ Pokemon create_trincaco(int level) {
     return p;
 }
 
-// 6. Giralolo | Normal | HP: 34, ATQ: 8, DEF: 7, AGI: 6
+// 6. Giralolo | Normal | HP: 50, ATQ: 12, DEF: 9, AGI: 12
 // Golpes: Gira-Gira, Maratona, Arranhar, Esforço
 // Onde aparece: bosque (gramado) - Rato com cajado
 Pokemon create_giralolo(int level) {
@@ -323,7 +323,7 @@ Pokemon create_giralolo(int level) {
     p.type1 = TYPE_NORMAL;
     p.type2 = TYPE_NONE;
 
-    init_creature_stats(&p, level, 34, 8, 7, 6);
+    init_creature_stats(&p, level, 50, 12, 9, 12);
 
     add_move(&p, get_move_by_id(14)); // 1: Gira-Gira
     add_move(&p, get_move_by_id(11)); // 2: Maratona
@@ -345,7 +345,7 @@ Pokemon create_rosaldo(int level) {
     p.type1 = TYPE_NORMAL;
     p.type2 = TYPE_PLANTA;
 
-    init_creature_stats(&p, level, 40, 7, 8, 5);
+    init_creature_stats(&p, level, 40, 9, 8, 5);
 
     add_move(&p, get_move_by_id(4));  // 1: Chicotada
     add_move(&p, get_move_by_id(12)); // 2: Espreguicar
@@ -367,7 +367,7 @@ Pokemon create_nimbus(int level) {
     p.type1 = TYPE_NORMAL;
     p.type2 = TYPE_AGUA;
 
-    init_creature_stats(&p, level, 36, 8, 7, 7);
+    init_creature_stats(&p, level, 36, 10, 7, 8);
 
     add_move(&p, get_move_by_id(8));  // 1: Jato-Aquatico
     add_move(&p, get_move_by_id(11)); // 2: Maratona
@@ -437,7 +437,7 @@ Pokemon create_creature_by_id(int id, int level) {
 }
 
 // Fórmula de Dano Oficial do Grupo (AOC):
-// dano = poder + ATQ - DEF (mínimo 1)
+// dano = (poder << 1) + ATQ - DEF (mínimo 1)
 // com x2 / x½ por shift conforme o tipo duplo do alvo
 // Crítico de 1 em 16 (shift << 1)
 int calculate_damage_aoc(const Pokemon* attacker, const Pokemon* defender, const Move* move, int* out_crit, int* out_shift) {
@@ -449,8 +449,8 @@ int calculate_damage_aoc(const Pokemon* attacker, const Pokemon* defender, const
         return 0;
     }
 
-    // 1. Dano Base: poder + ATQ - DEF (mínimo 1)
-    int base = move->power + attacker->attack - defender->defense;
+    // 1. Dano Base: (poder << 1) + ATQ - DEF (mínimo 1)
+    int base = (move->power << 1) + attacker->attack - defender->defense;
     if (base < 1) base = 1;
 
     // 2. Modificador por Shift de Tipo Duplo (-2, -1, 0, +1, +2)
