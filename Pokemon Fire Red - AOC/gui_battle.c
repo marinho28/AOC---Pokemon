@@ -210,6 +210,19 @@ typedef struct {
     int release_confirm_idx;    // -1: nenhum, 0..5: índice do mon a liberar, -2: aviso último mon
     char release_msg[128];      // Feedback ao libertar criatura
 
+    // Cursores de Navegação por Botões (GBA Style - 100% jogável sem mouse)
+    int title_cursor;           // 0: Continuar/Iniciar, 1: Novo Jogo, 2: Sair
+    int starter_cursor;         // 0: Bearso, 1: Lavitite, 2: Tubarina
+    int start_menu_cursor;      // 0: POKEMONS, 1: BOLSA, 2: SALVAR, 3: PERFIL, 4: MENU PRINCIPAL, 5: FECHAR, 6: VOLTAR
+    int pokecenter_cursor;      // 0: Curar, 1: Pokébola, 2: Poção, 3: Revive, 4: Sair
+    int team_menu_cursor;       // 0..5: cards de pokémon, 6: [VOLTAR AO MENU]
+    int team_lib_focus;         // 0: foco no card, 1: foco no botão [LIBERAR]
+    int release_modal_cursor;   // 0: [SIM, LIBERTAR], 1: [CANCELAR]
+    int bag_ovw_cursor;         // 0: Pokébola, 1: Poção, 2: Revive, 3: [VOLTAR AO MENU]
+    int save_cursor;            // 0: [SALVAR JOGO], 1: [VOLTAR]
+    int exit_cursor;            // 0: [SALVAR E SAIR], 1: [SAIR SEM SALVAR], 2: [CANCELAR]
+    int battle_menu_cursor;     // 0: LUTAR, 1: MOCHILA, 2: POKÉMON, 3: FUGIR
+
     // Fontes dimensionadas sem cortes
     HFONT font_title;
     HFONT font_dialog;
@@ -225,6 +238,16 @@ typedef struct {
 
 static BattleContext g_ctx;
 static HWND g_hwnd = NULL;
+
+// Mapeamento e detecção de botões oficiais estilo Game Boy Advance (GBA)
+static int is_gba_up(WPARAM k)     { return (k == VK_UP || k == 'W' || k == 'w'); }
+static int is_gba_down(WPARAM k)   { return (k == VK_DOWN || k == 'S' || k == 's'); }
+static int is_gba_left(WPARAM k)   { return (k == VK_LEFT || k == 'A' || k == 'a'); }
+static int is_gba_right(WPARAM k)  { return (k == VK_RIGHT || k == 'D' || k == 'd'); }
+static int is_gba_btn_a(WPARAM k)  { return (k == 'Z' || k == 'z' || k == 'J' || k == 'j' || k == VK_SPACE || k == VK_RETURN); }
+static int is_gba_btn_b(WPARAM k)  { return (k == 'X' || k == 'x' || k == 'K' || k == 'k' || k == VK_ESCAPE || k == VK_BACK); }
+static int is_gba_start(WPARAM k)  { return (k == VK_RETURN || k == 'M' || k == 'm'); }
+static int is_gba_select(WPARAM k) { return (k == VK_TAB || k == VK_SHIFT || k == 'L' || k == 'l'); }
 
 const char* get_background_name(BattleBackground bg) {
     switch (bg) {
@@ -1029,6 +1052,213 @@ static void render_attack_effect(HDC hdc) {
     draw_alpha_bitmap(hdc, draw_x, draw_y, draw_w, draw_h, hbm, fw, fh);
 }
 
+// Execução unificada de ações da batalha (acionadas tanto por Botões GBA quanto por Clique)
+static void execute_battle_menu_action(void) {
+    if (g_ctx.battle_menu_cursor == 0) {
+        g_ctx.state = GUI_STATE_MOVE_SELECT;
+        g_ctx.hovered_move_idx = 0;
+    } else if (g_ctx.battle_menu_cursor == 1) {
+        g_ctx.state = GUI_STATE_BAG_MENU;
+        g_ctx.hovered_bag_idx = 0;
+    } else if (g_ctx.battle_menu_cursor == 2) {
+        g_ctx.state = GUI_STATE_TEAM_MENU;
+        g_ctx.hovered_team_idx = 0;
+    } else if (g_ctx.battle_menu_cursor == 3) {
+        if (g_ctx.is_wild) {
+            g_ctx.fled = 1;
+            g_ctx.message_count = 0;
+            g_ctx.current_message_idx = 0;
+            enqueue_message("Voce fugiu em seguranca\nda batalha!", 0, 0, 0);
+            g_ctx.state = GUI_STATE_MESSAGE;
+            apply_message_effects(&g_ctx.messages[0]);
+        } else {
+            g_ctx.message_count = 0;
+            g_ctx.current_message_idx = 0;
+            enqueue_message("Nao e possivel fugir\nde um duelo de treinador!", 0, 0, 0);
+            g_ctx.state = GUI_STATE_MESSAGE;
+            apply_message_effects(&g_ctx.messages[0]);
+        }
+    }
+}
+
+static void execute_battle_move_action(int idx) {
+    if (idx == 4) {
+        g_ctx.state = GUI_STATE_MAIN_MENU;
+    } else if (idx >= 0 && idx < g_ctx.player.num_moves) {
+        Move* m = &g_ctx.player.moves[idx];
+        if (can_use_move(m, g_ctx.player.level)) {
+            process_turn(idx);
+        }
+    }
+}
+
+static void execute_battle_bag_action(int idx) {
+    if (idx == 3) {
+        g_ctx.state = GUI_STATE_MAIN_MENU;
+        return;
+    }
+    if (idx == ITEM_POKEBOLA) {
+        Item* itm = &g_ctx.player_state.bag[ITEM_POKEBOLA];
+        if (itm->count <= 0) {
+            g_ctx.message_count = 0;
+            g_ctx.current_message_idx = 0;
+            enqueue_message("Voce nao possui mais\nPokebolas na bolsa!", 0, 0, 0);
+            g_ctx.state = GUI_STATE_MESSAGE;
+            apply_message_effects(&g_ctx.messages[0]);
+        } else if (!g_ctx.is_wild) {
+            g_ctx.message_count = 0;
+            g_ctx.current_message_idx = 0;
+            enqueue_message("O treinador bloqueou\na sua Pokebola!", 0, 0, 0);
+            enqueue_message("Nao seja um ladrao!\nNao roube Pokemons!", 0, 0, 0);
+            g_ctx.state = GUI_STATE_MESSAGE;
+            apply_message_effects(&g_ctx.messages[0]);
+        } else {
+            itm->count--;
+            g_ctx.message_count = 0;
+            g_ctx.current_message_idx = 0;
+            enqueue_message("Voce arremessou\numa Pokebola!", 0, 0, 0);
+            if (can_capture_wild(&g_ctx.enemy)) {
+                enqueue_message("Gotcha! O Pokemon foi\ncapturado com sucesso!", 0, 0, 0);
+                if (g_ctx.player_state.team_count < MAX_TEAM) {
+                    g_ctx.player_state.team[g_ctx.player_state.team_count++] = g_ctx.enemy;
+                }
+                g_ctx.captured = 1;
+            } else {
+                enqueue_message("Oh nao! O Pokemon\nescapou da Pokebola!", 0, 0, 0);
+                process_enemy_turn();
+            }
+            g_ctx.state = GUI_STATE_MESSAGE;
+            if (g_ctx.message_count > 0) apply_message_effects(&g_ctx.messages[0]);
+        }
+    } else if (idx == ITEM_POCAO) {
+        Item* itm = &g_ctx.player_state.bag[ITEM_POCAO];
+        if (itm->count <= 0) {
+            g_ctx.message_count = 0;
+            g_ctx.current_message_idx = 0;
+            enqueue_message("Voce nao possui mais\nPocoes na bolsa!", 0, 0, 0);
+            g_ctx.state = GUI_STATE_MESSAGE;
+            apply_message_effects(&g_ctx.messages[0]);
+        } else if (g_ctx.player.current_hp >= g_ctx.player.max_hp) {
+            g_ctx.message_count = 0;
+            g_ctx.current_message_idx = 0;
+            enqueue_message("O HP do seu Pokemon\nja esta cheio!", 0, 0, 0);
+            g_ctx.state = GUI_STATE_MESSAGE;
+            apply_message_effects(&g_ctx.messages[0]);
+        } else {
+            itm->count--;
+            int healed = use_potion(&g_ctx.player);
+            g_ctx.player_display_hp = (float)g_ctx.player.current_hp;
+            g_ctx.message_count = 0;
+            g_ctx.current_message_idx = 0;
+            char msg_buf[128];
+            snprintf(msg_buf, sizeof(msg_buf), "Usou Pocao! Recuperou\n%d de HP!", healed);
+            enqueue_message(msg_buf, 0, 0, 0);
+            process_enemy_turn();
+            g_ctx.state = GUI_STATE_MESSAGE;
+            if (g_ctx.message_count > 0) apply_message_effects(&g_ctx.messages[0]);
+        }
+    } else if (idx == ITEM_REVIVE) {
+        Item* itm = &g_ctx.player_state.bag[ITEM_REVIVE];
+        if (itm->count <= 0) {
+            g_ctx.message_count = 0;
+            g_ctx.current_message_idx = 0;
+            enqueue_message("Voce nao possui\nRevives na bolsa!", 0, 0, 0);
+            g_ctx.state = GUI_STATE_MESSAGE;
+            apply_message_effects(&g_ctx.messages[0]);
+        } else {
+            int fainted_idx = -1;
+            for (int k = 0; k < g_ctx.player_state.team_count; k++) {
+                if (is_fainted(&g_ctx.player_state.team[k])) {
+                    fainted_idx = k;
+                    break;
+                }
+            }
+            if (fainted_idx < 0) {
+                g_ctx.message_count = 0;
+                g_ctx.current_message_idx = 0;
+                enqueue_message("Nenhum Pokemon da equipe\nesta desmaiado!", 0, 0, 0);
+                g_ctx.state = GUI_STATE_MESSAGE;
+                apply_message_effects(&g_ctx.messages[0]);
+            } else {
+                itm->count--;
+                use_revive(&g_ctx.player_state.team[fainted_idx]);
+                g_ctx.message_count = 0;
+                g_ctx.current_message_idx = 0;
+                char msg_buf[128];
+                snprintf(msg_buf, sizeof(msg_buf), "%s reviveu com\nmetade do HP!", g_ctx.player_state.team[fainted_idx].name);
+                enqueue_message(msg_buf, 0, 0, 0);
+                process_enemy_turn();
+                g_ctx.state = GUI_STATE_MESSAGE;
+                if (g_ctx.message_count > 0) apply_message_effects(&g_ctx.messages[0]);
+            }
+        }
+    }
+}
+
+static void finish_battle_and_exit(void) {
+    g_ctx.player_state.team[g_ctx.player_state.active_idx] = g_ctx.player;
+    if (g_ctx.standalone_battle) {
+        DestroyWindow(g_hwnd);
+    } else {
+        int all_dead = 1;
+        for (int k = 0; k < g_ctx.player_state.team_count; k++) {
+            if (!is_fainted(&g_ctx.player_state.team[k])) {
+                all_dead = 0;
+                break;
+            }
+        }
+        g_ctx.app_mode = APP_MODE_OVERWORLD;
+        if (all_dead) {
+            heal_player_team(&g_ctx.player_state);
+            g_ctx.player_state.active_idx = 0;
+            g_ctx.current_map = MAP_CASA;
+            g_ctx.player_tx = 9;
+            g_ctx.player_ty = 8;
+            g_ctx.player_dir = DIR_UP;
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "MAE: Que susto! Seus Pokemons desmaiaram, mas ja cuidei deles e restauramos 100%% de HP e PP!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (g_ctx.captured || is_fainted(&g_ctx.enemy)) {
+            if (g_ctx.active_battle_tag == 2) {
+                g_ctx.fixed_bosque_done = 1;
+                g_ctx.player_state.credits += 60;
+                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                         "TREINADOR DO CAMPO: Bela batalha! Tome +60 Creditos pela vitoria! Siga para o NORTE rumo a Cidade Principal!");
+                g_ctx.ovw_sub = OVW_SUB_DIALOG;
+            } else if (g_ctx.active_battle_tag == 3) {
+                g_ctx.gym_trainer1_done = 1;
+                g_ctx.player_state.credits += 80;
+                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                         "DISCIPULO 1: Voce e muito forte! Receba +80 Creditos pela vitoria!");
+                g_ctx.ovw_sub = OVW_SUB_DIALOG;
+            } else if (g_ctx.active_battle_tag == 4) {
+                g_ctx.gym_trainer2_done = 1;
+                g_ctx.player_state.credits += 80;
+                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                         "DISCIPULO 2: Impressionante! +80 Creditos! O Lider aguarda no altar ao norte!");
+                g_ctx.ovw_sub = OVW_SUB_DIALOG;
+            } else if (g_ctx.active_battle_tag == 5) {
+                g_ctx.gym_leader_defeated = 1;
+                g_ctx.has_earth_badge = 1;
+                g_ctx.player_state.credits += 250;
+                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                         "LIDER DO GINASIO: Incrivel! Voce venceu Rocky e Richterino! Receba a INSIGNIA DA TERRA e +250 Creditos!");
+                g_ctx.ovw_sub = OVW_SUB_DIALOG;
+            } else if (g_ctx.active_battle_tag == 6) {
+                g_ctx.player_state.credits += 60;
+                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                         "MENTOR DA CIDADE: Otimo treino! Tome +60 Creditos para comprar itens no Centro Pokemon!");
+                g_ctx.ovw_sub = OVW_SUB_DIALOG;
+            } else {
+                g_ctx.ovw_sub = OVW_SUB_NONE;
+            }
+        } else {
+            g_ctx.ovw_sub = OVW_SUB_NONE;
+        }
+        g_ctx.active_battle_tag = 0;
+    }
+}
+
 // Renderiza toda a cena da batalha
 static void render_scene(HDC hdc) {
     // 1. Fundo do Cenário
@@ -1191,7 +1421,7 @@ static void render_scene(HDC hdc) {
 
         SelectObject(hdc, g_ctx.font_small_pixel);
         SetTextColor(hdc, RGB(120, 120, 120));
-        TextOutA(hdc, 55, 540, "[ Clique para comecar ]", 23);
+        TextOutA(hdc, 55, 540, "[ Pressione A / Z / ESPACO ]", 28);
 
         if ((g_ctx.frame_count % 30) < 18) {
             POINT pts[3] = { { 350, 546 }, { 364, 546 }, { 357, 555 } };
@@ -1204,6 +1434,7 @@ static void render_scene(HDC hdc) {
 
         if (g_ctx.mouse_clicked) {
             g_ctx.state = GUI_STATE_MAIN_MENU;
+            g_ctx.battle_menu_cursor = 0;
         }
     } else if (g_ctx.state == GUI_STATE_MAIN_MENU) {
         char line1[64];
@@ -1235,37 +1466,19 @@ static void render_scene(HDC hdc) {
         int h_fugir = (g_ctx.mouse_x >= btn_fugir_x && g_ctx.mouse_x <= btn_fugir_x + btn_fugir_w &&
                        g_ctx.mouse_y >= btn_fugir_y && g_ctx.mouse_y <= btn_fugir_y + btn_fugir_h);
 
-        if (h_lutar)   draw_hud_button_hover(hdc, btn_lutar_x, btn_lutar_y, btn_lutar_w, btn_lutar_h);
-        if (h_mochila) draw_hud_button_hover(hdc, btn_mochila_x, btn_mochila_y, btn_mochila_w, btn_mochila_h);
-        if (h_poke)    draw_hud_button_hover(hdc, btn_poke_x, btn_poke_y, btn_poke_w, btn_poke_h);
-        if (h_fugir)   draw_hud_button_hover(hdc, btn_fugir_x, btn_fugir_y, btn_fugir_w, btn_fugir_h);
+        if (h_lutar)   g_ctx.battle_menu_cursor = 0;
+        if (h_mochila) g_ctx.battle_menu_cursor = 1;
+        if (h_poke)    g_ctx.battle_menu_cursor = 2;
+        if (h_fugir)   g_ctx.battle_menu_cursor = 3;
+
+        if (g_ctx.battle_menu_cursor == 0) draw_hud_button_hover(hdc, btn_lutar_x, btn_lutar_y, btn_lutar_w, btn_lutar_h);
+        if (g_ctx.battle_menu_cursor == 1) draw_hud_button_hover(hdc, btn_mochila_x, btn_mochila_y, btn_mochila_w, btn_mochila_h);
+        if (g_ctx.battle_menu_cursor == 2) draw_hud_button_hover(hdc, btn_poke_x, btn_poke_y, btn_poke_w, btn_poke_h);
+        if (g_ctx.battle_menu_cursor == 3) draw_hud_button_hover(hdc, btn_fugir_x, btn_fugir_y, btn_fugir_w, btn_fugir_h);
 
         if (g_ctx.mouse_clicked) {
-            if (h_lutar) {
-                g_ctx.state = GUI_STATE_MOVE_SELECT;
-                g_ctx.hovered_move_idx = 0;
-            } else if (h_mochila) {
-                g_ctx.state = GUI_STATE_BAG_MENU;
-                g_ctx.hovered_bag_idx = 0;
-            } else if (h_poke) {
-                g_ctx.state = GUI_STATE_TEAM_MENU;
-                g_ctx.hovered_team_idx = 0;
-            } else if (h_fugir) {
-                if (g_ctx.is_wild) {
-                    g_ctx.fled = 1;
-                    g_ctx.message_count = 0;
-                    g_ctx.current_message_idx = 0;
-                    enqueue_message("Voce fugiu em seguranca\nda batalha!", 0, 0, 0);
-                    g_ctx.state = GUI_STATE_MESSAGE;
-                    apply_message_effects(&g_ctx.messages[0]);
-                } else {
-                    g_ctx.message_count = 0;
-                    g_ctx.current_message_idx = 0;
-                    enqueue_message("Nao e possivel fugir\nde um duelo de treinador!", 0, 0, 0);
-                    g_ctx.state = GUI_STATE_MESSAGE;
-                    apply_message_effects(&g_ctx.messages[0]);
-                }
-            }
+            execute_battle_menu_action();
+            g_ctx.mouse_clicked = 0;
         }
     } else if (g_ctx.state == GUI_STATE_MOVE_SELECT) {
         // Grade 2x2 com os 4 golpes da criatura (golpe1, golpe2, golpe3 e 4º golpe padrão: Esforço com PP Infinito)
@@ -1285,10 +1498,11 @@ static void render_scene(HDC hdc) {
             if (hover && unlocked) {
                 g_ctx.hovered_move_idx = i;
             }
+            int is_active = (g_ctx.hovered_move_idx == i);
 
-            COLORREF btn_bg = !unlocked ? RGB(215, 215, 215) : (hover ? RGB(255, 255, 240) : RGB(244, 244, 236));
+            COLORREF btn_bg = !unlocked ? RGB(215, 215, 215) : (is_active ? RGB(255, 255, 240) : RGB(244, 244, 236));
             HBRUSH mBg = CreateSolidBrush(btn_bg);
-            HPEN mPen = CreatePen(PS_SOLID, 2, !unlocked ? RGB(160, 160, 160) : (hover ? RGB(220, 60, 40) : RGB(140, 140, 130)));
+            HPEN mPen = CreatePen(PS_SOLID, is_active ? 3 : 2, !unlocked ? RGB(160, 160, 160) : (is_active ? RGB(220, 60, 40) : RGB(140, 140, 130)));
             SelectObject(hdc, mBg); SelectObject(hdc, mPen);
             RoundRect(hdc, mv_x[i], mv_y[i], mv_x[i] + mv_w, mv_y[i] + mv_h, 8, 8);
             DeleteObject(mBg); DeleteObject(mPen);
@@ -1302,7 +1516,7 @@ static void render_scene(HDC hdc) {
                 SetTextColor(hdc, RGB(180, 50, 50));
                 TextOutA(hdc, mv_x[i] + 10, mv_y[i] + 28, "[BLOQUEADO-LV 7]", 16);
             } else {
-                if (hover) {
+                if (is_active) {
                     SelectObject(hdc, g_ctx.font_move_name);
                     SetTextColor(hdc, RGB(220, 40, 40));
                     TextOutA(hdc, mv_x[i] + 4, mv_y[i] + 10, ">", 1);
@@ -1310,7 +1524,7 @@ static void render_scene(HDC hdc) {
 
                 SelectObject(hdc, g_ctx.font_move_name);
                 SetTextColor(hdc, usable ? RGB(32, 32, 32) : RGB(140, 140, 140));
-                TextOutA(hdc, mv_x[i] + (hover ? 18 : 10), mv_y[i] + 10, m->name, (int)strlen(m->name));
+                TextOutA(hdc, mv_x[i] + (is_active ? 18 : 10), mv_y[i] + 10, m->name, (int)strlen(m->name));
 
                 char pp_str[24];
                 if (m->infinite_pp) {
@@ -1321,12 +1535,11 @@ static void render_scene(HDC hdc) {
 
                 SelectObject(hdc, g_ctx.font_small_pixel);
                 SetTextColor(hdc, m->infinite_pp ? RGB(30, 130, 60) : RGB(90, 95, 105));
-                TextOutA(hdc, mv_x[i] + (hover ? 18 : 10), mv_y[i] + 30, pp_str, (int)strlen(pp_str));
+                TextOutA(hdc, mv_x[i] + (is_active ? 18 : 10), mv_y[i] + 30, pp_str, (int)strlen(pp_str));
 
                 if (hover && g_ctx.mouse_clicked) {
-                    if (usable) {
-                        process_turn(i);
-                    }
+                    execute_battle_move_action(i);
+                    g_ctx.mouse_clicked = 0;
                 }
             }
         }
@@ -1390,9 +1603,11 @@ static void render_scene(HDC hdc) {
         int back_x = panel_x + 98, back_y = panel_y + 102, back_w = 180, back_h = 38;
         int h_back = (g_ctx.mouse_x >= back_x && g_ctx.mouse_x <= back_x + back_w &&
                       g_ctx.mouse_y >= back_y && g_ctx.mouse_y <= back_y + back_h);
+        if (h_back) g_ctx.hovered_move_idx = 4;
+        int is_back = (g_ctx.hovered_move_idx == 4);
 
-        HBRUSH bBg = CreateSolidBrush(h_back ? RGB(70, 85, 110) : RGB(48, 60, 82));
-        HPEN bPen = CreatePen(PS_SOLID, 2, h_back ? RGB(255, 255, 255) : RGB(100, 115, 135));
+        HBRUSH bBg = CreateSolidBrush(is_back ? RGB(70, 85, 110) : RGB(48, 60, 82));
+        HPEN bPen = CreatePen(PS_SOLID, is_back ? 3 : 2, is_back ? RGB(255, 240, 120) : RGB(100, 115, 135));
         SelectObject(hdc, bBg); SelectObject(hdc, bPen);
         RoundRect(hdc, back_x, back_y, back_x + back_w, back_y + back_h, 8, 8);
         DeleteObject(bBg); DeleteObject(bPen);
@@ -1401,10 +1616,11 @@ static void render_scene(HDC hdc) {
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, RGB(255, 255, 255));
         RECT rB = { back_x, back_y, back_x + back_w, back_y + back_h };
-        DrawTextA(hdc, h_back ? "> VOLTAR" : "VOLTAR", -1, &rB, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextA(hdc, is_back ? "> VOLTAR [B] <" : "VOLTAR [B]", -1, &rB, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (h_back && g_ctx.mouse_clicked) {
-            g_ctx.state = GUI_STATE_MAIN_MENU;
+            execute_battle_move_action(4);
+            g_ctx.mouse_clicked = 0;
         }
     } else if (g_ctx.state == GUI_STATE_BAG_MENU) {
         // Menu de Itens (itens.csv): Pokébola, Poção, Revive
@@ -1415,14 +1631,15 @@ static void render_scene(HDC hdc) {
 
         for (int i = 0; i < ITEM_TOTAL_TYPES; i++) {
             Item* itm = &g_ctx.player_state.bag[i];
-            int hover = (g_ctx.mouse_x >= itm_x && g_ctx.mouse_x <= itm_x + itm_w &&
-                         g_ctx.mouse_y >= itm_y[i] && g_ctx.mouse_y <= itm_y[i] + itm_h);
+            int mouse_hover = (g_ctx.mouse_x >= itm_x && g_ctx.mouse_x <= itm_x + itm_w &&
+                               g_ctx.mouse_y >= itm_y[i] && g_ctx.mouse_y <= itm_y[i] + itm_h);
 
-            if (hover) g_ctx.hovered_bag_idx = i;
+            if (mouse_hover) g_ctx.hovered_bag_idx = i;
+            int is_focused = (g_ctx.hovered_bag_idx == i);
 
-            COLORREF bg_col = hover ? RGB(255, 255, 240) : RGB(244, 244, 236);
+            COLORREF bg_col = is_focused ? RGB(255, 255, 240) : RGB(244, 244, 236);
             HBRUSH mBg = CreateSolidBrush(bg_col);
-            HPEN mPen = CreatePen(PS_SOLID, 2, hover ? RGB(220, 60, 40) : RGB(140, 140, 130));
+            HPEN mPen = CreatePen(PS_SOLID, 2, is_focused ? RGB(220, 60, 40) : RGB(140, 140, 130));
             SelectObject(hdc, mBg); SelectObject(hdc, mPen);
             RoundRect(hdc, itm_x, itm_y[i], itm_x + itm_w, itm_y[i] + itm_h, 6, 6);
             DeleteObject(mBg); DeleteObject(mPen);
@@ -1430,7 +1647,7 @@ static void render_scene(HDC hdc) {
             SetBkMode(hdc, TRANSPARENT);
             SelectObject(hdc, g_ctx.font_dialog);
 
-            if (hover) {
+            if (is_focused) {
                 SetTextColor(hdc, RGB(220, 40, 40));
                 TextOutA(hdc, itm_x + 6, itm_y[i] + 8, ">", 1);
             }
@@ -1442,100 +1659,9 @@ static void render_scene(HDC hdc) {
             snprintf(qtd_buf, sizeof(qtd_buf), "x%d", itm->count);
             TextOutA(hdc, itm_x + itm_w - 55, itm_y[i] + 8, qtd_buf, (int)strlen(qtd_buf));
 
-            if (hover && g_ctx.mouse_clicked) {
-                if (i == ITEM_POKEBOLA) {
-                    if (itm->count <= 0) {
-                        g_ctx.message_count = 0;
-                        g_ctx.current_message_idx = 0;
-                        enqueue_message("Voce nao possui mais\nPokebolas na bolsa!", 0, 0, 0);
-                        g_ctx.state = GUI_STATE_MESSAGE;
-                        apply_message_effects(&g_ctx.messages[0]);
-                    } else if (!g_ctx.is_wild) {
-                        g_ctx.message_count = 0;
-                        g_ctx.current_message_idx = 0;
-                        enqueue_message("O treinador bloqueou\na sua Pokebola!", 0, 0, 0);
-                        enqueue_message("Nao seja um ladrao!\nNao roube Pokemons!", 0, 0, 0);
-                        g_ctx.state = GUI_STATE_MESSAGE;
-                        apply_message_effects(&g_ctx.messages[0]);
-                    } else {
-                        itm->count--;
-                        g_ctx.message_count = 0;
-                        g_ctx.current_message_idx = 0;
-                        enqueue_message("Voce arremessou\numa Pokebola!", 0, 0, 0);
-                        if (can_capture_wild(&g_ctx.enemy)) {
-                            enqueue_message("Gotcha! O Pokemon foi\ncapturado com sucesso!", 0, 0, 0);
-                            if (g_ctx.player_state.team_count < MAX_TEAM) {
-                                g_ctx.player_state.team[g_ctx.player_state.team_count++] = g_ctx.enemy;
-                            }
-                            g_ctx.captured = 1;
-                        } else {
-                            enqueue_message("Oh nao! O Pokemon\nescapou da Pokebola!", 0, 0, 0);
-                            process_enemy_turn();
-                        }
-                        g_ctx.state = GUI_STATE_MESSAGE;
-                        if (g_ctx.message_count > 0) apply_message_effects(&g_ctx.messages[0]);
-                    }
-                } else if (i == ITEM_POCAO) {
-                    if (itm->count <= 0) {
-                        g_ctx.message_count = 0;
-                        g_ctx.current_message_idx = 0;
-                        enqueue_message("Voce nao possui mais\nPocoes na bolsa!", 0, 0, 0);
-                        g_ctx.state = GUI_STATE_MESSAGE;
-                        apply_message_effects(&g_ctx.messages[0]);
-                    } else if (g_ctx.player.current_hp >= g_ctx.player.max_hp) {
-                        g_ctx.message_count = 0;
-                        g_ctx.current_message_idx = 0;
-                        enqueue_message("O HP do seu Pokemon\nja esta cheio!", 0, 0, 0);
-                        g_ctx.state = GUI_STATE_MESSAGE;
-                        apply_message_effects(&g_ctx.messages[0]);
-                    } else {
-                        itm->count--;
-                        int healed = use_potion(&g_ctx.player);
-                        g_ctx.player_display_hp = (float)g_ctx.player.current_hp;
-                        g_ctx.message_count = 0;
-                        g_ctx.current_message_idx = 0;
-                        char msg_buf[128];
-                        snprintf(msg_buf, sizeof(msg_buf), "Usou Pocao! Recuperou\n%d de HP!", healed);
-                        enqueue_message(msg_buf, 0, 0, 0);
-                        process_enemy_turn();
-                        g_ctx.state = GUI_STATE_MESSAGE;
-                        if (g_ctx.message_count > 0) apply_message_effects(&g_ctx.messages[0]);
-                    }
-                } else if (i == ITEM_REVIVE) {
-                    if (itm->count <= 0) {
-                        g_ctx.message_count = 0;
-                        g_ctx.current_message_idx = 0;
-                        enqueue_message("Voce nao possui\nRevives na bolsa!", 0, 0, 0);
-                        g_ctx.state = GUI_STATE_MESSAGE;
-                        apply_message_effects(&g_ctx.messages[0]);
-                    } else {
-                        int fainted_idx = -1;
-                        for (int k = 0; k < g_ctx.player_state.team_count; k++) {
-                            if (is_fainted(&g_ctx.player_state.team[k])) {
-                                fainted_idx = k;
-                                break;
-                            }
-                        }
-                        if (fainted_idx < 0) {
-                            g_ctx.message_count = 0;
-                            g_ctx.current_message_idx = 0;
-                            enqueue_message("Nenhum Pokemon da equipe\nesta desmaiado!", 0, 0, 0);
-                            g_ctx.state = GUI_STATE_MESSAGE;
-                            apply_message_effects(&g_ctx.messages[0]);
-                        } else {
-                            itm->count--;
-                            use_revive(&g_ctx.player_state.team[fainted_idx]);
-                            g_ctx.message_count = 0;
-                            g_ctx.current_message_idx = 0;
-                            char msg_buf[128];
-                            snprintf(msg_buf, sizeof(msg_buf), "%s reviveu com\nmetade do HP!", g_ctx.player_state.team[fainted_idx].name);
-                            enqueue_message(msg_buf, 0, 0, 0);
-                            process_enemy_turn();
-                            g_ctx.state = GUI_STATE_MESSAGE;
-                            if (g_ctx.message_count > 0) apply_message_effects(&g_ctx.messages[0]);
-                        }
-                    }
-                }
+            if (mouse_hover && g_ctx.mouse_clicked) {
+                execute_battle_bag_action(i);
+                g_ctx.mouse_clicked = 0;
             }
         }
 
@@ -1567,11 +1693,13 @@ static void render_scene(HDC hdc) {
 
         // Botão [VOLTAR]
         int back_x = panel_x + 98, back_y = panel_y + 102, back_w = 180, back_h = 38;
-        int h_back = (g_ctx.mouse_x >= back_x && g_ctx.mouse_x <= back_x + back_w &&
-                      g_ctx.mouse_y >= back_y && g_ctx.mouse_y <= back_y + back_h);
+        int mouse_back = (g_ctx.mouse_x >= back_x && g_ctx.mouse_x <= back_x + back_w &&
+                          g_ctx.mouse_y >= back_y && g_ctx.mouse_y <= back_y + back_h);
+        if (mouse_back) g_ctx.hovered_bag_idx = 3;
+        int is_back = (g_ctx.hovered_bag_idx == 3);
 
-        HBRUSH bBg = CreateSolidBrush(h_back ? RGB(70, 85, 110) : RGB(48, 60, 82));
-        HPEN bPen = CreatePen(PS_SOLID, 2, h_back ? RGB(255, 255, 255) : RGB(100, 115, 135));
+        HBRUSH bBg = CreateSolidBrush(is_back ? RGB(70, 85, 110) : RGB(48, 60, 82));
+        HPEN bPen = CreatePen(PS_SOLID, 2, is_back ? RGB(255, 240, 120) : RGB(100, 115, 135));
         SelectObject(hdc, bBg); SelectObject(hdc, bPen);
         RoundRect(hdc, back_x, back_y, back_x + back_w, back_y + back_h, 8, 8);
         DeleteObject(bBg); DeleteObject(bPen);
@@ -1580,10 +1708,11 @@ static void render_scene(HDC hdc) {
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, RGB(255, 255, 255));
         RECT rB = { back_x, back_y, back_x + back_w, back_y + back_h };
-        DrawTextA(hdc, h_back ? "> VOLTAR" : "VOLTAR", -1, &rB, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextA(hdc, is_back ? "> VOLTAR [B] <" : "VOLTAR [B]", -1, &rB, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-        if (h_back && g_ctx.mouse_clicked) {
-            g_ctx.state = GUI_STATE_MAIN_MENU;
+        if (mouse_back && g_ctx.mouse_clicked) {
+            execute_battle_bag_action(3);
+            g_ctx.mouse_clicked = 0;
         }
     } else if (g_ctx.state == GUI_STATE_TEAM_MENU) {
         // Exibição da equipe (até 6 criaturas)
@@ -1597,12 +1726,15 @@ static void render_scene(HDC hdc) {
             int is_active = (i == g_ctx.player_state.active_idx);
             int fainted = is_fainted(tp);
 
-            int hover = (g_ctx.mouse_x >= t_x[i] && g_ctx.mouse_x <= t_x[i] + t_w &&
-                         g_ctx.mouse_y >= t_y[i] && g_ctx.mouse_y <= t_y[i] + t_h);
+            int mouse_hover = (g_ctx.mouse_x >= t_x[i] && g_ctx.mouse_x <= t_x[i] + t_w &&
+                               g_ctx.mouse_y >= t_y[i] && g_ctx.mouse_y <= t_y[i] + t_h);
 
-            COLORREF bg_col = is_active ? RGB(230, 245, 230) : (hover ? RGB(255, 255, 240) : RGB(244, 244, 236));
+            if (mouse_hover) g_ctx.hovered_team_idx = i;
+            int is_focused = (g_ctx.hovered_team_idx == i);
+
+            COLORREF bg_col = is_active ? RGB(230, 245, 230) : (is_focused ? RGB(255, 255, 240) : RGB(244, 244, 236));
             HBRUSH mBg = CreateSolidBrush(bg_col);
-            HPEN mPen = CreatePen(PS_SOLID, 2, is_active ? RGB(40, 180, 60) : (hover ? RGB(220, 60, 40) : RGB(140, 140, 130)));
+            HPEN mPen = CreatePen(PS_SOLID, 2, is_active ? RGB(40, 180, 60) : (is_focused ? RGB(220, 60, 40) : RGB(140, 140, 130)));
             SelectObject(hdc, mBg); SelectObject(hdc, mPen);
             RoundRect(hdc, t_x[i], t_y[i], t_x[i] + t_w, t_y[i] + t_h, 6, 6);
             DeleteObject(mBg); DeleteObject(mPen);
@@ -1636,8 +1768,9 @@ static void render_scene(HDC hdc) {
                 TextOutA(hdc, t_x[i] + 44, t_y[i] + 30, "[DESMAIADO]", 11);
             }
 
-            if (hover && g_ctx.mouse_clicked && !is_active && !fainted) {
+            if (mouse_hover && g_ctx.mouse_clicked && !is_active && !fainted) {
                 switch_player_active_pokemon(i);
+                g_ctx.mouse_clicked = 0;
             }
         }
 
@@ -1661,11 +1794,13 @@ static void render_scene(HDC hdc) {
 
         // Botão [VOLTAR]
         int back_x = panel_x + 98, back_y = panel_y + 102, back_w = 180, back_h = 38;
-        int h_back = (g_ctx.mouse_x >= back_x && g_ctx.mouse_x <= back_x + back_w &&
-                      g_ctx.mouse_y >= back_y && g_ctx.mouse_y <= back_y + back_h);
+        int mouse_back = (g_ctx.mouse_x >= back_x && g_ctx.mouse_x <= back_x + back_w &&
+                          g_ctx.mouse_y >= back_y && g_ctx.mouse_y <= back_y + back_h);
+        if (mouse_back) g_ctx.hovered_team_idx = g_ctx.player_state.team_count;
+        int is_back = (g_ctx.hovered_team_idx == g_ctx.player_state.team_count);
 
-        HBRUSH bBg = CreateSolidBrush(h_back ? RGB(70, 85, 110) : RGB(48, 60, 82));
-        HPEN bPen = CreatePen(PS_SOLID, 2, h_back ? RGB(255, 255, 255) : RGB(100, 115, 135));
+        HBRUSH bBg = CreateSolidBrush(is_back ? RGB(70, 85, 110) : RGB(48, 60, 82));
+        HPEN bPen = CreatePen(PS_SOLID, 2, is_back ? RGB(255, 240, 120) : RGB(100, 115, 135));
         SelectObject(hdc, bBg); SelectObject(hdc, bPen);
         RoundRect(hdc, back_x, back_y, back_x + back_w, back_y + back_h, 8, 8);
         DeleteObject(bBg); DeleteObject(bPen);
@@ -1674,10 +1809,11 @@ static void render_scene(HDC hdc) {
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, RGB(255, 255, 255));
         RECT rB = { back_x, back_y, back_x + back_w, back_y + back_h };
-        DrawTextA(hdc, h_back ? "> VOLTAR" : "VOLTAR", -1, &rB, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextA(hdc, is_back ? "> VOLTAR [B] <" : "VOLTAR [B]", -1, &rB, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-        if (h_back && g_ctx.mouse_clicked) {
+        if (mouse_back && g_ctx.mouse_clicked) {
             g_ctx.state = GUI_STATE_MAIN_MENU;
+            g_ctx.mouse_clicked = 0;
         }
     } else if (g_ctx.state == GUI_STATE_MESSAGE) {
         if (g_ctx.current_message_idx < g_ctx.message_count) {
@@ -1686,6 +1822,7 @@ static void render_scene(HDC hdc) {
 
         if (g_ctx.mouse_clicked) {
             advance_message();
+            g_ctx.mouse_clicked = 0;
         }
     } else if (g_ctx.state == GUI_STATE_BATTLE_OVER) {
         SelectObject(hdc, g_ctx.font_title);
@@ -1754,7 +1891,7 @@ static void render_scene(HDC hdc) {
                       g_ctx.mouse_y >= btn_exit_y && g_ctx.mouse_y <= btn_exit_y + btn_exit_h);
 
         HBRUSH eBg = CreateSolidBrush(h_exit ? RGB(220, 60, 40) : RGB(180, 40, 30));
-        HPEN ePen = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
+        HPEN ePen = CreatePen(PS_SOLID, 2, RGB(255, 240, 120));
         SelectObject(hdc, eBg); SelectObject(hdc, ePen);
         RoundRect(hdc, btn_exit_x, btn_exit_y, btn_exit_x + btn_exit_w, btn_exit_y + btn_exit_h, 8, 8);
         DeleteObject(eBg); DeleteObject(ePen);
@@ -1762,72 +1899,13 @@ static void render_scene(HDC hdc) {
         SelectObject(hdc, g_ctx.font_dialog);
         SetTextColor(hdc, RGB(255, 255, 255));
         RECT rE = { btn_exit_x, btn_exit_y, btn_exit_x + btn_exit_w, btn_exit_y + btn_exit_h };
-        const char* exit_lbl = g_ctx.standalone_battle ? (h_exit ? "> CONCLUIR" : "CONCLUIR")
-                                                       : (h_exit ? "> VOLTAR AO MAPA" : "VOLTAR AO MAPA");
+        const char* exit_lbl = g_ctx.standalone_battle ? "> CONCLUIR [A] <"
+                                                       : "> VOLTAR AO MAPA [A] <";
         DrawTextA(hdc, exit_lbl, -1, &rE, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (h_exit && g_ctx.mouse_clicked) {
-            g_ctx.player_state.team[g_ctx.player_state.active_idx] = g_ctx.player;
-            if (g_ctx.standalone_battle) {
-                DestroyWindow(g_hwnd);
-            } else {
-                int all_dead = 1;
-                for (int k = 0; k < g_ctx.player_state.team_count; k++) {
-                    if (!is_fainted(&g_ctx.player_state.team[k])) {
-                        all_dead = 0;
-                        break;
-                    }
-                }
-                g_ctx.app_mode = APP_MODE_OVERWORLD;
-                if (all_dead) {
-                    heal_player_team(&g_ctx.player_state);
-                    g_ctx.player_state.active_idx = 0;
-                    g_ctx.current_map = MAP_CASA;
-                    g_ctx.player_tx = 9;
-                    g_ctx.player_ty = 8;
-                    g_ctx.player_dir = DIR_UP;
-                    snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                             "MAE: Que susto! Seus Pokemons desmaiaram, mas ja cuidei deles e restauramos 100%% de HP e PP!");
-                    g_ctx.ovw_sub = OVW_SUB_DIALOG;
-                } else if (g_ctx.captured || is_fainted(&g_ctx.enemy)) {
-                    if (g_ctx.active_battle_tag == 2) {
-                        g_ctx.fixed_bosque_done = 1;
-                        g_ctx.player_state.credits += 60;
-                        snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                                 "TREINADOR DO CAMPO: Bela batalha! Tome +60 Creditos pela vitoria! Siga para o NORTE rumo a Cidade Principal!");
-                        g_ctx.ovw_sub = OVW_SUB_DIALOG;
-                    } else if (g_ctx.active_battle_tag == 3) {
-                        g_ctx.gym_trainer1_done = 1;
-                        g_ctx.player_state.credits += 80;
-                        snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                                 "DISCIPULO 1: Voce e muito forte! Receba +80 Creditos pela vitoria!");
-                        g_ctx.ovw_sub = OVW_SUB_DIALOG;
-                    } else if (g_ctx.active_battle_tag == 4) {
-                        g_ctx.gym_trainer2_done = 1;
-                        g_ctx.player_state.credits += 80;
-                        snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                                 "DISCIPULO 2: Impressionante! +80 Creditos! O Lider aguarda no altar ao norte!");
-                        g_ctx.ovw_sub = OVW_SUB_DIALOG;
-                    } else if (g_ctx.active_battle_tag == 5) {
-                        g_ctx.gym_leader_defeated = 1;
-                        g_ctx.has_earth_badge = 1;
-                        g_ctx.player_state.credits += 250;
-                        snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                                 "LIDER DO GINASIO: Incrivel! Voce venceu Rocky e Richterino! Receba a INSIGNIA DA TERRA e +250 Creditos!");
-                        g_ctx.ovw_sub = OVW_SUB_DIALOG;
-                    } else if (g_ctx.active_battle_tag == 6) {
-                        g_ctx.player_state.credits += 60;
-                        snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                                 "MENTOR DA CIDADE: Otimo treino! Tome +60 Creditos para comprar itens no Centro Pokemon!");
-                        g_ctx.ovw_sub = OVW_SUB_DIALOG;
-                    } else {
-                        g_ctx.ovw_sub = OVW_SUB_NONE;
-                    }
-                } else {
-                    g_ctx.ovw_sub = OVW_SUB_NONE;
-                }
-                g_ctx.active_battle_tag = 0;
-            }
+            finish_battle_and_exit();
+            g_ctx.mouse_clicked = 0;
         }
     }
 }
@@ -2491,6 +2569,189 @@ static int load_game_from_file(const char* filename) {
     return 1;
 }
 
+// Funções de execução unificadas (acionadas tanto por botões GBA quanto por clique)
+static void execute_title_screen_action(void) {
+    int has_save = does_save_file_exist("savegame.bin");
+    if (g_ctx.title_cursor == 0) {
+        if (has_save && !g_ctx.game_started) {
+            load_game_from_file("savegame.bin");
+        } else if (g_ctx.game_started) {
+            g_ctx.app_mode = APP_MODE_OVERWORLD;
+        } else {
+            g_ctx.starter_cursor = 0;
+            g_ctx.app_mode = APP_MODE_STARTER_SELECT;
+        }
+    } else if (g_ctx.title_cursor == 1) {
+        g_ctx.starter_cursor = 0;
+        g_ctx.app_mode = APP_MODE_STARTER_SELECT;
+    } else if (g_ctx.title_cursor == 2) {
+        DestroyWindow(g_hwnd);
+    }
+}
+
+static void execute_starter_select_action(int idx) {
+    Pokemon starters[3] = {
+        create_bearso(5),
+        create_lavitite(5),
+        create_tubarina(5)
+    };
+    if (idx < 0 || idx >= 3) return;
+    Pokemon p = starters[idx];
+
+    init_player_state(&g_ctx.player_state);
+    g_ctx.player_state.team[0] = p;
+    g_ctx.player_state.team_count = 1;
+    g_ctx.player_state.active_idx = 0;
+    g_ctx.player = p;
+
+    g_ctx.current_map = MAP_VILA;
+    g_ctx.player_tx = 10;
+    g_ctx.player_ty = 10;
+    g_ctx.player_dir = DIR_DOWN;
+    g_ctx.fixed_bosque_done = 0;
+    g_ctx.gym_trainer1_done = 0;
+    g_ctx.gym_trainer2_done = 0;
+    g_ctx.gym_leader_defeated = 0;
+    g_ctx.has_earth_badge = 0;
+    g_ctx.session_start_time = time(NULL);
+    g_ctx.total_play_time_seconds = 0;
+    g_ctx.game_started = 1;
+
+    snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+             "Voce escolheu %s! Explore a Vila Inicial ou siga pela estrada ao SUL para atravessar o Bosque rumo a Cidade!",
+             p.name);
+    g_ctx.ovw_pending_battle = 0;
+    g_ctx.ovw_sub = OVW_SUB_DIALOG;
+    g_ctx.app_mode = APP_MODE_OVERWORLD;
+}
+
+static void execute_start_menu_action(int idx) {
+    if (idx == 0) {
+        g_ctx.ovw_sub = OVW_SUB_TEAM_MENU;
+        g_ctx.team_menu_cursor = 0;
+        g_ctx.team_lib_focus = 0;
+        g_ctx.release_confirm_idx = -1;
+        g_ctx.release_msg[0] = '\0';
+    } else if (idx == 1) {
+        g_ctx.ovw_sub = OVW_SUB_BAG_MENU;
+        g_ctx.bag_ovw_cursor = 0;
+    } else if (idx == 2) {
+        g_ctx.ovw_sub = OVW_SUB_SAVE_MENU;
+        g_ctx.save_cursor = 0;
+        g_ctx.save_success_flag = 0;
+    } else if (idx == 3) {
+        g_ctx.ovw_sub = OVW_SUB_PROFILE_MENU;
+    } else if (idx == 4) {
+        g_ctx.exit_target_mode = 1; // Voltar ao Menu Principal (Title)
+        g_ctx.exit_cursor = 0;
+        g_ctx.ovw_sub = OVW_SUB_EXIT_CONFIRM;
+    } else if (idx == 5) {
+        g_ctx.exit_target_mode = 2; // Fechar o Jogo
+        g_ctx.exit_cursor = 0;
+        g_ctx.ovw_sub = OVW_SUB_EXIT_CONFIRM;
+    } else if (idx == 6) {
+        g_ctx.ovw_sub = OVW_SUB_NONE;
+    }
+}
+
+static void execute_pokecenter_action(int idx) {
+    if (idx == 0) {
+        heal_player_team(&g_ctx.player_state);
+        g_ctx.player = g_ctx.player_state.team[g_ctx.player_state.active_idx];
+    } else if (idx >= 1 && idx <= 3) {
+        Item* itm = &g_ctx.player_state.bag[idx - 1];
+        if (g_ctx.player_state.credits >= itm->price) {
+            g_ctx.player_state.credits -= itm->price;
+            itm->count++;
+        }
+    } else if (idx == 4) {
+        g_ctx.ovw_sub = OVW_SUB_NONE;
+    }
+}
+
+static void execute_release_pokemon(int target) {
+    if (target < 0 || target >= g_ctx.player_state.team_count) return;
+    char rName[32];
+    strncpy(rName, g_ctx.player_state.team[target].name, sizeof(rName) - 1);
+    rName[sizeof(rName) - 1] = '\0';
+    for (int k = target; k < g_ctx.player_state.team_count - 1; k++) {
+        g_ctx.player_state.team[k] = g_ctx.player_state.team[k + 1];
+    }
+    g_ctx.player_state.team_count--;
+    if (g_ctx.player_state.active_idx == target) {
+        g_ctx.player_state.active_idx = 0;
+    } else if (g_ctx.player_state.active_idx > target) {
+        g_ctx.player_state.active_idx--;
+    }
+    g_ctx.player = g_ctx.player_state.team[g_ctx.player_state.active_idx];
+    snprintf(g_ctx.release_msg, sizeof(g_ctx.release_msg), "Sucesso! %s foi libertado na natureza.", rName);
+    g_ctx.release_confirm_idx = -1;
+    if (g_ctx.team_menu_cursor >= g_ctx.player_state.team_count) {
+        g_ctx.team_menu_cursor = g_ctx.player_state.team_count;
+        g_ctx.team_lib_focus = 0;
+    }
+}
+
+static void execute_exit_confirm_action(int idx) {
+    if (idx == 0) { // SALVAR E SAIR
+        save_game_to_file("savegame.bin");
+        if (g_ctx.exit_target_mode == 1) {
+            g_ctx.ovw_sub = OVW_SUB_NONE;
+            g_ctx.title_cursor = 0;
+            g_ctx.app_mode = APP_MODE_TITLE;
+        } else {
+            DestroyWindow(g_hwnd);
+        }
+    } else if (idx == 1) { // SAIR SEM SALVAR
+        if (g_ctx.exit_target_mode == 1) {
+            g_ctx.ovw_sub = OVW_SUB_NONE;
+            g_ctx.title_cursor = 0;
+            g_ctx.app_mode = APP_MODE_TITLE;
+        } else {
+            DestroyWindow(g_hwnd);
+        }
+    } else if (idx == 2) { // CANCELAR
+        g_ctx.ovw_sub = OVW_SUB_START_MENU;
+    }
+}
+
+static void execute_bag_ovw_action(int idx) {
+    if (idx == 0) { // Poção
+        Item* itm = &g_ctx.player_state.bag[ITEM_POCAO];
+        Pokemon* active_p = &g_ctx.player_state.team[g_ctx.player_state.active_idx];
+        if (itm->count > 0 && !is_fainted(active_p) && active_p->current_hp < active_p->max_hp) {
+            itm->count--;
+            use_potion(active_p);
+            g_ctx.player = *active_p;
+        }
+    } else if (idx == 2) { // Revive
+        Item* itm = &g_ctx.player_state.bag[ITEM_REVIVE];
+        if (itm->count > 0) {
+            for (int k = 0; k < g_ctx.player_state.team_count; k++) {
+                if (is_fainted(&g_ctx.player_state.team[k])) {
+                    itm->count--;
+                    use_revive(&g_ctx.player_state.team[k]);
+                    if (k == g_ctx.player_state.active_idx) {
+                        g_ctx.player = g_ctx.player_state.team[k];
+                    }
+                    break;
+                }
+            }
+        }
+    } else if (idx == 3) { // Voltar ao Menu
+        g_ctx.ovw_sub = OVW_SUB_START_MENU;
+    }
+}
+
+static void execute_save_menu_action(int idx) {
+    if (idx == 0) { // Salvar
+        save_game_to_file("savegame.bin");
+        g_ctx.save_success_flag = 1;
+    } else if (idx == 1) { // Voltar
+        g_ctx.ovw_sub = OVW_SUB_START_MENU;
+    }
+}
+
 // Renderiza a Tela Inicial do Jogo
 static void render_title_screen(HDC hdc) {
     if (g_ctx.bg_bitmap) {
@@ -2557,13 +2818,15 @@ static void render_title_screen(HDC hdc) {
     for (int i = 0; i < 3; i++) {
         int hover = (g_ctx.mouse_x >= bx && g_ctx.mouse_x <= bx + bw &&
                      g_ctx.mouse_y >= by[i] && g_ctx.mouse_y <= by[i] + bh);
+        if (hover) g_ctx.title_cursor = i;
+        int is_focused = (g_ctx.title_cursor == i);
 
-        COLORREF fill = (i == 0) ? (hover ? RGB(40, 175, 75) : RGB(30, 140, 60))
-                      : (i == 1) ? (hover ? RGB(55, 115, 195) : RGB(40, 88, 155))
-                                 : (hover ? RGB(200, 55, 45) : RGB(155, 40, 35));
+        COLORREF fill = (i == 0) ? (is_focused ? RGB(40, 175, 75) : RGB(30, 140, 60))
+                      : (i == 1) ? (is_focused ? RGB(55, 115, 195) : RGB(40, 88, 155))
+                                 : (is_focused ? RGB(200, 55, 45) : RGB(155, 40, 35));
 
         HBRUSH bBrush = CreateSolidBrush(fill);
-        HPEN bPen = CreatePen(PS_SOLID, 2, hover ? RGB(255, 240, 120) : RGB(230, 230, 230));
+        HPEN bPen = CreatePen(PS_SOLID, is_focused ? 3 : 2, is_focused ? RGB(255, 240, 120) : RGB(230, 230, 230));
         SelectObject(hdc, bBrush); SelectObject(hdc, bPen);
         RoundRect(hdc, bx, by[i], bx + bw, by[i] + bh, 10, 10);
         DeleteObject(bBrush); DeleteObject(bPen);
@@ -2571,29 +2834,20 @@ static void render_title_screen(HDC hdc) {
         SelectObject(hdc, g_ctx.font_info);
         SetTextColor(hdc, RGB(255, 255, 255));
         RECT rBtn = { bx, by[i], bx + bw, by[i] + bh };
-        DrawTextA(hdc, labels[i], -1, &rBtn, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        char b_lbl[64];
+        snprintf(b_lbl, sizeof(b_lbl), is_focused ? "> %s <" : "%s", labels[i]);
+        DrawTextA(hdc, b_lbl, -1, &rBtn, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (hover && g_ctx.mouse_clicked) {
-            if (i == 0) {
-                if (has_save && !g_ctx.game_started) {
-                    load_game_from_file("savegame.bin");
-                } else if (g_ctx.game_started) {
-                    g_ctx.app_mode = APP_MODE_OVERWORLD;
-                } else {
-                    g_ctx.app_mode = APP_MODE_STARTER_SELECT;
-                }
-            } else if (i == 1) {
-                g_ctx.app_mode = APP_MODE_STARTER_SELECT;
-            } else if (i == 2) {
-                DestroyWindow(g_hwnd);
-            }
+            execute_title_screen_action();
+            g_ctx.mouse_clicked = 0;
         }
     }
 
     SelectObject(hdc, g_ctx.font_small_pixel);
     SetTextColor(hdc, RGB(235, 235, 225));
     RECT rFoot = { 0, 555, WINDOW_WIDTH, 585 };
-    DrawTextA(hdc, "Controles no Mapa: [W/A/S/D/Setas] Andar | [ESPACO/ENTER] Interagir | [START/ENTER/ESC] Menu de Start", -1, &rFoot, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    DrawTextA(hdc, "GBA: [D-Pad/Setas/WASD] Mover | [A/Z/Espaco/Enter] Selecionar | [B/X/Esc] Sair | [START] Iniciar", -1, &rFoot, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 
 // Renderiza a Tela de Escolha do Pokémon Inicial (Laboratório)
@@ -2632,12 +2886,14 @@ static void render_starter_select(HDC hdc) {
         Pokemon* p = &starters[i];
         int hover = (g_ctx.mouse_x >= cx[i] && g_ctx.mouse_x <= cx[i] + cw &&
                      g_ctx.mouse_y >= cy && g_ctx.mouse_y <= cy + ch);
+        if (hover) g_ctx.starter_cursor = i;
+        int is_focused = (g_ctx.starter_cursor == i);
 
         unsigned long t_hex = get_type_color(p->type1);
         COLORREF t_col = RGB((t_hex >> 16) & 0xFF, (t_hex >> 8) & 0xFF, t_hex & 0xFF);
 
-        HBRUSH cBg = CreateSolidBrush(hover ? RGB(42, 58, 82) : RGB(32, 44, 64));
-        HPEN cPen = CreatePen(PS_SOLID, hover ? 3 : 2, hover ? RGB(255, 230, 80) : t_col);
+        HBRUSH cBg = CreateSolidBrush(is_focused ? RGB(42, 58, 82) : RGB(32, 44, 64));
+        HPEN cPen = CreatePen(PS_SOLID, is_focused ? 3 : 2, is_focused ? RGB(255, 230, 80) : t_col);
         SelectObject(hdc, cBg); SelectObject(hdc, cPen);
         RoundRect(hdc, cx[i], cy, cx[i] + cw, cy + ch, 12, 12);
         DeleteObject(cBg); DeleteObject(cPen);
@@ -2680,7 +2936,7 @@ static void render_starter_select(HDC hdc) {
 
         // Botão escolher
         int btn_y = cy + 350;
-        HBRUSH bBg = CreateSolidBrush(hover ? RGB(45, 185, 80) : RGB(35, 140, 60));
+        HBRUSH bBg = CreateSolidBrush(is_focused ? RGB(45, 185, 80) : RGB(35, 140, 60));
         HPEN bPen = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
         SelectObject(hdc, bBg); SelectObject(hdc, bPen);
         RoundRect(hdc, cx[i] + 25, btn_y, cx[i] + cw - 25, btn_y + 42, 8, 8);
@@ -2689,35 +2945,18 @@ static void render_starter_select(HDC hdc) {
         SelectObject(hdc, g_ctx.font_info);
         SetTextColor(hdc, RGB(255, 255, 255));
         RECT rChoose = { cx[i] + 25, btn_y, cx[i] + cw - 25, btn_y + 42 };
-        DrawTextA(hdc, hover ? "> ESCOLHER" : "ESCOLHER", -1, &rChoose, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextA(hdc, is_focused ? "> ESCOLHER [A] <" : "ESCOLHER", -1, &rChoose, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (hover && g_ctx.mouse_clicked) {
-            init_player_state(&g_ctx.player_state);
-            g_ctx.player_state.team[0] = *p;
-            g_ctx.player_state.team_count = 1;
-            g_ctx.player_state.active_idx = 0;
-
-            g_ctx.current_map = MAP_VILA;
-            g_ctx.player_tx = 10;
-            g_ctx.player_ty = 10;
-            g_ctx.player_dir = DIR_DOWN;
-            g_ctx.fixed_bosque_done = 0;
-            g_ctx.gym_trainer1_done = 0;
-            g_ctx.gym_trainer2_done = 0;
-            g_ctx.gym_leader_defeated = 0;
-            g_ctx.has_earth_badge = 0;
-            g_ctx.session_start_time = time(NULL);
-            g_ctx.total_play_time_seconds = 0;
-            g_ctx.game_started = 1;
-
-            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "Voce escolheu %s! Explore a Vila Inicial ou siga pela estrada ao SUL para atravessar o Bosque rumo a Cidade!",
-                     p->name);
-            g_ctx.ovw_pending_battle = 0;
-            g_ctx.ovw_sub = OVW_SUB_DIALOG;
-            g_ctx.app_mode = APP_MODE_OVERWORLD;
+            execute_starter_select_action(i);
+            g_ctx.mouse_clicked = 0;
         }
     }
+
+    SelectObject(hdc, g_ctx.font_small_pixel);
+    SetTextColor(hdc, RGB(210, 225, 240));
+    RECT rFoot = { 0, 545, WINDOW_WIDTH, 575 };
+    DrawTextA(hdc, "GBA: [D-Pad/Setas Esquerda/Direita] Navegar | [A/Z/Espaco/Enter] Escolher | [B/X/Esc] Voltar", -1, &rFoot, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 
 // Renderiza o Mapa 2D (Overworld), Jogador, Barra Superior e Modais (Centro Pokémon / Equipe / Diálogo)
@@ -2831,13 +3070,15 @@ static void render_overworld_scene(HDC hdc) {
         for (int i = 0; i < 5; i++) {
             int hover = (g_ctx.mouse_x >= sbx && g_ctx.mouse_x <= sbx + sbw &&
                          g_ctx.mouse_y >= sby[i] && g_ctx.mouse_y <= sby[i] + sbh);
+            if (hover) g_ctx.pokecenter_cursor = i;
+            int is_focused = (g_ctx.pokecenter_cursor == i);
 
-            COLORREF col = (i == 0) ? (hover ? RGB(40, 170, 80) : RGB(30, 130, 60))
-                         : (i == 4) ? (hover ? RGB(190, 55, 45) : RGB(145, 40, 35))
-                                    : (hover ? RGB(55, 95, 155) : RGB(38, 68, 115));
+            COLORREF col = (i == 0) ? (is_focused ? RGB(40, 170, 80) : RGB(30, 130, 60))
+                         : (i == 4) ? (is_focused ? RGB(190, 55, 45) : RGB(145, 40, 35))
+                                    : (is_focused ? RGB(55, 95, 155) : RGB(38, 68, 115));
 
             HBRUSH bBrush = CreateSolidBrush(col);
-            HPEN bPen = CreatePen(PS_SOLID, 2, hover ? RGB(255, 235, 100) : RGB(180, 195, 215));
+            HPEN bPen = CreatePen(PS_SOLID, 2, is_focused ? RGB(255, 235, 100) : RGB(180, 195, 215));
             SelectObject(hdc, bBrush); SelectObject(hdc, bPen);
             RoundRect(hdc, sbx, sby[i], sbx + sbw, sby[i] + sbh, 8, 8);
             DeleteObject(bBrush); DeleteObject(bPen);
@@ -2845,7 +3086,9 @@ static void render_overworld_scene(HDC hdc) {
             SelectObject(hdc, g_ctx.font_small_pixel);
             SetTextColor(hdc, RGB(255, 255, 255));
             RECT rB = { sbx + 14, sby[i], sbx + sbw - 14, sby[i] + sbh };
-            DrawTextA(hdc, shop_btns[i], -1, &rB, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+            char shop_text[128];
+            snprintf(shop_text, sizeof(shop_text), is_focused ? "> %s" : "%s", shop_btns[i]);
+            DrawTextA(hdc, shop_text, -1, &rB, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
             if (i >= 1 && i <= 3) {
                 char own_str[32];
@@ -2855,17 +3098,7 @@ static void render_overworld_scene(HDC hdc) {
             }
 
             if (hover && g_ctx.mouse_clicked) {
-                if (i == 0) {
-                    heal_player_team(&g_ctx.player_state);
-                } else if (i >= 1 && i <= 3) {
-                    Item* itm = &g_ctx.player_state.bag[i - 1];
-                    if (g_ctx.player_state.credits >= itm->price) {
-                        g_ctx.player_state.credits -= itm->price;
-                        itm->count++;
-                    }
-                } else if (i == 4) {
-                    g_ctx.ovw_sub = OVW_SUB_NONE;
-                }
+                execute_pokecenter_action(i);
                 g_ctx.mouse_clicked = 0;
             }
         }
@@ -2909,6 +3142,8 @@ static void render_overworld_scene(HDC hdc) {
 
             int hover = (g_ctx.mouse_x >= bx && g_ctx.mouse_x <= bx + bw &&
                          g_ctx.mouse_y >= by && g_ctx.mouse_y <= by + bh);
+            if (hover) g_ctx.start_menu_cursor = i;
+            int is_focused = (g_ctx.start_menu_cursor == i);
 
             COLORREF normCol = (i == 4) ? RGB(32, 54, 78) :
                                (i == 5) ? RGB(62, 32, 32) :
@@ -2917,41 +3152,22 @@ static void render_overworld_scene(HDC hdc) {
                                (i == 5) ? RGB(175, 48, 42) :
                                (i == 6) ? RGB(65, 80, 100) : RGB(55, 115, 185);
 
-            HBRUSH itmBg = CreateSolidBrush(hover ? hovCol : normCol);
-            HPEN itmPen = CreatePen(PS_SOLID, 2, hover ? RGB(255, 240, 120) : RGB(90, 115, 145));
+            HBRUSH itmBg = CreateSolidBrush(is_focused ? hovCol : normCol);
+            HPEN itmPen = CreatePen(PS_SOLID, 2, is_focused ? RGB(255, 240, 120) : RGB(90, 115, 145));
             SelectObject(hdc, itmBg); SelectObject(hdc, itmPen);
             RoundRect(hdc, bx, by, bx + bw, by + bh, 8, 8);
             DeleteObject(itmBg); DeleteObject(itmPen);
 
             SelectObject(hdc, g_ctx.font_dialog);
-            SetTextColor(hdc, hover ? RGB(255, 255, 255) : RGB(225, 235, 245));
+            SetTextColor(hdc, is_focused ? RGB(255, 255, 255) : RGB(225, 235, 245));
             char opt_text[64];
-            snprintf(opt_text, sizeof(opt_text), hover ? "> %s" : "%s", menu_opts[i]);
+            snprintf(opt_text, sizeof(opt_text), is_focused ? "> %s <" : "%s", menu_opts[i]);
             RECT rOpt = { bx, by, bx + bw, by + bh };
             DrawTextA(hdc, opt_text, -1, &rOpt, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             if (hover && g_ctx.mouse_clicked) {
+                execute_start_menu_action(i);
                 g_ctx.mouse_clicked = 0;
-                if (i == 0) {
-                    g_ctx.ovw_sub = OVW_SUB_TEAM_MENU;
-                    g_ctx.release_confirm_idx = -1;
-                    g_ctx.release_msg[0] = '\0';
-                } else if (i == 1) {
-                    g_ctx.ovw_sub = OVW_SUB_BAG_MENU;
-                } else if (i == 2) {
-                    g_ctx.ovw_sub = OVW_SUB_SAVE_MENU;
-                    g_ctx.save_success_flag = 0;
-                } else if (i == 3) {
-                    g_ctx.ovw_sub = OVW_SUB_PROFILE_MENU;
-                } else if (i == 4) {
-                    g_ctx.exit_target_mode = 1; // Voltar ao Menu Principal (Title)
-                    g_ctx.ovw_sub = OVW_SUB_EXIT_CONFIRM;
-                } else if (i == 5) {
-                    g_ctx.exit_target_mode = 2; // Fechar o Jogo
-                    g_ctx.ovw_sub = OVW_SUB_EXIT_CONFIRM;
-                } else if (i == 6) {
-                    g_ctx.ovw_sub = OVW_SUB_NONE;
-                }
             }
         }
     }
@@ -2975,7 +3191,7 @@ static void render_overworld_scene(HDC hdc) {
         SelectObject(hdc, g_ctx.font_small_pixel);
         SetTextColor(hdc, RGB(190, 215, 240));
         RECT rSub = { px, py + 36, px + pw, py + 54 };
-        DrawTextA(hdc, "Clique no card para torná-lo LIDER | Clique em [LIBERAR] para soltá-lo na natureza", -1, &rSub, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextA(hdc, "[A/ESPACO] Tornar LIDER | [SELECT/SETAS ESQ/DIR] Focar [LIBERAR] | [B/ESC] Voltar", -1, &rSub, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (g_ctx.release_msg[0] != '\0') {
             SelectObject(hdc, g_ctx.font_small_pixel);
@@ -3000,8 +3216,17 @@ static void render_overworld_scene(HDC hdc) {
             int h_lib = (g_ctx.mouse_x >= lx && g_ctx.mouse_x <= lx + lw &&
                          g_ctx.mouse_y >= ly && g_ctx.mouse_y <= ly + lh);
 
-            HBRUSH cBg = CreateSolidBrush(is_lead ? RGB(32, 70, 48) : (is_card_hover ? RGB(45, 65, 95) : RGB(28, 40, 62)));
-            HPEN cPen = CreatePen(PS_SOLID, 2, is_lead ? RGB(80, 230, 110) : (is_card_hover ? RGB(255, 240, 120) : RGB(90, 115, 145)));
+            if (is_card_hover) {
+                g_ctx.team_menu_cursor = i;
+                g_ctx.team_lib_focus = h_lib ? 1 : 0;
+            }
+
+            int is_curr_item = (g_ctx.team_menu_cursor == i);
+            int is_card_focused = is_curr_item && (g_ctx.team_lib_focus == 0);
+            int is_lib_focused = is_curr_item && (g_ctx.team_lib_focus == 1);
+
+            HBRUSH cBg = CreateSolidBrush(is_lead ? RGB(32, 70, 48) : (is_card_focused ? RGB(45, 65, 95) : RGB(28, 40, 62)));
+            HPEN cPen = CreatePen(PS_SOLID, 2, is_lead ? RGB(80, 230, 110) : (is_card_focused ? RGB(255, 240, 120) : RGB(90, 115, 145)));
             SelectObject(hdc, cBg); SelectObject(hdc, cPen);
             RoundRect(hdc, rx, ry, rx + rw, ry + rh, 10, 10);
             DeleteObject(cBg); DeleteObject(cPen);
@@ -3037,15 +3262,15 @@ static void render_overworld_scene(HDC hdc) {
             TextOutA(hdc, rx + 68, ry + 45, line3, (int)strlen(line3));
 
             // Desenha Botão [ LIBERAR ]
-            HBRUSH libBg = CreateSolidBrush(h_lib ? RGB(220, 50, 45) : RGB(160, 38, 35));
-            HPEN libPen = CreatePen(PS_SOLID, 2, h_lib ? RGB(255, 240, 120) : RGB(230, 230, 230));
+            HBRUSH libBg = CreateSolidBrush(is_lib_focused ? RGB(220, 50, 45) : RGB(160, 38, 35));
+            HPEN libPen = CreatePen(PS_SOLID, 2, is_lib_focused ? RGB(255, 240, 120) : RGB(230, 230, 230));
             SelectObject(hdc, libBg); SelectObject(hdc, libPen);
             RoundRect(hdc, lx, ly, lx + lw, ly + lh, 6, 6);
             DeleteObject(libBg); DeleteObject(libPen);
             SelectObject(hdc, g_ctx.font_dialog);
             SetTextColor(hdc, RGB(255, 255, 255));
             RECT rLib = { lx, ly, lx + lw, ly + lh };
-            DrawTextA(hdc, "LIBERAR", -1, &rLib, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            DrawTextA(hdc, is_lib_focused ? "> LIBERAR <" : "LIBERAR", -1, &rLib, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             if (is_card_hover && g_ctx.mouse_clicked && g_ctx.release_confirm_idx == -1) {
                 if (h_lib) {
@@ -3053,6 +3278,7 @@ static void render_overworld_scene(HDC hdc) {
                         g_ctx.release_confirm_idx = -2; // Aviso de último mon
                     } else {
                         g_ctx.release_confirm_idx = i;  // Confirmação de release
+                        g_ctx.release_modal_cursor = 0;
                     }
                 } else if (!is_fainted(tp)) {
                     g_ctx.player_state.active_idx = i;
@@ -3065,8 +3291,14 @@ static void render_overworld_scene(HDC hdc) {
         // Botão [ VOLTAR AO MENU ]
         int bcx = px + (pw - 200) / 2, bcy = py + ph - 46, bcw = 200, bch = 36;
         int hc = (g_ctx.mouse_x >= bcx && g_ctx.mouse_x <= bcx + bcw && g_ctx.mouse_y >= bcy && g_ctx.mouse_y <= bcy + bch);
-        HBRUSH bc = CreateSolidBrush(hc ? RGB(195, 60, 50) : RGB(145, 40, 35));
-        HPEN bcPen = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
+        if (hc) {
+            g_ctx.team_menu_cursor = g_ctx.player_state.team_count;
+            g_ctx.team_lib_focus = 0;
+        }
+        int is_back_focused = (g_ctx.team_menu_cursor == g_ctx.player_state.team_count);
+
+        HBRUSH bc = CreateSolidBrush(is_back_focused ? RGB(195, 60, 50) : RGB(145, 40, 35));
+        HPEN bcPen = CreatePen(PS_SOLID, 2, is_back_focused ? RGB(255, 240, 120) : RGB(255, 255, 255));
         SelectObject(hdc, bc); SelectObject(hdc, bcPen);
         RoundRect(hdc, bcx, bcy, bcx + bcw, bcy + bch, 8, 8);
         DeleteObject(bc); DeleteObject(bcPen);
@@ -3074,7 +3306,7 @@ static void render_overworld_scene(HDC hdc) {
         SelectObject(hdc, g_ctx.font_dialog);
         SetTextColor(hdc, RGB(255, 255, 255));
         RECT rc = { bcx, bcy, bcx + bcw, bcy + bch };
-        DrawTextA(hdc, "VOLTAR AO MENU", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextA(hdc, is_back_focused ? "> VOLTAR AO MENU [B] <" : "VOLTAR AO MENU [B]", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (hc && g_ctx.mouse_clicked && g_ctx.release_confirm_idx == -1) {
             g_ctx.ovw_sub = OVW_SUB_START_MENU;
@@ -3113,40 +3345,30 @@ static void render_overworld_scene(HDC hdc) {
             int b2x = cx + cw - 230;
             int h1 = (g_ctx.mouse_x >= b1x && g_ctx.mouse_x <= b1x + b1w && g_ctx.mouse_y >= b1y && g_ctx.mouse_y <= b1y + b1h);
             int h2 = (g_ctx.mouse_x >= b2x && g_ctx.mouse_x <= b2x + b1w && g_ctx.mouse_y >= b1y && g_ctx.mouse_y <= b1y + b1h);
+            if (h1) g_ctx.release_modal_cursor = 0;
+            if (h2) g_ctx.release_modal_cursor = 1;
+            int b1_focused = (g_ctx.release_modal_cursor == 0);
+            int b2_focused = (g_ctx.release_modal_cursor == 1);
 
-            HBRUSH b1 = CreateSolidBrush(h1 ? RGB(215, 55, 45) : RGB(165, 40, 35));
-            HPEN p1 = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
+            HBRUSH b1 = CreateSolidBrush(b1_focused ? RGB(215, 55, 45) : RGB(165, 40, 35));
+            HPEN p1 = CreatePen(PS_SOLID, 2, b1_focused ? RGB(255, 240, 120) : RGB(255, 255, 255));
             SelectObject(hdc, b1); SelectObject(hdc, p1);
             RoundRect(hdc, b1x, b1y, b1x + b1w, b1y + b1h, 8, 8);
             DeleteObject(b1); DeleteObject(p1);
             RECT rB1 = { b1x, b1y, b1x + b1w, b1y + b1h };
             SelectObject(hdc, g_ctx.font_dialog); SetTextColor(hdc, RGB(255, 255, 255));
-            DrawTextA(hdc, "SIM, LIBERTAR", -1, &rB1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            DrawTextA(hdc, b1_focused ? "> SIM, LIBERTAR <" : "SIM, LIBERTAR", -1, &rB1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-            HBRUSH b2 = CreateSolidBrush(h2 ? RGB(65, 95, 140) : RGB(45, 68, 105));
-            HPEN p2 = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
+            HBRUSH b2 = CreateSolidBrush(b2_focused ? RGB(65, 95, 140) : RGB(45, 68, 105));
+            HPEN p2 = CreatePen(PS_SOLID, 2, b2_focused ? RGB(255, 240, 120) : RGB(255, 255, 255));
             SelectObject(hdc, b2); SelectObject(hdc, p2);
             RoundRect(hdc, b2x, b1y, b2x + b1w, b1y + b1h, 8, 8);
             DeleteObject(b2); DeleteObject(p2);
             RECT rB2 = { b2x, b1y, b2x + b1w, b1y + b1h };
-            DrawTextA(hdc, "CANCELAR", -1, &rB2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            DrawTextA(hdc, b2_focused ? "> CANCELAR <" : "CANCELAR", -1, &rB2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             if (h1 && g_ctx.mouse_clicked) {
-                char rName[32];
-                strncpy(rName, rp->name, sizeof(rName));
-                int target = g_ctx.release_confirm_idx;
-                for (int k = target; k < g_ctx.player_state.team_count - 1; k++) {
-                    g_ctx.player_state.team[k] = g_ctx.player_state.team[k + 1];
-                }
-                g_ctx.player_state.team_count--;
-                if (g_ctx.player_state.active_idx == target) {
-                    g_ctx.player_state.active_idx = 0;
-                } else if (g_ctx.player_state.active_idx > target) {
-                    g_ctx.player_state.active_idx--;
-                }
-                g_ctx.player = g_ctx.player_state.team[g_ctx.player_state.active_idx];
-                snprintf(g_ctx.release_msg, sizeof(g_ctx.release_msg), "Sucesso! %s foi libertado na natureza.", rName);
-                g_ctx.release_confirm_idx = -1;
+                execute_release_pokemon(g_ctx.release_confirm_idx);
                 g_ctx.mouse_clicked = 0;
             }
             if (h2 && g_ctx.mouse_clicked) {
@@ -3181,13 +3403,13 @@ static void render_overworld_scene(HDC hdc) {
             int okx = cx + (cw - 160) / 2, oky = cy + 144, okw = 160, okh = 44;
             int h_ok = (g_ctx.mouse_x >= okx && g_ctx.mouse_x <= okx + okw && g_ctx.mouse_y >= oky && g_ctx.mouse_y <= oky + okh);
             HBRUSH bOk = CreateSolidBrush(h_ok ? RGB(55, 120, 185) : RGB(38, 88, 140));
-            HPEN pOk = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
+            HPEN pOk = CreatePen(PS_SOLID, 2, RGB(255, 240, 120));
             SelectObject(hdc, bOk); SelectObject(hdc, pOk);
             RoundRect(hdc, okx, oky, okx + okw, oky + okh, 8, 8);
             DeleteObject(bOk); DeleteObject(pOk);
             RECT rOk = { okx, oky, okx + okw, oky + okh };
             SelectObject(hdc, g_ctx.font_dialog); SetTextColor(hdc, RGB(255, 255, 255));
-            DrawTextA(hdc, "ENTENDIDO", -1, &rOk, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            DrawTextA(hdc, "> ENTENDIDO [A] <", -1, &rOk, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             if (h_ok && g_ctx.mouse_clicked) {
                 g_ctx.release_confirm_idx = -1;
@@ -3221,36 +3443,46 @@ static void render_overworld_scene(HDC hdc) {
         for (int i = 0; i < ITEM_TOTAL_TYPES; i++) {
             Item* itm = &g_ctx.player_state.bag[i];
             int ix = px + 30, iy = py + 80 + i * 92, iw = pw - 60, ih = 80;
+            int h_card = (g_ctx.mouse_x >= ix && g_ctx.mouse_x <= ix + iw && g_ctx.mouse_y >= iy && g_ctx.mouse_y <= iy + ih);
+            if (h_card) g_ctx.bag_ovw_cursor = i;
 
-            HBRUSH itmBg = CreateSolidBrush(RGB(28, 40, 62));
-            HPEN itmPen = CreatePen(PS_SOLID, 2, RGB(90, 115, 145));
+            int is_focused = (g_ctx.bag_ovw_cursor == i);
+            HBRUSH itmBg = CreateSolidBrush(is_focused ? RGB(36, 52, 80) : RGB(28, 40, 62));
+            HPEN itmPen = CreatePen(PS_SOLID, is_focused ? 3 : 2, is_focused ? RGB(255, 220, 60) : RGB(90, 115, 145));
             SelectObject(hdc, itmBg); SelectObject(hdc, itmPen);
             RoundRect(hdc, ix, iy, ix + iw, iy + ih, 8, 8);
             DeleteObject(itmBg); DeleteObject(itmPen);
 
             SelectObject(hdc, g_ctx.font_title);
-            SetTextColor(hdc, RGB(255, 235, 100));
-            TextOutA(hdc, ix + 16, iy + 10, itm->name, (int)strlen(itm->name));
+            SetTextColor(hdc, is_focused ? RGB(255, 245, 130) : RGB(255, 235, 100));
+            char name_buf[64];
+            if (is_focused) {
+                snprintf(name_buf, sizeof(name_buf), "> %s", itm->name);
+            } else {
+                snprintf(name_buf, sizeof(name_buf), "%s", itm->name);
+            }
+            TextOutA(hdc, ix + 16, iy + 10, name_buf, (int)strlen(name_buf));
 
             char qtd_buf[32];
             snprintf(qtd_buf, sizeof(qtd_buf), "Quantidade: x%d", itm->count);
             SelectObject(hdc, g_ctx.font_dialog);
             SetTextColor(hdc, itm->count > 0 ? RGB(255, 255, 255) : RGB(160, 160, 160));
-            TextOutA(hdc, ix + 220, iy + 12, qtd_buf, (int)strlen(qtd_buf));
+            TextOutA(hdc, ix + 240, iy + 12, qtd_buf, (int)strlen(qtd_buf));
 
             SelectObject(hdc, g_ctx.font_small_pixel);
             SetTextColor(hdc, RGB(190, 210, 235));
-            RECT rDesc = { ix + 16, iy + 40, ix + iw - 140, iy + 74 };
+            RECT rDesc = { ix + 16, iy + 40, ix + iw - 160, iy + 74 };
             DrawTextA(hdc, itm->description, -1, &rDesc, DT_WORDBREAK | DT_LEFT);
 
             // Botão Usar (para Poção e Revive fora da batalha)
             if (i == ITEM_POCAO || i == ITEM_REVIVE) {
-                int ux = ix + iw - 130, uy = iy + 20, uw = 115, uh = 38;
+                int ux = ix + iw - 145, uy = iy + 20, uw = 130, uh = 38;
                 int h_u = (g_ctx.mouse_x >= ux && g_ctx.mouse_x <= ux + uw && g_ctx.mouse_y >= uy && g_ctx.mouse_y <= uy + uh);
+                if (h_u) g_ctx.bag_ovw_cursor = i;
                 int can_use = (itm->count > 0);
 
-                HBRUSH uBg = CreateSolidBrush(can_use ? (h_u ? RGB(50, 160, 80) : RGB(35, 125, 60)) : RGB(60, 70, 80));
-                HPEN uPen = CreatePen(PS_SOLID, 1, can_use ? RGB(255, 255, 255) : RGB(100, 100, 100));
+                HBRUSH uBg = CreateSolidBrush(can_use ? ((is_focused || h_u) ? RGB(55, 175, 90) : RGB(35, 125, 60)) : RGB(60, 70, 80));
+                HPEN uPen = CreatePen(PS_SOLID, is_focused ? 2 : 1, is_focused ? RGB(255, 255, 255) : (can_use ? RGB(200, 200, 200) : RGB(100, 100, 100)));
                 SelectObject(hdc, uBg); SelectObject(hdc, uPen);
                 RoundRect(hdc, ux, uy, ux + uw, uy + uh, 6, 6);
                 DeleteObject(uBg); DeleteObject(uPen);
@@ -3258,34 +3490,37 @@ static void render_overworld_scene(HDC hdc) {
                 SelectObject(hdc, g_ctx.font_dialog);
                 SetTextColor(hdc, can_use ? RGB(255, 255, 255) : RGB(140, 140, 140));
                 RECT rU = { ux, uy, ux + uw, uy + uh };
-                DrawTextA(hdc, (i == ITEM_POCAO) ? "USAR (HP)" : "USAR (REV)", -1, &rU, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                const char* uLabel = (i == ITEM_POCAO) ? (is_focused ? "> USAR [A] <" : "USAR (HP)")
+                                                       : (is_focused ? "> USAR [A] <" : "USAR (REV)");
+                DrawTextA(hdc, uLabel, -1, &rU, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
                 if (h_u && g_ctx.mouse_clicked && can_use) {
-                    if (i == ITEM_POCAO) {
-                        Pokemon* active_p = &g_ctx.player_state.team[g_ctx.player_state.active_idx];
-                        if (!is_fainted(active_p) && active_p->current_hp < active_p->max_hp) {
-                            itm->count--;
-                            use_potion(active_p);
-                        }
-                    } else if (i == ITEM_REVIVE) {
-                        for (int k = 0; k < g_ctx.player_state.team_count; k++) {
-                            if (is_fainted(&g_ctx.player_state.team[k])) {
-                                itm->count--;
-                                use_revive(&g_ctx.player_state.team[k]);
-                                break;
-                            }
-                        }
-                    }
+                    execute_bag_ovw_action(i);
                     g_ctx.mouse_clicked = 0;
                 }
+            } else if (i == ITEM_POKEBOLA) {
+                int ux = ix + iw - 145, uy = iy + 20, uw = 130, uh = 38;
+                HBRUSH uBg = CreateSolidBrush(RGB(50, 58, 70));
+                HPEN uPen = CreatePen(PS_SOLID, 1, RGB(90, 100, 115));
+                SelectObject(hdc, uBg); SelectObject(hdc, uPen);
+                RoundRect(hdc, ux, uy, ux + uw, uy + uh, 6, 6);
+                DeleteObject(uBg); DeleteObject(uPen);
+
+                SelectObject(hdc, g_ctx.font_small_pixel);
+                SetTextColor(hdc, RGB(140, 150, 165));
+                RECT rU = { ux, uy, ux + uw, uy + uh };
+                DrawTextA(hdc, "EM BATALHA", -1, &rU, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             }
         }
 
         // Botão [ VOLTAR AO MENU ]
-        int bcx = px + (pw - 200) / 2, bcy = py + ph - 52, bcw = 200, bch = 40;
+        int bcx = px + (pw - 240) / 2, bcy = py + ph - 52, bcw = 240, bch = 40;
         int hc = (g_ctx.mouse_x >= bcx && g_ctx.mouse_x <= bcx + bcw && g_ctx.mouse_y >= bcy && g_ctx.mouse_y <= bcy + bch);
-        HBRUSH bc = CreateSolidBrush(hc ? RGB(195, 60, 50) : RGB(145, 40, 35));
-        HPEN bcPen = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
+        if (hc) g_ctx.bag_ovw_cursor = 3;
+        int is_btn_sel = (g_ctx.bag_ovw_cursor == 3);
+
+        HBRUSH bc = CreateSolidBrush(is_btn_sel ? RGB(205, 65, 55) : RGB(145, 40, 35));
+        HPEN bcPen = CreatePen(PS_SOLID, is_btn_sel ? 3 : 2, is_btn_sel ? RGB(255, 230, 80) : RGB(255, 255, 255));
         SelectObject(hdc, bc); SelectObject(hdc, bcPen);
         RoundRect(hdc, bcx, bcy, bcx + bcw, bcy + bch, 8, 8);
         DeleteObject(bc); DeleteObject(bcPen);
@@ -3293,10 +3528,10 @@ static void render_overworld_scene(HDC hdc) {
         SelectObject(hdc, g_ctx.font_dialog);
         SetTextColor(hdc, RGB(255, 255, 255));
         RECT rc = { bcx, bcy, bcx + bcw, bcy + bch };
-        DrawTextA(hdc, "VOLTAR AO MENU", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextA(hdc, is_btn_sel ? "> VOLTAR AO MENU [B] <" : "VOLTAR AO MENU [B]", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (hc && g_ctx.mouse_clicked) {
-            g_ctx.ovw_sub = OVW_SUB_START_MENU;
+            execute_bag_ovw_action(3);
             g_ctx.mouse_clicked = 0;
         }
     }
@@ -3361,31 +3596,36 @@ static void render_overworld_scene(HDC hdc) {
         int bx2 = sx + sw - 235;
         int h1 = (g_ctx.mouse_x >= bx1 && g_ctx.mouse_x <= bx1 + bw1 && g_ctx.mouse_y >= by1 && g_ctx.mouse_y <= by1 + bh1);
         int h2 = (g_ctx.mouse_x >= bx2 && g_ctx.mouse_x <= bx2 + bw1 && g_ctx.mouse_y >= by1 && g_ctx.mouse_y <= by1 + bh1);
+        if (h1) g_ctx.save_cursor = 0;
+        if (h2) g_ctx.save_cursor = 1;
 
-        HBRUSH b1 = CreateSolidBrush(h1 ? RGB(45, 175, 85) : RGB(30, 135, 60));
-        HPEN p1 = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
+        int sel1 = (g_ctx.save_cursor == 0);
+        int sel2 = (g_ctx.save_cursor == 1);
+
+        HBRUSH b1 = CreateSolidBrush(sel1 ? RGB(45, 175, 85) : RGB(30, 135, 60));
+        HPEN p1 = CreatePen(PS_SOLID, sel1 ? 3 : 2, sel1 ? RGB(255, 230, 80) : RGB(255, 255, 255));
         SelectObject(hdc, b1); SelectObject(hdc, p1);
         RoundRect(hdc, bx1, by1, bx1 + bw1, by1 + bh1, 8, 8);
         DeleteObject(b1); DeleteObject(p1);
         RECT rB1 = { bx1, by1, bx1 + bw1, by1 + bh1 };
+        SelectObject(hdc, g_ctx.font_dialog);
         SetTextColor(hdc, RGB(255, 255, 255));
-        DrawTextA(hdc, "SALVAR JOGO", -1, &rB1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextA(hdc, sel1 ? "> SALVAR [A] <" : "SALVAR JOGO", -1, &rB1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-        HBRUSH b2 = CreateSolidBrush(h2 ? RGB(180, 55, 45) : RGB(135, 40, 35));
-        HPEN p2 = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
+        HBRUSH b2 = CreateSolidBrush(sel2 ? RGB(180, 55, 45) : RGB(135, 40, 35));
+        HPEN p2 = CreatePen(PS_SOLID, sel2 ? 3 : 2, sel2 ? RGB(255, 230, 80) : RGB(255, 255, 255));
         SelectObject(hdc, b2); SelectObject(hdc, p2);
         RoundRect(hdc, bx2, by1, bx2 + bw1, by1 + bh1, 8, 8);
         DeleteObject(b2); DeleteObject(p2);
         RECT rB2 = { bx2, by1, bx2 + bw1, by1 + bh1 };
-        DrawTextA(hdc, "VOLTAR", -1, &rB2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextA(hdc, sel2 ? "> VOLTAR [B] <" : "VOLTAR", -1, &rB2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (h1 && g_ctx.mouse_clicked) {
-            save_game_to_file("savegame.bin");
-            g_ctx.save_success_flag = 1;
+            execute_save_menu_action(0);
             g_ctx.mouse_clicked = 0;
         }
         if (h2 && g_ctx.mouse_clicked) {
-            g_ctx.ovw_sub = OVW_SUB_START_MENU;
+            execute_save_menu_action(1);
             g_ctx.mouse_clicked = 0;
         }
     }
@@ -3506,10 +3746,10 @@ static void render_overworld_scene(HDC hdc) {
         }
 
         // Botão [ VOLTAR AO MENU ]
-        int bcx = px + (pw - 200) / 2, bcy = py + ph - 50, bcw = 200, bch = 40;
+        int bcx = px + (pw - 240) / 2, bcy = py + ph - 50, bcw = 240, bch = 40;
         int hc = (g_ctx.mouse_x >= bcx && g_ctx.mouse_x <= bcx + bcw && g_ctx.mouse_y >= bcy && g_ctx.mouse_y <= bcy + bch);
         HBRUSH bc = CreateSolidBrush(hc ? RGB(195, 60, 50) : RGB(145, 40, 35));
-        HPEN bcPen = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
+        HPEN bcPen = CreatePen(PS_SOLID, hc ? 3 : 2, hc ? RGB(255, 230, 80) : RGB(255, 255, 255));
         SelectObject(hdc, bc); SelectObject(hdc, bcPen);
         RoundRect(hdc, bcx, bcy, bcx + bcw, bcy + bch, 8, 8);
         DeleteObject(bc); DeleteObject(bcPen);
@@ -3517,7 +3757,7 @@ static void render_overworld_scene(HDC hdc) {
         SelectObject(hdc, g_ctx.font_dialog);
         SetTextColor(hdc, RGB(255, 255, 255));
         RECT rc = { bcx, bcy, bcx + bcw, bcy + bch };
-        DrawTextA(hdc, "VOLTAR AO MENU", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextA(hdc, hc ? "> VOLTAR AO MENU [A/B] <" : "VOLTAR AO MENU [A/B]", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (hc && g_ctx.mouse_clicked) {
             g_ctx.ovw_sub = OVW_SUB_START_MENU;
@@ -3554,65 +3794,61 @@ static void render_overworld_scene(HDC hdc) {
         DrawTextA(hdc, sub_text, -1, &rEQ2, DT_WORDBREAK | DT_CENTER);
 
         // 3 Botões: [ SALVAR E SAIR ], [ SAIR SEM SALVAR ], [ CANCELAR ]
-        int bw1 = 155, bw2 = 175, bw3 = 130, bh = 46;
+        int bw1 = 160, bw2 = 180, bw3 = 135, bh = 46;
         int by_btns = ey + 190;
-        int bx1 = ex + 20;
-        int bx2 = bx1 + bw1 + 14;
-        int bx3 = bx2 + bw2 + 14;
+        int bx1 = ex + 18;
+        int bx2 = bx1 + bw1 + 10;
+        int bx3 = bx2 + bw2 + 10;
 
         int h1 = (g_ctx.mouse_x >= bx1 && g_ctx.mouse_x <= bx1 + bw1 && g_ctx.mouse_y >= by_btns && g_ctx.mouse_y <= by_btns + bh);
         int h2 = (g_ctx.mouse_x >= bx2 && g_ctx.mouse_x <= bx2 + bw2 && g_ctx.mouse_y >= by_btns && g_ctx.mouse_y <= by_btns + bh);
         int h3 = (g_ctx.mouse_x >= bx3 && g_ctx.mouse_x <= bx3 + bw3 && g_ctx.mouse_y >= by_btns && g_ctx.mouse_y <= by_btns + bh);
+        if (h1) g_ctx.exit_cursor = 0;
+        if (h2) g_ctx.exit_cursor = 1;
+        if (h3) g_ctx.exit_cursor = 2;
+
+        int sel1 = (g_ctx.exit_cursor == 0);
+        int sel2 = (g_ctx.exit_cursor == 1);
+        int sel3 = (g_ctx.exit_cursor == 2);
 
         // Botão 1: SALVAR E SAIR (Verde)
-        HBRUSH b1 = CreateSolidBrush(h1 ? RGB(45, 175, 85) : RGB(30, 135, 60));
-        HPEN p1 = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
+        HBRUSH b1 = CreateSolidBrush(sel1 ? RGB(45, 175, 85) : RGB(30, 135, 60));
+        HPEN p1 = CreatePen(PS_SOLID, sel1 ? 3 : 2, sel1 ? RGB(255, 230, 80) : RGB(255, 255, 255));
         SelectObject(hdc, b1); SelectObject(hdc, p1);
         RoundRect(hdc, bx1, by_btns, bx1 + bw1, by_btns + bh, 8, 8);
         DeleteObject(b1); DeleteObject(p1);
         RECT rB1 = { bx1, by_btns, bx1 + bw1, by_btns + bh };
         SelectObject(hdc, g_ctx.font_dialog); SetTextColor(hdc, RGB(255, 255, 255));
-        DrawTextA(hdc, "SALVAR E SAIR", -1, &rB1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextA(hdc, sel1 ? "> SALVAR E SAIR [A] <" : "SALVAR E SAIR", -1, &rB1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         // Botão 2: SAIR SEM SALVAR (Vermelho)
-        HBRUSH b2 = CreateSolidBrush(h2 ? RGB(200, 50, 45) : RGB(150, 38, 35));
-        HPEN p2 = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
+        HBRUSH b2 = CreateSolidBrush(sel2 ? RGB(200, 50, 45) : RGB(150, 38, 35));
+        HPEN p2 = CreatePen(PS_SOLID, sel2 ? 3 : 2, sel2 ? RGB(255, 230, 80) : RGB(255, 255, 255));
         SelectObject(hdc, b2); SelectObject(hdc, p2);
         RoundRect(hdc, bx2, by_btns, bx2 + bw2, by_btns + bh, 8, 8);
         DeleteObject(b2); DeleteObject(p2);
         RECT rB2 = { bx2, by_btns, bx2 + bw2, by_btns + bh };
-        DrawTextA(hdc, "SAIR SEM SALVAR", -1, &rB2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextA(hdc, sel2 ? "> SAIR S/ SALVAR <" : "SAIR S/ SALVAR", -1, &rB2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         // Botão 3: CANCELAR (Azul/Cinza)
-        HBRUSH b3 = CreateSolidBrush(h3 ? RGB(65, 95, 140) : RGB(45, 68, 105));
-        HPEN p3 = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
+        HBRUSH b3 = CreateSolidBrush(sel3 ? RGB(65, 95, 140) : RGB(45, 68, 105));
+        HPEN p3 = CreatePen(PS_SOLID, sel3 ? 3 : 2, sel3 ? RGB(255, 230, 80) : RGB(255, 255, 255));
         SelectObject(hdc, b3); SelectObject(hdc, p3);
         RoundRect(hdc, bx3, by_btns, bx3 + bw3, by_btns + bh, 8, 8);
         DeleteObject(b3); DeleteObject(p3);
         RECT rB3 = { bx3, by_btns, bx3 + bw3, by_btns + bh };
-        DrawTextA(hdc, "CANCELAR", -1, &rB3, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextA(hdc, sel3 ? "> CANCELAR [B] <" : "CANCELAR [B]", -1, &rB3, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (h1 && g_ctx.mouse_clicked) {
-            save_game_to_file("savegame.bin");
+            execute_exit_confirm_action(0);
             g_ctx.mouse_clicked = 0;
-            if (g_ctx.exit_target_mode == 1) {
-                g_ctx.ovw_sub = OVW_SUB_NONE;
-                g_ctx.app_mode = APP_MODE_TITLE;
-            } else {
-                DestroyWindow(g_hwnd);
-            }
         }
         if (h2 && g_ctx.mouse_clicked) {
+            execute_exit_confirm_action(1);
             g_ctx.mouse_clicked = 0;
-            if (g_ctx.exit_target_mode == 1) {
-                g_ctx.ovw_sub = OVW_SUB_NONE;
-                g_ctx.app_mode = APP_MODE_TITLE;
-            } else {
-                DestroyWindow(g_hwnd);
-            }
         }
         if (h3 && g_ctx.mouse_clicked) {
-            g_ctx.ovw_sub = OVW_SUB_START_MENU;
+            execute_exit_confirm_action(2);
             g_ctx.mouse_clicked = 0;
         }
     }
@@ -3652,80 +3888,264 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             break;
 
         case WM_KEYDOWN:
-            if (g_ctx.app_mode == APP_MODE_OVERWORLD) {
-                if (wParam == VK_ESCAPE) {
-                    if (g_ctx.ovw_sub == OVW_SUB_TEAM_MENU || g_ctx.ovw_sub == OVW_SUB_BAG_MENU ||
-                        g_ctx.ovw_sub == OVW_SUB_SAVE_MENU || g_ctx.ovw_sub == OVW_SUB_PROFILE_MENU ||
-                        g_ctx.ovw_sub == OVW_SUB_EXIT_CONFIRM) {
-                        if (g_ctx.release_confirm_idx != -1) {
+            // 1. TELA INICIAL (Title Screen)
+            if (g_ctx.app_mode == APP_MODE_TITLE) {
+                if (is_gba_up(wParam)) {
+                    g_ctx.title_cursor = (g_ctx.title_cursor + 2) % 3;
+                } else if (is_gba_down(wParam)) {
+                    g_ctx.title_cursor = (g_ctx.title_cursor + 1) % 3;
+                } else if (is_gba_btn_a(wParam) || is_gba_start(wParam)) {
+                    execute_title_screen_action();
+                }
+            }
+            // 2. SELEÇÃO DE INICIAL (Starter Select)
+            else if (g_ctx.app_mode == APP_MODE_STARTER_SELECT) {
+                if (is_gba_left(wParam) || is_gba_up(wParam)) {
+                    g_ctx.starter_cursor = (g_ctx.starter_cursor + 2) % 3;
+                } else if (is_gba_right(wParam) || is_gba_down(wParam)) {
+                    g_ctx.starter_cursor = (g_ctx.starter_cursor + 1) % 3;
+                } else if (is_gba_btn_a(wParam) || is_gba_start(wParam)) {
+                    execute_starter_select_action(g_ctx.starter_cursor);
+                } else if (is_gba_btn_b(wParam)) {
+                    g_ctx.app_mode = APP_MODE_TITLE;
+                }
+            }
+            // 3. EXPLORAÇÃO DO MAPA & SUB-MENUS (Overworld)
+            else if (g_ctx.app_mode == APP_MODE_OVERWORLD) {
+                // 3.1 Caixa de Diálogo do Mapa
+                if (g_ctx.ovw_sub == OVW_SUB_DIALOG) {
+                    if (is_gba_btn_a(wParam) || is_gba_btn_b(wParam) || is_gba_start(wParam) || wParam == 'E' || wParam == 'e') {
+                        trigger_overworld_interaction();
+                    }
+                }
+                // 3.2 Menu de Start (7 Opções)
+                else if (g_ctx.ovw_sub == OVW_SUB_START_MENU) {
+                    if (is_gba_up(wParam)) {
+                        g_ctx.start_menu_cursor = (g_ctx.start_menu_cursor + 6) % 7;
+                    } else if (is_gba_down(wParam)) {
+                        g_ctx.start_menu_cursor = (g_ctx.start_menu_cursor + 1) % 7;
+                    } else if (is_gba_btn_a(wParam)) {
+                        execute_start_menu_action(g_ctx.start_menu_cursor);
+                    } else if (is_gba_btn_b(wParam) || is_gba_start(wParam)) {
+                        g_ctx.ovw_sub = OVW_SUB_NONE;
+                    }
+                }
+                // 3.3 Centro Pokémon & Loja (5 Opções)
+                else if (g_ctx.ovw_sub == OVW_SUB_POKECENTER) {
+                    if (is_gba_up(wParam)) {
+                        g_ctx.pokecenter_cursor = (g_ctx.pokecenter_cursor + 4) % 5;
+                    } else if (is_gba_down(wParam)) {
+                        g_ctx.pokecenter_cursor = (g_ctx.pokecenter_cursor + 1) % 5;
+                    } else if (is_gba_btn_a(wParam)) {
+                        execute_pokecenter_action(g_ctx.pokecenter_cursor);
+                    } else if (is_gba_btn_b(wParam) || is_gba_start(wParam)) {
+                        g_ctx.ovw_sub = OVW_SUB_NONE;
+                    }
+                }
+                // 3.4 Menu da Equipe Pokémon & Libertação
+                else if (g_ctx.ovw_sub == OVW_SUB_TEAM_MENU) {
+                    // Modal de confirmação de libertação
+                    if (g_ctx.release_confirm_idx != -1) {
+                        if (is_gba_left(wParam) || is_gba_right(wParam) || is_gba_up(wParam) || is_gba_down(wParam)) {
+                            g_ctx.release_modal_cursor = 1 - g_ctx.release_modal_cursor;
+                        } else if (is_gba_btn_a(wParam)) {
+                            if (g_ctx.release_modal_cursor == 0) {
+                                execute_release_pokemon(g_ctx.release_confirm_idx);
+                            } else {
+                                g_ctx.release_confirm_idx = -1;
+                            }
+                        } else if (is_gba_btn_b(wParam)) {
                             g_ctx.release_confirm_idx = -1;
-                        } else {
+                        }
+                    } else {
+                        // Navegação na lista de Pokémon + botão Voltar
+                        int total_opts = g_ctx.player_state.team_count + 1;
+                        if (is_gba_up(wParam)) {
+                            g_ctx.team_menu_cursor = (g_ctx.team_menu_cursor + total_opts - 1) % total_opts;
+                            g_ctx.team_lib_focus = 0;
+                        } else if (is_gba_down(wParam)) {
+                            g_ctx.team_menu_cursor = (g_ctx.team_menu_cursor + 1) % total_opts;
+                            g_ctx.team_lib_focus = 0;
+                        } else if (is_gba_left(wParam) || is_gba_right(wParam) || is_gba_select(wParam)) {
+                            if (g_ctx.team_menu_cursor < g_ctx.player_state.team_count) {
+                                g_ctx.team_lib_focus = 1 - g_ctx.team_lib_focus;
+                            }
+                        } else if (is_gba_btn_a(wParam)) {
+                            if (g_ctx.team_menu_cursor == g_ctx.player_state.team_count) {
+                                g_ctx.ovw_sub = OVW_SUB_START_MENU;
+                            } else if (g_ctx.team_lib_focus == 1) {
+                                if (g_ctx.player_state.team_count <= 1) {
+                                    snprintf(g_ctx.release_msg, sizeof(g_ctx.release_msg), "Voce nao pode libertar seu unico Pokemon!");
+                                } else {
+                                    g_ctx.release_confirm_idx = g_ctx.team_menu_cursor;
+                                    g_ctx.release_modal_cursor = 1;
+                                }
+                            } else {
+                                g_ctx.player_state.active_idx = g_ctx.team_menu_cursor;
+                                g_ctx.player = g_ctx.player_state.team[g_ctx.player_state.active_idx];
+                            }
+                        } else if (is_gba_btn_b(wParam) || is_gba_start(wParam)) {
                             g_ctx.ovw_sub = OVW_SUB_START_MENU;
                         }
-                    } else if (g_ctx.ovw_sub == OVW_SUB_START_MENU || g_ctx.ovw_sub == OVW_SUB_POKECENTER || g_ctx.ovw_sub == OVW_SUB_DIALOG) {
-                        g_ctx.ovw_sub = OVW_SUB_NONE;
-                        g_ctx.ovw_pending_battle = 0;
-                    } else if (g_ctx.ovw_sub == OVW_SUB_NONE) {
+                    }
+                }
+                // 3.5 Menu de Bolsa / Itens
+                else if (g_ctx.ovw_sub == OVW_SUB_BAG_MENU) {
+                    if (is_gba_up(wParam)) {
+                        g_ctx.bag_ovw_cursor = (g_ctx.bag_ovw_cursor + 3) % 4;
+                    } else if (is_gba_down(wParam)) {
+                        g_ctx.bag_ovw_cursor = (g_ctx.bag_ovw_cursor + 1) % 4;
+                    } else if (is_gba_btn_a(wParam)) {
+                        execute_bag_ovw_action(g_ctx.bag_ovw_cursor);
+                    } else if (is_gba_btn_b(wParam) || is_gba_start(wParam)) {
                         g_ctx.ovw_sub = OVW_SUB_START_MENU;
                     }
-                } else if (wParam == 'M' || wParam == 'm' || wParam == 'X' || wParam == 'x') {
-                    if (g_ctx.ovw_sub == OVW_SUB_NONE) {
+                }
+                // 3.6 Menu de Salvar Progresso
+                else if (g_ctx.ovw_sub == OVW_SUB_SAVE_MENU) {
+                    if (is_gba_left(wParam) || is_gba_right(wParam) || is_gba_up(wParam) || is_gba_down(wParam)) {
+                        g_ctx.save_cursor = 1 - g_ctx.save_cursor;
+                    } else if (is_gba_btn_a(wParam)) {
+                        execute_save_menu_action(g_ctx.save_cursor);
+                    } else if (is_gba_btn_b(wParam) || is_gba_start(wParam)) {
                         g_ctx.ovw_sub = OVW_SUB_START_MENU;
-                    } else if (g_ctx.ovw_sub == OVW_SUB_START_MENU) {
-                        g_ctx.ovw_sub = OVW_SUB_NONE;
                     }
-                } else if (wParam == 'T' || wParam == 't') {
-                    if (g_ctx.ovw_sub == OVW_SUB_NONE) {
+                }
+                // 3.7 Menu de Perfil / Cartão de Treinador
+                else if (g_ctx.ovw_sub == OVW_SUB_PROFILE_MENU) {
+                    if (is_gba_btn_a(wParam) || is_gba_btn_b(wParam) || is_gba_start(wParam)) {
+                        g_ctx.ovw_sub = OVW_SUB_START_MENU;
+                    }
+                }
+                // 3.8 Modal de Confirmação de Saída
+                else if (g_ctx.ovw_sub == OVW_SUB_EXIT_CONFIRM) {
+                    if (is_gba_left(wParam) || is_gba_up(wParam)) {
+                        g_ctx.exit_cursor = (g_ctx.exit_cursor + 2) % 3;
+                    } else if (is_gba_right(wParam) || is_gba_down(wParam)) {
+                        g_ctx.exit_cursor = (g_ctx.exit_cursor + 1) % 3;
+                    } else if (is_gba_btn_a(wParam)) {
+                        execute_exit_confirm_action(g_ctx.exit_cursor);
+                    } else if (is_gba_btn_b(wParam) || is_gba_start(wParam)) {
+                        execute_exit_confirm_action(2);
+                    }
+                }
+                // 3.9 Movimentação no Mundo (Sem sub-menu aberto)
+                else if (g_ctx.ovw_sub == OVW_SUB_NONE) {
+                    if (is_gba_up(wParam)) {
+                        move_overworld_player(0, -1, DIR_UP);
+                    } else if (is_gba_down(wParam)) {
+                        move_overworld_player(0, 1, DIR_DOWN);
+                    } else if (is_gba_left(wParam)) {
+                        move_overworld_player(-1, 0, DIR_LEFT);
+                    } else if (is_gba_right(wParam)) {
+                        move_overworld_player(1, 0, DIR_RIGHT);
+                    } else if (is_gba_btn_a(wParam) || wParam == 'E' || wParam == 'e') {
+                        trigger_overworld_interaction();
+                    } else if (is_gba_start(wParam)) {
+                        g_ctx.ovw_sub = OVW_SUB_START_MENU;
+                        g_ctx.start_menu_cursor = 0;
+                    } else if (wParam == 'T' || wParam == 't') {
                         g_ctx.ovw_sub = OVW_SUB_TEAM_MENU;
+                        g_ctx.team_menu_cursor = 0;
+                        g_ctx.team_lib_focus = 0;
                         g_ctx.release_confirm_idx = -1;
                         g_ctx.release_msg[0] = '\0';
-                    } else if (g_ctx.ovw_sub == OVW_SUB_TEAM_MENU) {
-                        g_ctx.ovw_sub = OVW_SUB_NONE;
-                    }
-                } else if (wParam == 'B' || wParam == 'b') {
-                    if (g_ctx.ovw_sub == OVW_SUB_NONE) g_ctx.ovw_sub = OVW_SUB_BAG_MENU;
-                    else if (g_ctx.ovw_sub == OVW_SUB_BAG_MENU) g_ctx.ovw_sub = OVW_SUB_NONE;
-                } else if (wParam == 'P' || wParam == 'p') {
-                    if (g_ctx.ovw_sub == OVW_SUB_NONE) g_ctx.ovw_sub = OVW_SUB_PROFILE_MENU;
-                    else if (g_ctx.ovw_sub == OVW_SUB_PROFILE_MENU) g_ctx.ovw_sub = OVW_SUB_NONE;
-                } else if (wParam == VK_SPACE || wParam == 'E' || wParam == 'e') {
-                    if (g_ctx.ovw_sub == OVW_SUB_NONE || g_ctx.ovw_sub == OVW_SUB_DIALOG) {
-                        trigger_overworld_interaction();
-                    }
-                } else if (wParam == VK_RETURN) {
-                    if (g_ctx.ovw_sub == OVW_SUB_DIALOG) {
-                        trigger_overworld_interaction();
-                    } else if (g_ctx.ovw_sub == OVW_SUB_NONE) {
-                        g_ctx.ovw_sub = OVW_SUB_START_MENU;
-                    } else if (g_ctx.ovw_sub == OVW_SUB_START_MENU) {
-                        g_ctx.ovw_sub = OVW_SUB_NONE;
-                    }
-                } else if (g_ctx.ovw_sub == OVW_SUB_NONE) {
-                    if (wParam == VK_UP || wParam == 'W' || wParam == 'w') {
-                        move_overworld_player(0, -1, DIR_UP);
-                    } else if (wParam == VK_DOWN || wParam == 'S' || wParam == 's') {
-                        move_overworld_player(0, 1, DIR_DOWN);
-                    } else if (wParam == VK_LEFT || wParam == 'A' || wParam == 'a') {
-                        move_overworld_player(-1, 0, DIR_LEFT);
-                    } else if (wParam == VK_RIGHT || wParam == 'D' || wParam == 'd') {
-                        move_overworld_player(1, 0, DIR_RIGHT);
+                    } else if (wParam == 'B' || wParam == 'b') {
+                        g_ctx.ovw_sub = OVW_SUB_BAG_MENU;
+                        g_ctx.bag_ovw_cursor = 0;
+                    } else if (wParam == 'P' || wParam == 'p') {
+                        g_ctx.ovw_sub = OVW_SUB_PROFILE_MENU;
                     }
                 }
-            } else if (g_ctx.app_mode == APP_MODE_BATTLE) {
-                if (wParam == VK_ESCAPE) {
-                    if (g_ctx.state == GUI_STATE_MOVE_SELECT || g_ctx.state == GUI_STATE_BAG_MENU || g_ctx.state == GUI_STATE_TEAM_MENU) {
+            }
+            // 4. MODO DE COMBATE (Battle System)
+            else if (g_ctx.app_mode == APP_MODE_BATTLE) {
+                // 4.1 Entrada e Caixa de Mensagem
+                if (g_ctx.state == GUI_STATE_INTRO) {
+                    if (is_gba_btn_a(wParam) || is_gba_btn_b(wParam) || is_gba_start(wParam) || wParam == 'E' || wParam == 'e') {
                         g_ctx.state = GUI_STATE_MAIN_MENU;
                     }
-                } else if (wParam == VK_SPACE || wParam == VK_RETURN) {
-                    if (g_ctx.state == GUI_STATE_MESSAGE) {
+                } else if (g_ctx.state == GUI_STATE_MESSAGE) {
+                    if (is_gba_btn_a(wParam) || is_gba_btn_b(wParam) || is_gba_start(wParam) || wParam == 'E' || wParam == 'e') {
                         advance_message();
-                    } else if (g_ctx.state == GUI_STATE_INTRO) {
+                    }
+                }
+                // 4.2 Menu Principal de Batalha (Lutar, Mochila, Pokémon, Fugir)
+                else if (g_ctx.state == GUI_STATE_MAIN_MENU) {
+                    if (is_gba_left(wParam)) {
+                        if (g_ctx.battle_menu_cursor % 2 == 1) g_ctx.battle_menu_cursor--;
+                    } else if (is_gba_right(wParam)) {
+                        if (g_ctx.battle_menu_cursor % 2 == 0) g_ctx.battle_menu_cursor++;
+                    } else if (is_gba_up(wParam)) {
+                        if (g_ctx.battle_menu_cursor >= 2) g_ctx.battle_menu_cursor -= 2;
+                    } else if (is_gba_down(wParam)) {
+                        if (g_ctx.battle_menu_cursor <= 1) g_ctx.battle_menu_cursor += 2;
+                    } else if (is_gba_btn_a(wParam) || is_gba_start(wParam)) {
+                        execute_battle_menu_action();
+                    }
+                }
+                // 4.3 Seleção de Golpes
+                else if (g_ctx.state == GUI_STATE_MOVE_SELECT) {
+                    int move_count = g_ctx.player.num_moves;
+                    if (is_gba_left(wParam)) {
+                        if (g_ctx.hovered_move_idx % 2 == 1) g_ctx.hovered_move_idx--;
+                    } else if (is_gba_right(wParam)) {
+                        if (g_ctx.hovered_move_idx % 2 == 0 && g_ctx.hovered_move_idx + 1 < move_count) {
+                            g_ctx.hovered_move_idx++;
+                        }
+                    } else if (is_gba_up(wParam)) {
+                        if (g_ctx.hovered_move_idx >= 2) g_ctx.hovered_move_idx -= 2;
+                    } else if (is_gba_down(wParam)) {
+                        if (g_ctx.hovered_move_idx + 2 < move_count) g_ctx.hovered_move_idx += 2;
+                    } else if (is_gba_btn_a(wParam)) {
+                        execute_battle_move_action(g_ctx.hovered_move_idx);
+                    } else if (is_gba_btn_b(wParam)) {
                         g_ctx.state = GUI_STATE_MAIN_MENU;
                     }
                 }
-            } else if (g_ctx.app_mode == APP_MODE_STARTER_SELECT) {
-                if (wParam == VK_ESCAPE) {
-                    g_ctx.app_mode = APP_MODE_TITLE;
+                // 4.4 Mochila na Batalha
+                else if (g_ctx.state == GUI_STATE_BAG_MENU) {
+                    if (is_gba_up(wParam)) {
+                        g_ctx.hovered_bag_idx = (g_ctx.hovered_bag_idx + ITEM_TOTAL_TYPES - 1) % ITEM_TOTAL_TYPES;
+                    } else if (is_gba_down(wParam)) {
+                        g_ctx.hovered_bag_idx = (g_ctx.hovered_bag_idx + 1) % ITEM_TOTAL_TYPES;
+                    } else if (is_gba_btn_a(wParam)) {
+                        execute_battle_bag_action(g_ctx.hovered_bag_idx);
+                    } else if (is_gba_btn_b(wParam)) {
+                        g_ctx.state = GUI_STATE_MAIN_MENU;
+                    }
+                }
+                // 4.5 Troca de Pokémon na Batalha
+                else if (g_ctx.state == GUI_STATE_TEAM_MENU) {
+                    int total_opts = g_ctx.player_state.team_count + 1; // 0..team_count-1 + botão Voltar
+                    if (total_opts > 1) {
+                        if (is_gba_up(wParam)) {
+                            g_ctx.hovered_team_idx = (g_ctx.hovered_team_idx + total_opts - 1) % total_opts;
+                        } else if (is_gba_down(wParam)) {
+                            g_ctx.hovered_team_idx = (g_ctx.hovered_team_idx + 1) % total_opts;
+                        } else if (is_gba_btn_a(wParam)) {
+                            if (g_ctx.hovered_team_idx == g_ctx.player_state.team_count) {
+                                if (!is_fainted(&g_ctx.player)) {
+                                    g_ctx.state = GUI_STATE_MAIN_MENU;
+                                }
+                            } else if (g_ctx.hovered_team_idx != g_ctx.player_state.active_idx) {
+                                Pokemon* new_p = &g_ctx.player_state.team[g_ctx.hovered_team_idx];
+                                if (!is_fainted(new_p)) {
+                                    switch_player_active_pokemon(g_ctx.hovered_team_idx);
+                                }
+                            }
+                        } else if (is_gba_btn_b(wParam)) {
+                            if (!is_fainted(&g_ctx.player)) {
+                                g_ctx.state = GUI_STATE_MAIN_MENU;
+                            }
+                        }
+                    }
+                }
+                // 4.6 Fim de Batalha (Vitória ou Derrota)
+                else if (g_ctx.state == GUI_STATE_BATTLE_OVER) {
+                    if (is_gba_btn_a(wParam) || is_gba_btn_b(wParam) || is_gba_start(wParam) || wParam == 'E' || wParam == 'e') {
+                        finish_battle_and_exit();
+                    }
                 }
             }
             break;
