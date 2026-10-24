@@ -4,7 +4,7 @@
 #include "types.h"
 
 #define MAX_MOVES 4       // 4 golpes por criatura (os 3 específicos + 4º padrão: Esforço com PP infinito)
-#define MAX_TEAM  4       // Time máximo: 4 criaturas
+#define MAX_TEAM  6       // Time máximo: 6 criaturas
 #define MAX_LEVEL 12      // Nível máximo 12
 #define INITIAL_LEVEL 5   // Nível inicial padrão 5
 

@@ -76,14 +76,14 @@ O sistema de batalha foi totalmente reformulado para usar operações inteiras s
    | 1 | **Bearso** | Planta | — | 40 | 8 | 9 | 6 | Arranhar | Chicotada | Folha Cortante | Esforço | Lab (inicial) |
    | 2 | **Lavitite** | Fogo | — | 35 | 11 | 8 | 7 | Investida | Brasa | Churrascada | Esforço | Lab (inicial) |
    | 3 | **Tubarina** | Água | — | 37 | 10 | 8 | 7 | Investida | Jato-Aquático | Nado Letal | Esforço | Lab (inicial) |
-   | 4 | **Rabito** | Normal | Terra | 30 | 7 | 6 | 9 | Arranhar | Espreguiçar | Escavação Sísmica | Esforço | Bosque (gramado) |
-   | 5 | **Trincaço** | Normal | — | 38 | 6 | 8 | 4 | Arranhar | Maratona | Investida | Esforço | Bosque (gramado) |
-   | 6 | **Giralolo** | Normal | — | 34 | 8 | 7 | 6 | Gira-Gira | Maratona | Arranhar | Esforço | Bosque (gramado) |
-   | 7 | **Rosaldo** | Normal | Planta | 40 | 7 | 8 | 5 | Chicotada | Espreguiçar | Investida | Esforço | Bosque (encontro fixo sorteado) |
-   | 8 | **Nimbus** | Normal | Água | 36 | 8 | 7 | 7 | Jato-Aquático | Maratona | Investida | Esforço | Bosque (encontro fixo sorteado) |
+   | 4 | **Rabito** | Normal | Terra | 30 | 7 | 6 | 9 | Arranhar | Espreguiçar | Escavação Sísmica | Esforço | Bosque (Mato Alto - Comum ~35%) |
+   | 5 | **Trincaço** | Normal | — | 38 | 6 | 8 | 4 | Arranhar | Maratona | Investida | Esforço | Bosque (Mato Alto - Comum ~35%) |
+   | 6 | **Giralolo** | Normal | — | 34 | 8 | 7 | 6 | Gira-Gira | Maratona | Arranhar | Esforço | Raro (Futuro - Fora dos matos) |
+   | 7 | **Rosaldo** | Normal | Planta | 40 | 7 | 8 | 5 | Chicotada | Espreguiçar | Investida | Esforço | Bosque (Mato Alto 10% & Fixo) |
+   | 8 | **Nimbus** | Normal | Água | 36 | 8 | 7 | 7 | Jato-Aquático | Maratona | Investida | Esforço | Bosque (Mato Alto 10% & Fixo) |
    | 9 | **Rocky** | Terra | — | 40 | 9 | 9 | 4 | Arranhar | Espreguiçar | Escavação Sísmica | Esforço | Ginásio |
    | 10 | **Richterino** | Terra | — | 46 | 10 | 10 | 5 | Investida | Escavação Sísmica | Treme Terra | Esforço | Ginásio |
-   | 11 | **Sparkie** | Elétrico | — | 36 | 10 | 7 | 9 | Investida | Choque do Trovão | Raio Elétrico | Esforço | Bosque (gramado raro) |
+   | 11 | **Sparkie** | Elétrico | — | 36 | 10 | 7 | 9 | Investida | Choque do Trovão | Raio Elétrico | Esforço | Bosque (Mato Alto - 10%) |
 
    - **Progressão de Status por Nível (Acima do Nível 5)**: `+4 HP` e `+1` nos demais status (`ATQ`, `DEF`, `AGI`) por nível ganho, igual para todas.
    - **XP**: `5 × nível_inimigo` ao derrotar.
