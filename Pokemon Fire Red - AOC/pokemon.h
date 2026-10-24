@@ -133,7 +133,7 @@ Pokemon create_giralolo(int level);    // 6: Normal (HP 34, ATQ 8, DEF 7, AGI 6)
 
 // Bosque (Encontro Fixo Sorteado):
 Pokemon create_rosaldo(int level);     // 7: Normal/Planta (HP 40, ATQ 7, DEF 8, AGI 5)
-Pokemon create_nimbus(int level);      // 8: Normal/Agua (HP 36, ATQ 8, DEF 7, AGI 7)
+Pokemon create_nimbus(int level);      // 8: Eletrico/Agua (HP 36, ATQ 8, DEF 7, AGI 7)
 
 // Ginásio:
 Pokemon create_rocky(int level);       // 9: Terra (HP 40, ATQ 9, DEF 9, AGI 4)

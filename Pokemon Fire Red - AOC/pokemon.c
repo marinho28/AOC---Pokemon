@@ -373,8 +373,8 @@ Pokemon create_rosaldo(int level) {
     return p;
 }
 
-// 8. Nimbus | Normal / Água | HP: 36, ATQ: 8, DEF: 7, AGI: 7
-// Golpes: Jato-Aquatico, Maratona, Investida, Esforço
+// 8. Nimbus | Eletrico / Água | HP: 36, ATQ: 8, DEF: 7, AGI: 7
+// Golpes: Jato-Aquatico, Choque do Trovao, Maratona, Esforço
 // Onde aparece: bosque (encontro fixo sorteado) - Nuvem cinza
 Pokemon create_nimbus(int level) {
     Pokemon p;
@@ -382,14 +382,14 @@ Pokemon create_nimbus(int level) {
     p.id = 8;
     p.sprite_id = 8; // Sprite Nimbus
     strncpy(p.name, "Nimbus", sizeof(p.name));
-    p.type1 = TYPE_NORMAL;
+    p.type1 = TYPE_ELETRICO;
     p.type2 = TYPE_AGUA;
 
     init_creature_stats(&p, level, 36, 10, 7, 8);
 
     add_move(&p, get_move_by_id(8));  // 1: Jato-Aquatico
-    add_move(&p, get_move_by_id(11)); // 2: Maratona
-    add_move(&p, get_move_by_id(1));  // 3: Investida
+    add_move(&p, get_move_by_id(15)); // 2: Choque do Trovao
+    add_move(&p, get_move_by_id(11)); // 3: Maratona
     add_move(&p, get_move_by_id(13)); // 4: Esforço (PP Infinito)
 
     return p;

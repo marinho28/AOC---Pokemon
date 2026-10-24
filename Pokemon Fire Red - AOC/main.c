@@ -62,11 +62,11 @@ int main(int argc, char** argv) {
                     if (fch != 1) break;
                 }
 
-                // Sorteia uma das 2 mistas do Treinador do Campo (7: Rosaldo [Normal/Planta] ou 8: Nimbus [Normal/Agua])
+                // Sorteia uma das 2 mistas do Treinador do Campo (7: Rosaldo [Normal/Planta] ou 8: Nimbus [Eletrico/Agua])
                 int pick = (rand() % 2 == 0) ? 7 : 8;
                 enemy = create_creature_by_id(pick, 5);
                 printf("\n>>> Duelo contra Treinador do Campo no Bosque com %s (%s)!\n", 
-                       enemy.name, (pick == 7) ? "Normal/Planta" : "Normal/Agua");
+                       enemy.name, (pick == 7) ? "Normal/Planta" : "Eletrico/Agua");
                 fixed_encounter_done = 1;
 
                 run_gui_battle_wild(player, enemy, BG_FOREST, 0); // is_wild = 0 (Treinador, sem captura/fuga)
@@ -119,7 +119,7 @@ int main(int argc, char** argv) {
                 printf("\n--- ESCOLHA SUA CRIATURA (1 a 11) ---\n");
                 printf(" Lab (Iniciais):   [1] Bearso (Planta)      [2] Lavitite (Fogo)    [3] Tubarina (Agua)\n");
                 printf(" Bosque (Mato):    [4] Rabito (Normal/Terra)[5] Trincaco (Normal)  [7] Rosaldo (Norm/Planta)\n");
-                printf("                   [8] Nimbus (Norm/Agua)   [11] Sparkie (Eletrico)\n");
+                printf("                   [8] Nimbus (Elet/Agua)   [11] Sparkie (Eletrico)\n");
                 printf(" Raro (Futuro):    [6] Giralolo (Normal)\n");
                 printf(" Ginasio (Terra):  [9] Rocky (Terra)        [10] Richterino (Terra)\n");
                 printf("Opcao: ");

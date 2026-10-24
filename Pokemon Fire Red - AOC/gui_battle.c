@@ -223,6 +223,12 @@ typedef struct {
     int exit_cursor;            // 0: [SALVAR E SAIR], 1: [SAIR SEM SALVAR], 2: [CANCELAR]
     int battle_menu_cursor;     // 0: LUTAR, 1: MOCHILA, 2: POKÉMON, 3: FUGIR
 
+    // Transição Automática Pós-Batalha (Retro Shutter GBA)
+    int battle_over_timer;       // Contador de frames no estado de fim de batalha
+    int map_transition_active;   // 1 se transição em andamento
+    int map_transition_frame;    // 0..20 frames
+    int map_transition_dir;      // 1: fechando cortina (batalha -> preto), -1: abrindo cortina (preto -> mapa)
+
     // Fontes dimensionadas sem cortes
     HFONT font_title;
     HFONT font_dialog;
@@ -445,6 +451,10 @@ static void advance_message(void) {
 
         if (g_ctx.captured || g_ctx.fled) {
             g_ctx.state = GUI_STATE_BATTLE_OVER;
+            g_ctx.battle_over_timer = 0;
+            g_ctx.map_transition_active = 0;
+            g_ctx.map_transition_frame = 0;
+            g_ctx.map_transition_dir = 1;
             return;
         }
 
@@ -473,6 +483,10 @@ static void advance_message(void) {
                 return;
             }
             g_ctx.state = GUI_STATE_BATTLE_OVER;
+            g_ctx.battle_over_timer = 0;
+            g_ctx.map_transition_active = 0;
+            g_ctx.map_transition_frame = 0;
+            g_ctx.map_transition_dir = 1;
             return;
         }
 
@@ -505,6 +519,10 @@ static void advance_message(void) {
                 return;
             }
             g_ctx.state = GUI_STATE_BATTLE_OVER;
+            g_ctx.battle_over_timer = 0;
+            g_ctx.map_transition_active = 0;
+            g_ctx.map_transition_frame = 0;
+            g_ctx.map_transition_dir = 1;
             return;
         }
 
@@ -964,8 +982,8 @@ static void draw_dialog_message(HDC hdc, const char* msg) {
     SetBkMode(hdc, TRANSPARENT);
 
     // Delimitação da caixa interna de texto (lado esquerdo do HUD)
-    RECT rShadow = { 54, 466, 364, 554 };
-    RECT rText   = { 53, 465, 363, 553 };
+    RECT rShadow = { 54, 466, 380, 560 };
+    RECT rText   = { 53, 465, 379, 559 };
 
     // Sombra de texto suave
     SetTextColor(hdc, RGB(200, 200, 190));
@@ -977,13 +995,66 @@ static void draw_dialog_message(HDC hdc, const char* msg) {
 
     // Triângulo indicador de avanço piscante no canto inferior direito da caixa
     if ((g_ctx.frame_count % 30) < 18) {
-        POINT pts[3] = { { 346, 544 }, { 360, 544 }, { 353, 553 } };
+        POINT pts[3] = { { 360, 544 }, { 374, 544 }, { 367, 553 } };
         HBRUSH triBrush = CreateSolidBrush(RGB(220, 40, 40));
         SelectObject(hdc, triBrush);
         SelectObject(hdc, GetStockObject(NULL_PEN));
         Polygon(hdc, pts, 3);
         DeleteObject(triBrush);
     }
+}
+
+// Transição de Persianas / Shutter estilo GBA Pokémon entre Batalha e Mapa
+static void render_shutter_transition(HDC hdc, float progress) {
+    if (progress <= 0.001f) return;
+    if (progress >= 0.999f) {
+        RECT rScreen = { 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT };
+        HBRUSH bBlack = CreateSolidBrush(RGB(10, 12, 18));
+        FillRect(hdc, &rScreen, bBlack);
+        DeleteObject(bBlack);
+        return;
+    }
+
+    // 12 Persianas horizontais estilo GBA Pokémon (cada uma com 50px de altura)
+    // Faixas pares deslizam da ESQUERDA -> DIREITA
+    // Faixas ímpares deslizam da DIREITA -> ESQUERDA
+    HBRUSH bBlack = CreateSolidBrush(RGB(12, 15, 22));
+    HBRUSH bEdge = CreateSolidBrush(RGB(245, 180, 50)); // Dourado Pokémon na ponta da persiana
+
+    int num_bands = 12;
+    int band_h = WINDOW_HEIGHT / num_bands; // 50px
+
+    for (int b = 0; b < num_bands; b++) {
+        int y1 = b * band_h;
+        int y2 = y1 + band_h;
+
+        if (b % 2 == 0) {
+            // Da esquerda para a direita
+            int w = (int)(WINDOW_WIDTH * progress);
+            if (w > 0) {
+                if (w > 4) {
+                    RECT rBody = { 0, y1, w - 4, y2 };
+                    FillRect(hdc, &rBody, bBlack);
+                }
+                RECT rLine = { (w > 4) ? (w - 4) : 0, y1, w, y2 };
+                FillRect(hdc, &rLine, bEdge);
+            }
+        } else {
+            // Da direita para a esquerda
+            int x = WINDOW_WIDTH - (int)(WINDOW_WIDTH * progress);
+            if (x < WINDOW_WIDTH) {
+                if (x + 4 < WINDOW_WIDTH) {
+                    RECT rBody = { x + 4, y1, WINDOW_WIDTH, y2 };
+                    FillRect(hdc, &rBody, bBlack);
+                }
+                RECT rLine = { x, y1, (x + 4 < WINDOW_WIDTH) ? (x + 4) : WINDOW_WIDTH, y2 };
+                FillRect(hdc, &rLine, bEdge);
+            }
+        }
+    }
+
+    DeleteObject(bBlack);
+    DeleteObject(bEdge);
 }
 
 static void draw_hud_button_hover(HDC hdc, int x, int y, int w, int h) {
@@ -1481,10 +1552,10 @@ static void render_scene(HDC hdc) {
             g_ctx.mouse_clicked = 0;
         }
     } else if (g_ctx.state == GUI_STATE_MOVE_SELECT) {
-        // Grade 2x2 com os 4 golpes da criatura (golpe1, golpe2, golpe3 e 4º golpe padrão: Esforço com PP Infinito)
-        int mv_x[4] = { 46, 212, 46, 212 };
+        // Grade 2x2 com os 4 golpes da criatura com caixas expandidas e seguras (172px de largura)
+        int mv_x[4] = { 36, 216, 36, 216 };
         int mv_y[4] = { 454, 454, 514, 514 };
-        int mv_w = 156;
+        int mv_w = 172;
         int mv_h = 50;
 
         for (int i = 0; i < g_ctx.player.num_moves; i++) {
@@ -1509,22 +1580,31 @@ static void render_scene(HDC hdc) {
 
             SetBkMode(hdc, TRANSPARENT);
 
+            // Ajusta a fonte dinamicamente para nomes longos como "Choque do Trovao" nunca vazarem da caixa
+            HFONT name_font = (strlen(m->name) >= 14) ? g_ctx.font_info : g_ctx.font_move_name;
+
             if (!unlocked) {
-                SelectObject(hdc, g_ctx.font_small_pixel);
+                SelectObject(hdc, name_font);
                 SetTextColor(hdc, RGB(120, 120, 120));
-                TextOutA(hdc, mv_x[i] + 10, mv_y[i] + 10, m->name, (int)strlen(m->name));
+                RECT rLName = { mv_x[i] + 10, mv_y[i] + 6, mv_x[i] + mv_w - 6, mv_y[i] + 28 };
+                DrawTextA(hdc, m->name, -1, &rLName, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+                SelectObject(hdc, g_ctx.font_small_pixel);
                 SetTextColor(hdc, RGB(180, 50, 50));
-                TextOutA(hdc, mv_x[i] + 10, mv_y[i] + 28, "[BLOQUEADO-LV 7]", 16);
+                RECT rLock = { mv_x[i] + 10, mv_y[i] + 28, mv_x[i] + mv_w - 6, mv_y[i] + 46 };
+                DrawTextA(hdc, "[BLOQUEADO-LV 7]", -1, &rLock, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
             } else {
                 if (is_active) {
                     SelectObject(hdc, g_ctx.font_move_name);
                     SetTextColor(hdc, RGB(220, 40, 40));
-                    TextOutA(hdc, mv_x[i] + 4, mv_y[i] + 10, ">", 1);
+                    RECT rArrow = { mv_x[i] + 4, mv_y[i] + 6, mv_x[i] + 16, mv_y[i] + 28 };
+                    DrawTextA(hdc, ">", 1, &rArrow, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
                 }
 
-                SelectObject(hdc, g_ctx.font_move_name);
+                SelectObject(hdc, name_font);
                 SetTextColor(hdc, usable ? RGB(32, 32, 32) : RGB(140, 140, 140));
-                TextOutA(hdc, mv_x[i] + (is_active ? 18 : 10), mv_y[i] + 10, m->name, (int)strlen(m->name));
+                RECT rName = { mv_x[i] + (is_active ? 16 : 10), mv_y[i] + 6, mv_x[i] + mv_w - 6, mv_y[i] + 28 };
+                DrawTextA(hdc, m->name, -1, &rName, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
                 char pp_str[24];
                 if (m->infinite_pp) {
@@ -1535,7 +1615,8 @@ static void render_scene(HDC hdc) {
 
                 SelectObject(hdc, g_ctx.font_small_pixel);
                 SetTextColor(hdc, m->infinite_pp ? RGB(30, 130, 60) : RGB(90, 95, 105));
-                TextOutA(hdc, mv_x[i] + (is_active ? 18 : 10), mv_y[i] + 30, pp_str, (int)strlen(pp_str));
+                RECT rPP = { mv_x[i] + (is_active ? 16 : 10), mv_y[i] + 28, mv_x[i] + mv_w - 6, mv_y[i] + 46 };
+                DrawTextA(hdc, pp_str, -1, &rPP, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
                 if (hover && g_ctx.mouse_clicked) {
                     execute_battle_move_action(i);
@@ -1886,25 +1967,12 @@ static void render_scene(HDC hdc) {
             TextOutA(hdc, 55, 535, "indo para a mae!", 16);
         }
 
-        int btn_exit_x = 480, btn_exit_y = 480, btn_exit_w = 260, btn_exit_h = 50;
-        int h_exit = (g_ctx.mouse_x >= btn_exit_x && g_ctx.mouse_x <= btn_exit_x + btn_exit_w &&
-                      g_ctx.mouse_y >= btn_exit_y && g_ctx.mouse_y <= btn_exit_y + btn_exit_h);
-
-        HBRUSH eBg = CreateSolidBrush(h_exit ? RGB(220, 60, 40) : RGB(180, 40, 30));
-        HPEN ePen = CreatePen(PS_SOLID, 2, RGB(255, 240, 120));
-        SelectObject(hdc, eBg); SelectObject(hdc, ePen);
-        RoundRect(hdc, btn_exit_x, btn_exit_y, btn_exit_x + btn_exit_w, btn_exit_y + btn_exit_h, 8, 8);
-        DeleteObject(eBg); DeleteObject(ePen);
-
-        SelectObject(hdc, g_ctx.font_dialog);
-        SetTextColor(hdc, RGB(255, 255, 255));
-        RECT rE = { btn_exit_x, btn_exit_y, btn_exit_x + btn_exit_w, btn_exit_y + btn_exit_h };
-        const char* exit_lbl = g_ctx.standalone_battle ? "> CONCLUIR [A] <"
-                                                       : "> VOLTAR AO MAPA [A] <";
-        DrawTextA(hdc, exit_lbl, -1, &rE, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-
-        if (h_exit && g_ctx.mouse_clicked) {
-            finish_battle_and_exit();
+        if (g_ctx.mouse_clicked) {
+            if (!g_ctx.map_transition_active) {
+                g_ctx.map_transition_active = 1;
+                g_ctx.map_transition_frame = 0;
+                g_ctx.map_transition_dir = 1;
+            }
             g_ctx.mouse_clicked = 0;
         }
     }
@@ -1963,6 +2031,10 @@ static void start_overworld_battle(Pokemon enemy1, const Pokemon* enemy2_opt, Ba
     g_ctx.current_message_idx = 0;
     g_ctx.anim_active = 0;
     g_ctx.shake_timer = 0;
+    g_ctx.battle_over_timer = 0;
+    g_ctx.map_transition_active = 0;
+    g_ctx.map_transition_frame = 0;
+    g_ctx.map_transition_dir = 1;
 
     const char* bg_path = "assets/backgrounds/field.png";
     switch (bg_type) {
@@ -2178,7 +2250,7 @@ static int is_tile_walkable(OverworldMapId map_id, int tx, int ty) {
 
 // Move o jogador em 1 tile e verifica portais/portas/encontros na grama
 static void move_overworld_player(int dx, int dy, PlayerDir new_dir) {
-    if (g_ctx.ovw_sub != OVW_SUB_NONE) return;
+    if (g_ctx.ovw_sub != OVW_SUB_NONE || g_ctx.map_transition_active) return;
 
     g_ctx.player_dir = new_dir;
     int ntx = g_ctx.player_tx + dx;
@@ -2304,6 +2376,7 @@ static void move_overworld_player(int dx, int dy, PlayerDir new_dir) {
 
 // Interação com o tile à frente (ou adjacente) usando ESPAÇO / ENTER / E
 static void trigger_overworld_interaction(void) {
+    if (g_ctx.map_transition_active) return;
     if (g_ctx.ovw_sub == OVW_SUB_DIALOG) {
         if (g_ctx.ovw_pending_battle > 0) {
             launch_pending_overworld_battle(g_ctx.ovw_pending_battle);
@@ -4141,10 +4214,14 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                         }
                     }
                 }
-                // 4.6 Fim de Batalha (Vitória ou Derrota)
+                // 4.6 Fim de Batalha (Vitória ou Derrota - Transição Automática / Pular espera)
                 else if (g_ctx.state == GUI_STATE_BATTLE_OVER) {
                     if (is_gba_btn_a(wParam) || is_gba_btn_b(wParam) || is_gba_start(wParam) || wParam == 'E' || wParam == 'e') {
-                        finish_battle_and_exit();
+                        if (!g_ctx.map_transition_active) {
+                            g_ctx.map_transition_active = 1;
+                            g_ctx.map_transition_frame = 0;
+                            g_ctx.map_transition_dir = 1;
+                        }
                     }
                 }
             }
@@ -4335,13 +4412,50 @@ static void run_main_window_loop(void) {
                 g_ctx.shake_timer--;
             }
 
+            // Controle da contagem automática pós-batalha e disparo da transição
+            if (g_ctx.state == GUI_STATE_BATTLE_OVER) {
+                if (!g_ctx.map_transition_active) {
+                    g_ctx.battle_over_timer++;
+                    if (g_ctx.battle_over_timer >= 45) {
+                        g_ctx.map_transition_active = 1;
+                        g_ctx.map_transition_frame = 0;
+                        g_ctx.map_transition_dir = 1;
+                    }
+                } else if (g_ctx.map_transition_dir == 1) {
+                    g_ctx.map_transition_frame++;
+                    if (g_ctx.map_transition_frame >= 20) {
+                        finish_battle_and_exit();
+                        if (g_ctx.app_mode == APP_MODE_OVERWORLD) {
+                            g_ctx.map_transition_dir = -1;
+                            g_ctx.map_transition_frame = 20;
+                        }
+                    }
+                }
+            }
+
             render_scene(hdcMem);
+            if (g_ctx.map_transition_active) {
+                float p = (float)g_ctx.map_transition_frame / 20.0f;
+                render_shutter_transition(hdcMem, p);
+            }
         } else if (g_ctx.app_mode == APP_MODE_TITLE) {
             render_title_screen(hdcMem);
         } else if (g_ctx.app_mode == APP_MODE_STARTER_SELECT) {
             render_starter_select(hdcMem);
         } else if (g_ctx.app_mode == APP_MODE_OVERWORLD) {
+            if (g_ctx.map_transition_active && g_ctx.map_transition_dir == -1) {
+                g_ctx.map_transition_frame--;
+                if (g_ctx.map_transition_frame <= 0) {
+                    g_ctx.map_transition_active = 0;
+                    g_ctx.map_transition_frame = 0;
+                }
+            }
+
             render_overworld_scene(hdcMem);
+            if (g_ctx.map_transition_active) {
+                float p = (float)g_ctx.map_transition_frame / 20.0f;
+                render_shutter_transition(hdcMem, p);
+            }
         }
 
         BitBlt(hdcWin, 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, hdcMem, 0, 0, SRCCOPY);
