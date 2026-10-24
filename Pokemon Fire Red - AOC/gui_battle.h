@@ -23,4 +23,7 @@ void run_gui_battle(Pokemon player_mon, Pokemon enemy_mon, BattleBackground bg_t
 // Versão com controle explícito de selvagem vs treinador (para fuga e captura)
 void run_gui_battle_wild(Pokemon player_mon, Pokemon enemy_mon, BattleBackground bg_type, int is_wild);
 
+// Inicia o jogo completo com Tela Inicial, Mapas (Vila, Bosque, Cidade, Ginásio) e Batalhas integradas
+void run_gui_game(void);
+
 #endif // GUI_BATTLE_H

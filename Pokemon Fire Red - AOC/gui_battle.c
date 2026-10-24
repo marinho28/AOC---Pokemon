@@ -14,7 +14,46 @@
 #define WINDOW_WIDTH  800
 #define WINDOW_HEIGHT 600
 
-// Estados da Interface (Design Oficial AOC)
+#define MAP_COLS 20
+#define MAP_ROWS 15
+#define TILE_SIZE 40
+
+// Modos globais da aplicação
+typedef enum {
+    APP_MODE_TITLE = 0,
+    APP_MODE_STARTER_SELECT,
+    APP_MODE_OVERWORLD,
+    APP_MODE_BATTLE
+} AppMode;
+
+// IDs dos 6 mapas oficiais do mundo
+typedef enum {
+    MAP_VILA = 0,
+    MAP_CASA,
+    MAP_LABORATORIO,
+    MAP_BOSQUE,
+    MAP_CIDADE,
+    MAP_GINASIO,
+    MAP_COUNT
+} OverworldMapId;
+
+// Direção do jogador no mapa
+typedef enum {
+    DIR_DOWN = 0,
+    DIR_UP = 1,
+    DIR_LEFT = 2,
+    DIR_RIGHT = 3
+} PlayerDir;
+
+// Sub-estados do modo Overworld
+typedef enum {
+    OVW_SUB_NONE = 0,
+    OVW_SUB_DIALOG,
+    OVW_SUB_POKECENTER,
+    OVW_SUB_TEAM_BAG
+} OverworldSubState;
+
+// Estados da Interface de Batalha (Design Oficial AOC)
 typedef enum {
     GUI_STATE_INTRO,
     GUI_STATE_MAIN_MENU,
@@ -57,14 +96,48 @@ typedef struct {
 
 #define MAX_MESSAGES 16
 
-// Contexto Global da Batalha
+// Contexto Global do Jogo e Batalha
 typedef struct {
+    AppMode app_mode;
+    int standalone_battle;      // 1 se chamado por run_gui_battle_wild, 0 se no modo jogo completo
+    int game_started;           // 1 se o jogador já iniciou uma aventura
+
+    // Estado do Overworld (Mapa / Cidade)
+    OverworldMapId current_map;
+    int player_tx;
+    int player_ty;
+    PlayerDir player_dir;
+    OverworldSubState ovw_sub;
+    char ovw_dialog[256];
+    int ovw_pending_battle;     // 0: nenhuma, 1: selvagem, 2: encontro fixo, 3: discipulo 1, 4: discipulo 2, 5: lider ginasio, 6: mentor, 7: giralolo armario
+
+    // Progresso da campanha no Overworld
+    int fixed_bosque_done;
+    int gym_trainer1_done;
+    int gym_trainer2_done;
+    int gym_leader_defeated;
+    int has_earth_badge;
+    int active_battle_tag;      // Identifica qual treinador/evento iniciou a batalha
+
+    // Texturas do Overworld
+    HBITMAP map_bitmaps[MAP_COUNT];
+    int map_w[MAP_COUNT], map_h[MAP_COUNT];
+    HBITMAP player_dir_sprites[4];
+    int player_dir_w[4], player_dir_h[4];
+
+    // Sprites frontais das 10 criaturas (para Tela Inicial, Seleção de Inicial e Loja/Equipe)
+    HBITMAP front_sprites[11];
+    int front_w[11], front_h[11];
+
     Pokemon player;
     Pokemon enemy;
+    Pokemon enemy_queue[2];
+    int enemy_queue_count;
 
     PlayerState player_state;
     int is_wild;          // 1: Selvagem (capturável e fugível), 0: Treinador
     int captured;
+    int fled;
 
     // Valores animados de HP
     float player_display_hp;
@@ -120,6 +193,7 @@ typedef struct {
     int hovered_move_idx;
     int hovered_bag_idx;
     int hovered_team_idx;
+    int selected_starter_idx;   // 1: Bearso, 2: Lavitite, 3: Tubarina
 
     // Fontes dimensionadas sem cortes
     HFONT font_title;
@@ -293,6 +367,18 @@ static void apply_message_effects(const BattleMessage* m) {
     }
 }
 
+// Restaura 100% de HP e PP de toda a equipe do jogador
+static void heal_player_team(PlayerState* ps) {
+    if (!ps) return;
+    for (int i = 0; i < ps->team_count; i++) {
+        ps->team[i].current_hp = ps->team[i].max_hp;
+        ps->team[i].battle_agility = ps->team[i].agility;
+        for (int m = 0; m < ps->team[i].num_moves; m++) {
+            ps->team[i].moves[m].current_pp = ps->team[i].moves[m].max_pp;
+        }
+    }
+}
+
 // Avança a fila de mensagens
 static void advance_message(void) {
     if (g_ctx.anim_active) {
@@ -310,16 +396,80 @@ static void advance_message(void) {
         return;
     }
 
+    // Sincroniza a criatura ativa no time
+    g_ctx.player_state.team[g_ctx.player_state.active_idx] = g_ctx.player;
+
     g_ctx.current_message_idx++;
     if (g_ctx.current_message_idx >= g_ctx.message_count) {
         g_ctx.message_count = 0;
         g_ctx.current_message_idx = 0;
 
-        if (g_ctx.captured || is_fainted(&g_ctx.enemy) || is_fainted(&g_ctx.player)) {
+        if (g_ctx.captured || g_ctx.fled) {
             g_ctx.state = GUI_STATE_BATTLE_OVER;
-        } else {
-            g_ctx.state = GUI_STATE_MAIN_MENU;
+            return;
         }
+
+        if (is_fainted(&g_ctx.enemy)) {
+            if (g_ctx.enemy_queue_count > 0) {
+                g_ctx.enemy = g_ctx.enemy_queue[0];
+                for (int k = 0; k < g_ctx.enemy_queue_count - 1; k++) {
+                    g_ctx.enemy_queue[k] = g_ctx.enemy_queue[k + 1];
+                }
+                g_ctx.enemy_queue_count--;
+                g_ctx.enemy.battle_agility = g_ctx.enemy.agility;
+                g_ctx.enemy_display_hp = (float)g_ctx.enemy.current_hp;
+
+                HDC hdcWin = GetDC(g_hwnd);
+                if (g_ctx.enemy_sprite) DeleteObject(g_ctx.enemy_sprite);
+                char path_buf[128];
+                snprintf(path_buf, sizeof(path_buf), "assets/sprites/front_%d.png", g_ctx.enemy.sprite_id > 0 ? g_ctx.enemy.sprite_id : 1);
+                g_ctx.enemy_sprite = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.enemy_sprite_w, &g_ctx.enemy_sprite_h);
+                ReleaseDC(g_hwnd, hdcWin);
+
+                char msg_buf[128];
+                snprintf(msg_buf, sizeof(msg_buf), "O treinador enviou %s!", g_ctx.enemy.name);
+                enqueue_message(msg_buf, 0, 0, 0);
+                g_ctx.state = GUI_STATE_MESSAGE;
+                apply_message_effects(&g_ctx.messages[0]);
+                return;
+            }
+            g_ctx.state = GUI_STATE_BATTLE_OVER;
+            return;
+        }
+
+        if (is_fainted(&g_ctx.player)) {
+            int next_alive = -1;
+            for (int i = 0; i < g_ctx.player_state.team_count; i++) {
+                if (!is_fainted(&g_ctx.player_state.team[i])) {
+                    next_alive = i;
+                    break;
+                }
+            }
+            if (next_alive >= 0) {
+                g_ctx.player_state.active_idx = next_alive;
+                g_ctx.player = g_ctx.player_state.team[next_alive];
+                g_ctx.player.battle_agility = g_ctx.player.agility;
+                g_ctx.player_display_hp = (float)g_ctx.player.current_hp;
+
+                HDC hdcWin = GetDC(g_hwnd);
+                if (g_ctx.player_sprite) DeleteObject(g_ctx.player_sprite);
+                char path_buf[128];
+                snprintf(path_buf, sizeof(path_buf), "assets/sprites/back_%d.png", g_ctx.player.sprite_id > 0 ? g_ctx.player.sprite_id : 1);
+                g_ctx.player_sprite = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.player_sprite_w, &g_ctx.player_sprite_h);
+                ReleaseDC(g_hwnd, hdcWin);
+
+                char msg_buf[128];
+                snprintf(msg_buf, sizeof(msg_buf), "Vai, %s!", g_ctx.player.name);
+                enqueue_message(msg_buf, 0, 0, 0);
+                g_ctx.state = GUI_STATE_MESSAGE;
+                apply_message_effects(&g_ctx.messages[0]);
+                return;
+            }
+            g_ctx.state = GUI_STATE_BATTLE_OVER;
+            return;
+        }
+
+        g_ctx.state = GUI_STATE_MAIN_MENU;
     } else {
         apply_message_effects(&g_ctx.messages[g_ctx.current_message_idx]);
     }
@@ -776,12 +926,12 @@ static void draw_dialog_message(HDC hdc, const char* msg) {
     char line2[64] = {0};
 
     int len = (int)strlen(msg);
-    if (len <= 20) {
+    if (len <= 22) {
         strncpy(line1, msg, sizeof(line1) - 1);
     } else {
-        int split = 20;
+        int split = 22;
         while (split > 8 && msg[split] != ' ') split--;
-        if (msg[split] != ' ') split = 20;
+        if (msg[split] != ' ') split = 22;
 
         strncpy(line1, msg, split);
         line1[split] = '\0';
@@ -813,7 +963,7 @@ static void draw_hud_button_hover(HDC hdc, int x, int y, int w, int h) {
     HPEN hPen = CreatePen(PS_SOLID, 2, RGB(255, 255, 230));
     SelectObject(hdc, hPen);
     SelectObject(hdc, GetStockObject(NULL_BRUSH));
-    RoundRect(hdc, x + 1, y + 1, x + w - 1, y + h - 1, 8, 8);
+    RoundRect(hdc, x + 1, y + 1, x + w - 1, y + h - 1, 10, 10);
     DeleteObject(hPen);
 
     POINT pts[3] = {
@@ -1011,10 +1161,10 @@ static void render_scene(HDC hdc) {
     }
 
     // Coordenadas dos 4 botões oficiais
-    int btn_lutar_x = 414, btn_lutar_y = 444, btn_lutar_w = 170, btn_lutar_h = 54;
-    int btn_mochila_x = 598, btn_mochila_y = 444, btn_mochila_w = 170, btn_mochila_h = 54;
-    int btn_poke_x = 414, btn_poke_y = 509, btn_poke_w = 170, btn_poke_h = 54;
-    int btn_fugir_x = 598, btn_fugir_y = 509, btn_fugir_w = 170, btn_fugir_h = 54;
+    int btn_lutar_x = 422, btn_lutar_y = 445, btn_lutar_w = 168, btn_lutar_h = 60;
+    int btn_mochila_x = 605, btn_mochila_y = 445, btn_mochila_w = 164, btn_mochila_h = 60;
+    int btn_poke_x = 422, btn_poke_y = 514, btn_poke_w = 168, btn_poke_h = 61;
+    int btn_fugir_x = 605, btn_fugir_y = 514, btn_fugir_w = 164, btn_fugir_h = 61;
 
     // 8. Lógica e Renderização por Estado
     if (g_ctx.state == GUI_STATE_INTRO) {
@@ -1098,6 +1248,7 @@ static void render_scene(HDC hdc) {
                 g_ctx.hovered_team_idx = 0;
             } else if (h_fugir) {
                 if (g_ctx.is_wild) {
+                    g_ctx.fled = 1;
                     enqueue_message("Voce fugiu em seguranca da batalha!", 0, 0, 0);
                     g_ctx.state = GUI_STATE_MESSAGE;
                 } else {
@@ -1108,8 +1259,8 @@ static void render_scene(HDC hdc) {
         }
     } else if (g_ctx.state == GUI_STATE_MOVE_SELECT) {
         // Grade 2x2 com os 4 golpes da criatura (golpe1, golpe2, golpe3 e 4º golpe padrão: Esforço com PP Infinito)
-        int mv_x[4] = { 40, 204, 40, 204 };
-        int mv_y[4] = { 450, 450, 508, 508 };
+        int mv_x[4] = { 46, 212, 46, 212 };
+        int mv_y[4] = { 454, 454, 514, 514 };
         int mv_w = 156;
         int mv_h = 50;
 
@@ -1171,10 +1322,10 @@ static void render_scene(HDC hdc) {
         }
 
         // Painel Direito: Exibição detalhada de Tipo, Poder e Descrição
-        int panel_x = 405;
-        int panel_y = 435;
-        int panel_w = 380;
-        int panel_h = 145;
+        int panel_x = 408;
+        int panel_y = 432;
+        int panel_w = 376;
+        int panel_h = 152;
 
         HBRUSH pBg = CreateSolidBrush(RGB(24, 34, 52));
         HPEN pPen = CreatePen(PS_SOLID, 2, RGB(224, 144, 40));
@@ -1226,7 +1377,7 @@ static void render_scene(HDC hdc) {
         }
 
         // Botão [ VOLTAR ]
-        int back_x = panel_x + 100, back_y = panel_y + 96, back_w = 180, back_h = 38;
+        int back_x = panel_x + 98, back_y = panel_y + 102, back_w = 180, back_h = 38;
         int h_back = (g_ctx.mouse_x >= back_x && g_ctx.mouse_x <= back_x + back_w &&
                       g_ctx.mouse_y >= back_y && g_ctx.mouse_y <= back_y + back_h);
 
@@ -1248,8 +1399,8 @@ static void render_scene(HDC hdc) {
     } else if (g_ctx.state == GUI_STATE_BAG_MENU) {
         // Menu de Itens (itens.csv): Pokébola, Poção, Revive
         int itm_y[3] = { 446, 488, 530 };
-        int itm_x = 42;
-        int itm_w = 340;
+        int itm_x = 44;
+        int itm_w = 328;
         int itm_h = 36;
 
         for (int i = 0; i < ITEM_TOTAL_TYPES; i++) {
@@ -1328,15 +1479,33 @@ static void render_scene(HDC hdc) {
                         enqueue_message("Voce nao possui Revives!", 0, 0, 0);
                         g_ctx.state = GUI_STATE_MESSAGE;
                     } else {
-                        enqueue_message("O Pokemon ativo ja esta acordado!", 0, 0, 0);
-                        g_ctx.state = GUI_STATE_MESSAGE;
+                        int fainted_idx = -1;
+                        for (int k = 0; k < g_ctx.player_state.team_count; k++) {
+                            if (is_fainted(&g_ctx.player_state.team[k])) {
+                                fainted_idx = k;
+                                break;
+                            }
+                        }
+                        if (fainted_idx < 0) {
+                            enqueue_message("Nenhum Pokemon da sua equipe esta desmaiado!", 0, 0, 0);
+                            g_ctx.state = GUI_STATE_MESSAGE;
+                        } else {
+                            itm->count--;
+                            use_revive(&g_ctx.player_state.team[fainted_idx]);
+                            char msg_buf[128];
+                            snprintf(msg_buf, sizeof(msg_buf), "%s foi revivido com metade do HP!", g_ctx.player_state.team[fainted_idx].name);
+                            enqueue_message(msg_buf, 0, 0, 0);
+                            process_enemy_turn();
+                            g_ctx.state = GUI_STATE_MESSAGE;
+                            if (g_ctx.message_count > 0) apply_message_effects(&g_ctx.messages[0]);
+                        }
                     }
                 }
             }
         }
 
         // Painel Direito: Descrição do item e [VOLTAR]
-        int panel_x = 405, panel_y = 435, panel_w = 380, panel_h = 145;
+        int panel_x = 408, panel_y = 432, panel_w = 376, panel_h = 152;
         HBRUSH pBg = CreateSolidBrush(RGB(24, 34, 52));
         HPEN pPen = CreatePen(PS_SOLID, 2, RGB(224, 144, 40));
         SelectObject(hdc, pBg); SelectObject(hdc, pPen);
@@ -1362,7 +1531,7 @@ static void render_scene(HDC hdc) {
         }
 
         // Botão [VOLTAR]
-        int back_x = panel_x + 100, back_y = panel_y + 96, back_w = 180, back_h = 38;
+        int back_x = panel_x + 98, back_y = panel_y + 102, back_w = 180, back_h = 38;
         int h_back = (g_ctx.mouse_x >= back_x && g_ctx.mouse_x <= back_x + back_w &&
                       g_ctx.mouse_y >= back_y && g_ctx.mouse_y <= back_y + back_h);
 
@@ -1383,9 +1552,9 @@ static void render_scene(HDC hdc) {
         }
     } else if (g_ctx.state == GUI_STATE_TEAM_MENU) {
         // Exibição da equipe (até 4 criaturas)
-        int t_x[4] = { 42, 218, 42, 218 };
-        int t_y[4] = { 446, 446, 506, 506 };
-        int t_w = 166;
+        int t_x[4] = { 46, 212, 46, 212 };
+        int t_y[4] = { 448, 448, 510, 510 };
+        int t_w = 156;
         int t_h = 52;
 
         for (int i = 0; i < g_ctx.player_state.team_count; i++) {
@@ -1438,7 +1607,7 @@ static void render_scene(HDC hdc) {
         }
 
         // Painel Direito
-        int panel_x = 405, panel_y = 435, panel_w = 380, panel_h = 145;
+        int panel_x = 408, panel_y = 432, panel_w = 376, panel_h = 152;
         HBRUSH pBg = CreateSolidBrush(RGB(24, 34, 52));
         HPEN pPen = CreatePen(PS_SOLID, 2, RGB(224, 144, 40));
         SelectObject(hdc, pBg); SelectObject(hdc, pPen);
@@ -1456,7 +1625,7 @@ static void render_scene(HDC hdc) {
         DrawTextA(hdc, "Selecione uma criatura saudavel para trocar em combate (o oponente tera direito a 1 acao na troca).", -1, &rTeam, DT_WORDBREAK | DT_LEFT);
 
         // Botão [VOLTAR]
-        int back_x = panel_x + 100, back_y = panel_y + 96, back_w = 180, back_h = 38;
+        int back_x = panel_x + 98, back_y = panel_y + 102, back_w = 180, back_h = 38;
         int h_back = (g_ctx.mouse_x >= back_x && g_ctx.mouse_x <= back_x + back_w &&
                       g_ctx.mouse_y >= back_y && g_ctx.mouse_y <= back_y + back_h);
 
@@ -1501,6 +1670,20 @@ static void render_scene(HDC hdc) {
             SetTextColor(hdc, RGB(32, 32, 32));
             TextOutA(hdc, 55, 505, "Adicionado a sua", 16);
             TextOutA(hdc, 55, 535, "equipe com sucesso!", 19);
+        } else if (g_ctx.fled) {
+            SetTextColor(hdc, RGB(190, 210, 240));
+            TextOutA(hdc, 56, 474, "FUGA!", 5);
+            SelectObject(hdc, g_ctx.font_dialog);
+            TextOutA(hdc, 56, 506, "Voce escapou", 12);
+            TextOutA(hdc, 56, 536, "em seguranca!", 13);
+
+            SelectObject(hdc, g_ctx.font_title);
+            SetTextColor(hdc, RGB(40, 100, 180));
+            TextOutA(hdc, 55, 473, "FUGA!", 5);
+            SelectObject(hdc, g_ctx.font_dialog);
+            SetTextColor(hdc, RGB(32, 32, 32));
+            TextOutA(hdc, 55, 505, "Voce escapou", 12);
+            TextOutA(hdc, 55, 535, "em seguranca!", 13);
         } else if (is_fainted(&g_ctx.enemy)) {
             SetTextColor(hdc, RGB(180, 220, 180));
             TextOutA(hdc, 56, 474, "VITORIA!", 8);
@@ -1544,10 +1727,1064 @@ static void render_scene(HDC hdc) {
         SelectObject(hdc, g_ctx.font_dialog);
         SetTextColor(hdc, RGB(255, 255, 255));
         RECT rE = { btn_exit_x, btn_exit_y, btn_exit_x + btn_exit_w, btn_exit_y + btn_exit_h };
-        DrawTextA(hdc, h_exit ? "> CONCLUIR" : "CONCLUIR", -1, &rE, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        const char* exit_lbl = g_ctx.standalone_battle ? (h_exit ? "> CONCLUIR" : "CONCLUIR")
+                                                       : (h_exit ? "> VOLTAR AO MAPA" : "VOLTAR AO MAPA");
+        DrawTextA(hdc, exit_lbl, -1, &rE, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (h_exit && g_ctx.mouse_clicked) {
-            DestroyWindow(g_hwnd);
+            g_ctx.player_state.team[g_ctx.player_state.active_idx] = g_ctx.player;
+            if (g_ctx.standalone_battle) {
+                DestroyWindow(g_hwnd);
+            } else {
+                int all_dead = 1;
+                for (int k = 0; k < g_ctx.player_state.team_count; k++) {
+                    if (!is_fainted(&g_ctx.player_state.team[k])) {
+                        all_dead = 0;
+                        break;
+                    }
+                }
+                g_ctx.app_mode = APP_MODE_OVERWORLD;
+                if (all_dead) {
+                    heal_player_team(&g_ctx.player_state);
+                    g_ctx.player_state.active_idx = 0;
+                    g_ctx.current_map = MAP_CASA;
+                    g_ctx.player_tx = 9;
+                    g_ctx.player_ty = 8;
+                    g_ctx.player_dir = DIR_UP;
+                    snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                             "MAE: Que susto! Seus Pokemons desmaiaram, mas ja cuidei deles e restauramos 100%% de HP e PP!");
+                    g_ctx.ovw_sub = OVW_SUB_DIALOG;
+                } else if (g_ctx.captured || is_fainted(&g_ctx.enemy)) {
+                    if (g_ctx.active_battle_tag == 2) {
+                        g_ctx.fixed_bosque_done = 1;
+                        snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                                 "Encontro Fixo do Bosque concluido! Siga para o NORTE rumo a Cidade Principal!");
+                        g_ctx.ovw_sub = OVW_SUB_DIALOG;
+                    } else if (g_ctx.active_battle_tag == 3) {
+                        g_ctx.gym_trainer1_done = 1;
+                        g_ctx.player_state.credits += 80;
+                        snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                                 "DISCIPULO 1: Voce e muito forte! Receba +80 Creditos pela vitoria!");
+                        g_ctx.ovw_sub = OVW_SUB_DIALOG;
+                    } else if (g_ctx.active_battle_tag == 4) {
+                        g_ctx.gym_trainer2_done = 1;
+                        g_ctx.player_state.credits += 80;
+                        snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                                 "DISCIPULO 2: Impressionante! +80 Creditos! O Lider aguarda no altar ao norte!");
+                        g_ctx.ovw_sub = OVW_SUB_DIALOG;
+                    } else if (g_ctx.active_battle_tag == 5) {
+                        g_ctx.gym_leader_defeated = 1;
+                        g_ctx.has_earth_badge = 1;
+                        g_ctx.player_state.credits += 250;
+                        snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                                 "LIDER DO GINASIO: Incrivel! Voce venceu Rocky e Richterino! Receba a INSIGNIA DA TERRA e +250 Creditos!");
+                        g_ctx.ovw_sub = OVW_SUB_DIALOG;
+                    } else if (g_ctx.active_battle_tag == 6) {
+                        g_ctx.player_state.credits += 60;
+                        snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                                 "MENTOR DA CIDADE: Otimo treino! Tome +60 Creditos para comprar itens no Centro Pokemon!");
+                        g_ctx.ovw_sub = OVW_SUB_DIALOG;
+                    } else {
+                        g_ctx.ovw_sub = OVW_SUB_NONE;
+                    }
+                } else {
+                    g_ctx.ovw_sub = OVW_SUB_NONE;
+                }
+                g_ctx.active_battle_tag = 0;
+            }
+        }
+    }
+}
+
+// ============================================================================
+// SISTEMA DE MUNDO ABERTO (OVERWORLD 2D) E TELA INICIAL
+// ============================================================================
+
+static const char* get_map_title(OverworldMapId map_id) {
+    switch (map_id) {
+        case MAP_VILA:        return "VILA INICIAL (PALLET)";
+        case MAP_CASA:        return "CASA DA MAE";
+        case MAP_LABORATORIO: return "LABORATORIO DO PROF. CARVALHO";
+        case MAP_BOSQUE:      return "BOSQUE SELVAGEM";
+        case MAP_CIDADE:      return "CIDADE PRINCIPAL";
+        case MAP_GINASIO:     return "GINASIO OFICIAL DE TERRA";
+        default:              return "MAPA";
+    }
+}
+
+// Inicia uma batalha a partir do Overworld preservando a janela e o PlayerState
+static void start_overworld_battle(Pokemon enemy1, const Pokemon* enemy2_opt, BattleBackground bg_type, int is_wild, int battle_tag) {
+    // Seleciona a primeira criatura saudável da equipe caso a ativa esteja desmaiada
+    if (is_fainted(&g_ctx.player_state.team[g_ctx.player_state.active_idx])) {
+        for (int i = 0; i < g_ctx.player_state.team_count; i++) {
+            if (!is_fainted(&g_ctx.player_state.team[i])) {
+                g_ctx.player_state.active_idx = i;
+                break;
+            }
+        }
+    }
+
+    g_ctx.player = g_ctx.player_state.team[g_ctx.player_state.active_idx];
+    g_ctx.enemy = enemy1;
+    g_ctx.enemy_queue_count = 0;
+    if (enemy2_opt) {
+        g_ctx.enemy_queue[0] = *enemy2_opt;
+        g_ctx.enemy_queue_count = 1;
+    }
+
+    g_ctx.is_wild = is_wild;
+    g_ctx.captured = 0;
+    g_ctx.fled = 0;
+    g_ctx.active_battle_tag = battle_tag;
+
+    g_ctx.player.battle_agility = g_ctx.player.agility;
+    g_ctx.enemy.battle_agility = g_ctx.enemy.agility;
+
+    g_ctx.player_display_hp = (float)g_ctx.player.current_hp;
+    g_ctx.enemy_display_hp = (float)g_ctx.enemy.current_hp;
+    g_ctx.bg_type = bg_type;
+    g_ctx.state = GUI_STATE_INTRO;
+    g_ctx.hovered_move_idx = 0;
+    g_ctx.message_count = 0;
+    g_ctx.current_message_idx = 0;
+    g_ctx.anim_active = 0;
+    g_ctx.shake_timer = 0;
+
+    const char* bg_path = "assets/backgrounds/field.png";
+    switch (bg_type) {
+        case BG_LAKE:     bg_path = "assets/backgrounds/lake.jpg"; break;
+        case BG_FOREST:   bg_path = "assets/backgrounds/forest.jpg"; break;
+        case BG_MOUNTAIN: bg_path = "assets/backgrounds/mountain.jpg"; break;
+        case BG_CAVE:     bg_path = "assets/backgrounds/cave.jpg"; break;
+        case BG_GYM:      bg_path = "assets/backgrounds/gym.jpg"; break;
+        case BG_FIELD:
+        default:          bg_path = "assets/backgrounds/field.png"; break;
+    }
+
+    HDC hdcWin = GetDC(g_hwnd);
+    if (g_ctx.bg_bitmap) DeleteObject(g_ctx.bg_bitmap);
+    g_ctx.bg_bitmap = load_png_to_hbitmap(hdcWin, bg_path, &g_ctx.bg_w, &g_ctx.bg_h);
+
+    if (g_ctx.player_sprite) DeleteObject(g_ctx.player_sprite);
+    char path_buf[128];
+    snprintf(path_buf, sizeof(path_buf), "assets/sprites/back_%d.png", g_ctx.player.sprite_id > 0 ? g_ctx.player.sprite_id : 1);
+    g_ctx.player_sprite = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.player_sprite_w, &g_ctx.player_sprite_h);
+
+    if (g_ctx.enemy_sprite) DeleteObject(g_ctx.enemy_sprite);
+    snprintf(path_buf, sizeof(path_buf), "assets/sprites/front_%d.png", g_ctx.enemy.sprite_id > 0 ? g_ctx.enemy.sprite_id : 1);
+    g_ctx.enemy_sprite = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.enemy_sprite_w, &g_ctx.enemy_sprite_h);
+    ReleaseDC(g_hwnd, hdcWin);
+
+    g_ctx.app_mode = APP_MODE_BATTLE;
+}
+
+// Dispara uma batalha pendente após o jogador ler a mensagem de diálogo no mapa
+static void launch_pending_overworld_battle(int pending_type) {
+    g_ctx.ovw_pending_battle = 0;
+    g_ctx.ovw_sub = OVW_SUB_NONE;
+
+    if (pending_type == 1) {
+        // Criatura selvagem do bosque (4: Rabito, 5: Trincaço, 6: Giralolo)
+        int wild_id = 4 + (rand() % 3);
+        int lvl = 5 + (rand() % 2);
+        Pokemon wild_mon = create_creature_by_id(wild_id, lvl);
+        start_overworld_battle(wild_mon, NULL, BG_FOREST, 1, 1);
+    } else if (pending_type == 2) {
+        // Encontro Fixo do Bosque (7: Rosaldo [Normal/Planta] ou 8: Nimbus [Normal/Agua])
+        int pick = (rand() % 2 == 0) ? 7 : 8;
+        Pokemon fixed_mon = create_creature_by_id(pick, 5);
+        start_overworld_battle(fixed_mon, NULL, BG_FOREST, 1, 2);
+    } else if (pending_type == 3) {
+        // Discípulo 1 do Ginásio: Rocky Nv 6
+        Pokemon e1 = create_rocky(6);
+        start_overworld_battle(e1, NULL, BG_GYM, 0, 3);
+    } else if (pending_type == 4) {
+        // Discípulo 2 do Ginásio: Rocky Nv 7
+        Pokemon e1 = create_rocky(7);
+        start_overworld_battle(e1, NULL, BG_GYM, 0, 4);
+    } else if (pending_type == 5) {
+        // Líder do Ginásio de Terra: Rocky Nv 8 + Richterino Nv 9
+        Pokemon e1 = create_rocky(8);
+        Pokemon e2 = create_richterino(9);
+        start_overworld_battle(e1, &e2, BG_GYM, 0, 5);
+    } else if (pending_type == 6) {
+        // Mentor da Cidade: Lavitite ou Tubarina Nv 6
+        int pick = (rand() % 2 == 0) ? 2 : 3;
+        Pokemon e1 = create_creature_by_id(pick, 6);
+        BattleBackground bg = (pick == 2) ? BG_MOUNTAIN : BG_LAKE;
+        start_overworld_battle(e1, NULL, bg, 0, 6);
+    } else if (pending_type == 7) {
+        // Easter Egg do Armário na Casa da Mãe: Giralolo Nv 5
+        Pokemon giralolo = create_giralolo(5);
+        start_overworld_battle(giralolo, NULL, BG_FIELD, 1, 7);
+    }
+}
+
+// Verifica se um tile (tx, ty) no Bosque é grama alta
+static int is_tall_grass_tile(OverworldMapId map_id, int tx, int ty) {
+    if (map_id != MAP_BOSQUE) return 0;
+    if (tx >= 2 && tx <= 7 && ty >= 3 && ty <= 6) return 1;
+    if (tx >= 12 && tx <= 15 && ty >= 3 && ty <= 4) return 1;
+    if (tx >= 12 && tx <= 17 && ty >= 8 && ty <= 11) return 1;
+    if (tx >= 3 && tx <= 6 && ty >= 11 && ty <= 12) return 1;
+    return 0;
+}
+
+// Verifica colisão de tiles para cada um dos 6 mapas oficiais (grid 20x15)
+static int is_tile_walkable(OverworldMapId map_id, int tx, int ty) {
+    if (tx < 0 || tx >= MAP_COLS || ty < 0 || ty >= MAP_ROWS) return 0;
+
+    switch (map_id) {
+        case MAP_VILA:
+            if (tx == 0 || tx == 19) return 0;
+            if (ty <= 1) return 0;
+            if (ty >= 13 && !(tx == 9 || tx == 10)) return 0;
+            // Casa da Mãe (porta em 5,5)
+            if (tx >= 3 && tx <= 7 && ty >= 3 && ty <= 5) {
+                return (tx == 5 && ty == 5);
+            }
+            // Cercas e placa da Casa da Mãe
+            if ((tx == 3 || tx == 4 || tx == 6 || tx == 7 || tx == 8) && ty == 6) return 0;
+            // Laboratório do Professor (porta em 13,5)
+            if (tx >= 11 && tx <= 16 && ty >= 2 && ty <= 5) {
+                return (tx == 13 && ty == 5);
+            }
+            // Cercas e placa do Laboratório
+            if ((tx == 12 || tx == 15 || tx == 16) && ty == 6) return 0;
+            // Postes, NPC, pedras, arbustos e lago
+            if ((tx == 8 || tx == 11) && ty == 8) return 0;
+            if (tx == 12 && ty == 9) return 0; // NPC
+            if (tx == 2 && ty == 9) return 0;  // Pedra
+            if (tx == 12 && ty == 12) return 0;// Pedra
+            if ((tx == 3 || tx == 4) && ty == 10) return 0; // Arbustos
+            if (tx >= 14 && tx <= 17 && (ty == 10 || ty == 11)) return 0; // Lago
+            if ((tx == 15 || tx == 16) && ty == 12) return 0; // Lago
+            return 1;
+
+        case MAP_CASA:
+            if (tx <= 3 || tx >= 16 || ty <= 2) return 0;
+            if (ty >= 13) return ((tx == 9 || tx == 10) && ty == 13);
+            if (tx == 4 && (ty == 3 || ty == 4)) return 0; // Cama
+            if (tx == 6 && (ty == 3 || ty == 4)) return 0; // Estante / Armário
+            if (tx == 8 && ty == 3) return 0;              // TV
+            if (tx == 10 && ty == 3) return 0;             // Planta
+            if (tx >= 12 && tx <= 14 && ty == 3) return 0; // Pia / Bancada
+            if (tx == 15 && (ty == 3 || ty == 4)) return 0;// Geladeira
+            if ((tx == 11 || tx == 12) && (ty == 6 || ty == 7)) return 0; // Mesa
+            if (tx == 14 && ty == 7) return 0;             // Mãe
+            if ((tx == 4 || tx == 15) && ty == 11) return 0; // Plantas
+            return 1;
+
+        case MAP_LABORATORIO:
+            if (tx <= 1 || tx >= 17 || ty <= 2) return 0;
+            if (ty >= 13) return (tx == 9 && ty == 13);
+            if (tx >= 2 && tx <= 4 && (ty == 3 || ty == 4)) return 0;   // Estantes
+            if (tx >= 7 && tx <= 11 && ty == 3) return 0;               // Bancada dos Iniciais
+            if (tx >= 14 && tx <= 16 && (ty == 3 || ty == 4)) return 0; // Computador
+            if (tx == 9 && ty == 5) return 0;                           // Prof. Carvalho
+            if ((tx >= 2 && tx <= 4 && ty == 8) || (tx >= 14 && tx <= 16 && ty == 8)) return 0;
+            if ((tx == 2 || tx == 16) && ty == 11) return 0;
+            return 1;
+
+        case MAP_BOSQUE:
+            if (tx == 0 || tx == 19) return 0;
+            if (ty <= 1 && !(tx == 9 || tx == 10)) return 0;
+            if (ty >= 13 && !(tx == 9 || tx == 10)) return 0;
+            // Árvores internas
+            if (tx == 1 && (ty == 5 || ty == 6)) return 0;
+            if ((tx == 2 || tx == 4) && (ty == 8 || ty == 9)) return 0;
+            if (tx == 7 && (ty == 7 || ty == 8)) return 0;
+            if (tx == 12 && (ty == 5 || ty == 6)) return 0;
+            if ((tx == 14 || tx == 17) && (ty == 6 || ty == 7)) return 0;
+            // Arbustos, pedra e NPC do Bosque
+            if (tx == 8 && ty == 3) return 0;
+            if ((tx == 7 || tx == 11) && ty == 12) return 0;
+            if (tx == 11 && ty == 10) return 0;
+            if (tx == 13 && ty == 6) return 0; // NPC
+            return 1;
+
+        case MAP_CIDADE:
+            if (tx == 0 || tx == 19) return 0;
+            if (ty <= 1) return 0;
+            if (ty >= 13 && !(tx == 9 || tx == 10)) return 0;
+            // Prédio Azul (porta em 2,4)
+            if (tx >= 1 && tx <= 4 && ty >= 2 && ty <= 4) {
+                return (tx == 2 && ty == 4);
+            }
+            // Ginásio Central (portas em 9,4 e 10,4)
+            if (tx >= 6 && tx <= 13 && ty >= 0 && ty <= 4) {
+                return ((tx == 9 || tx == 10) && ty == 4);
+            }
+            // Centro Pokémon & Loja (porta em 17,4)
+            if (tx >= 15 && tx <= 18 && ty >= 2 && ty <= 4) {
+                return (tx == 17 && ty == 4);
+            }
+            if (tx == 8 && ty == 5) return 0; // Placa do Ginásio
+            if ((tx == 3 || tx == 16) && ty == 8) return 0; // Arbustos
+            if ((tx == 9 || tx == 10) && (ty == 7 || ty == 8)) return 0; // Fonte
+            if ((tx == 7 || tx == 12) && (ty == 9 || ty == 10)) return 0; // Postes
+            if (tx == 12 && ty == 8) return 0; // NPC Moradora
+            return 1;
+
+        case MAP_GINASIO:
+            if (tx <= 1 || tx >= 17 || ty <= 2) return 0;
+            if (ty >= 13) return (tx == 9 && ty == 13);
+            if (tx >= 6 && tx <= 12 && (ty == 3 || ty == 4)) return 0; // Altar do Líder e tochas
+            if ((tx == 3 || tx == 15) && (ty == 6 || ty == 7 || ty == 10 || ty == 11)) return 0; // Pilares
+            if (tx == 6 && ty == 8) return 0;   // Discípulo 1
+            if (tx == 12 && ty == 10) return 0; // Discípulo 2
+            return 1;
+
+        default:
+            return 1;
+    }
+}
+
+// Move o jogador em 1 tile e verifica portais/portas/encontros na grama
+static void move_overworld_player(int dx, int dy, PlayerDir new_dir) {
+    if (g_ctx.ovw_sub != OVW_SUB_NONE) return;
+
+    g_ctx.player_dir = new_dir;
+    int ntx = g_ctx.player_tx + dx;
+    int nty = g_ctx.player_ty + dy;
+
+    if (!is_tile_walkable(g_ctx.current_map, ntx, nty)) {
+        return;
+    }
+
+    g_ctx.player_tx = ntx;
+    g_ctx.player_ty = nty;
+
+    // 1. Verifica Transições de Mapa (Portas, Tapetes e Estradas)
+    if (g_ctx.current_map == MAP_VILA) {
+        if (ntx == 5 && nty == 5) {
+            g_ctx.current_map = MAP_CASA;
+            g_ctx.player_tx = 9;
+            g_ctx.player_ty = 12;
+            g_ctx.player_dir = DIR_UP;
+            return;
+        } else if (ntx == 13 && nty == 5) {
+            g_ctx.current_map = MAP_LABORATORIO;
+            g_ctx.player_tx = 9;
+            g_ctx.player_ty = 12;
+            g_ctx.player_dir = DIR_UP;
+            return;
+        } else if (nty == 14 && (ntx == 9 || ntx == 10)) {
+            g_ctx.current_map = MAP_BOSQUE;
+            g_ctx.player_tx = ntx;
+            g_ctx.player_ty = 13;
+            g_ctx.player_dir = DIR_UP;
+            return;
+        }
+    } else if (g_ctx.current_map == MAP_CASA) {
+        if (nty == 13 && (ntx == 9 || ntx == 10)) {
+            g_ctx.current_map = MAP_VILA;
+            g_ctx.player_tx = 5;
+            g_ctx.player_ty = 6;
+            g_ctx.player_dir = DIR_DOWN;
+            return;
+        }
+    } else if (g_ctx.current_map == MAP_LABORATORIO) {
+        if (nty == 13 && ntx == 9) {
+            g_ctx.current_map = MAP_VILA;
+            g_ctx.player_tx = 13;
+            g_ctx.player_ty = 6;
+            g_ctx.player_dir = DIR_DOWN;
+            return;
+        }
+    } else if (g_ctx.current_map == MAP_BOSQUE) {
+        if (nty == 0 && (ntx == 9 || ntx == 10)) {
+            g_ctx.current_map = MAP_CIDADE;
+            g_ctx.player_tx = ntx;
+            g_ctx.player_ty = 13;
+            g_ctx.player_dir = DIR_UP;
+            return;
+        } else if (nty == 14 && (ntx == 9 || ntx == 10)) {
+            g_ctx.current_map = MAP_VILA;
+            g_ctx.player_tx = ntx;
+            g_ctx.player_ty = 12;
+            g_ctx.player_dir = DIR_UP;
+            return;
+        }
+
+        // Encontro Fixo do Bosque (Rosaldo ou Nimbus) ao cruzar o meio do Bosque pela primeira vez
+        if (!g_ctx.fixed_bosque_done && nty == 6 && (ntx >= 9 && ntx <= 11)) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "ENCONTRO FIXO DO BOSQUE! Uma criatura mista rara (Rosaldo ou Nimbus) bloqueou a trilha!");
+            g_ctx.ovw_pending_battle = 2;
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+            return;
+        }
+
+        // Encontros Selvagens nos Gramados do Bosque (25% de chance por passo)
+        if (is_tall_grass_tile(MAP_BOSQUE, ntx, nty)) {
+            if ((rand() % 4) == 0) {
+                int wild_id = 4 + (rand() % 3);
+                int lvl = 5 + (rand() % 2);
+                Pokemon wild_mon = create_creature_by_id(wild_id, lvl);
+                start_overworld_battle(wild_mon, NULL, BG_FOREST, 1, 1);
+                return;
+            }
+        }
+    } else if (g_ctx.current_map == MAP_CIDADE) {
+        if (nty == 4 && (ntx == 9 || ntx == 10)) {
+            g_ctx.current_map = MAP_GINASIO;
+            g_ctx.player_tx = 9;
+            g_ctx.player_ty = 12;
+            g_ctx.player_dir = DIR_UP;
+            return;
+        } else if (ntx == 17 && nty == 4) {
+            // Porta do Centro Pokémon & Loja
+            g_ctx.player_ty = 5;
+            g_ctx.player_dir = DIR_DOWN;
+            g_ctx.ovw_sub = OVW_SUB_POKECENTER;
+            return;
+        } else if (ntx == 2 && nty == 4) {
+            // Porta da Casa Azul (Mentor da Cidade)
+            g_ctx.player_ty = 5;
+            g_ctx.player_dir = DIR_DOWN;
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "MENTOR POKEMON: Quer testar suas habilidades em um duelo amistoso valendo +60 Creditos?");
+            g_ctx.ovw_pending_battle = 6;
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+            return;
+        } else if (nty == 14 && (ntx == 9 || ntx == 10)) {
+            g_ctx.current_map = MAP_BOSQUE;
+            g_ctx.player_tx = ntx;
+            g_ctx.player_ty = 1;
+            g_ctx.player_dir = DIR_DOWN;
+            return;
+        }
+    } else if (g_ctx.current_map == MAP_GINASIO) {
+        if (nty == 13 && ntx == 9) {
+            g_ctx.current_map = MAP_CIDADE;
+            g_ctx.player_tx = 9;
+            g_ctx.player_ty = 5;
+            g_ctx.player_dir = DIR_DOWN;
+            return;
+        }
+    }
+}
+
+// Interação com o tile à frente (ou adjacente) usando ESPAÇO / ENTER / E
+static void trigger_overworld_interaction(void) {
+    if (g_ctx.ovw_sub == OVW_SUB_DIALOG) {
+        if (g_ctx.ovw_pending_battle > 0) {
+            launch_pending_overworld_battle(g_ctx.ovw_pending_battle);
+        } else {
+            g_ctx.ovw_sub = OVW_SUB_NONE;
+        }
+        return;
+    }
+    if (g_ctx.ovw_sub != OVW_SUB_NONE) return;
+
+    int ftx = g_ctx.player_tx;
+    int fty = g_ctx.player_ty;
+    if (g_ctx.player_dir == DIR_UP)    fty--;
+    if (g_ctx.player_dir == DIR_DOWN)  fty++;
+    if (g_ctx.player_dir == DIR_LEFT)  ftx--;
+    if (g_ctx.player_dir == DIR_RIGHT) ftx++;
+
+    if (g_ctx.current_map == MAP_VILA) {
+        if (ftx == 6 && fty == 6) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "PLACA: Casa da Mae - Entre pela porta para descansar e recuperar o HP e PP do seu time!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (ftx == 12 && fty == 6) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "PLACA: Laboratorio Pokemon do Prof. Carvalho - Pesquisa das 10 Criaturas Oficiais AOC.");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (abs(g_ctx.player_tx - 12) + abs(g_ctx.player_ty - 9) <= 1) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "MORADOR: Siga pela estrada ao SUL para entrar no Bosque! La voce encontra criaturas selvagens e chega na Cidade!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        }
+    } else if (g_ctx.current_map == MAP_CASA) {
+        if (abs(g_ctx.player_tx - 14) + abs(g_ctx.player_ty - 7) <= 1 || (ftx == 4 && (fty == 3 || fty == 4))) {
+            heal_player_team(&g_ctx.player_state);
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "MAE: Descanse um pouco, querido! Pronto: todos os seus Pokemons estao com 100%% de HP e PP restaurados!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (ftx == 6 && (fty == 3 || fty == 4)) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "EASTER EGG! Um Giralolo (rato com cajado que vive no armario) saltou para batalhar!");
+            g_ctx.ovw_pending_battle = 7;
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        }
+    } else if (g_ctx.current_map == MAP_LABORATORIO) {
+        if (abs(g_ctx.player_tx - 9) + abs(g_ctx.player_ty - 5) <= 1) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "PROF. CARVALHO: Lembre-se! Pokebolas capturam sem falha quando HP_atual * 4 < HP_max! No Bosque ha uma criatura mista esperando por voce!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (fty == 3 && ftx >= 7 && ftx <= 11) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "BANCADA: Capsulas dos 3 iniciais de Nivel 5: Bearso (Planta), Lavitite (Fogo) e Tubarina (Agua)!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        }
+    } else if (g_ctx.current_map == MAP_BOSQUE) {
+        if (abs(g_ctx.player_tx - 13) + abs(g_ctx.player_ty - 6) <= 1) {
+            if (!g_ctx.fixed_bosque_done) {
+                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                         "GUARDA DO BOSQUE: Uma criatura mista (Rosaldo ou Nimbus) apareceu! Ela ajudara muito contra o Ginasio de Terra!");
+                g_ctx.ovw_pending_battle = 2;
+                g_ctx.ovw_sub = OVW_SUB_DIALOG;
+            } else {
+                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                         "GUARDA DO BOSQUE: Quer procurar outra criatura mista (Rosaldo ou Nimbus) nas arvores do Bosque?");
+                g_ctx.ovw_pending_battle = 2;
+                g_ctx.ovw_sub = OVW_SUB_DIALOG;
+            }
+        }
+    } else if (g_ctx.current_map == MAP_CIDADE) {
+        if (ftx == 8 && fty == 5) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "PLACA OFICIAL: Ginasio de Terra da Cidade - Lider especialista em criaturas do tipo TERRA (Rocky e Richterino)!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (abs(g_ctx.player_tx - 12) + abs(g_ctx.player_ty - 8) <= 1) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "MORADORA: Bem-vindo a Cidade! O predio vermelho a direita e o Centro Pokemon & Loja. No centro fica o Ginasio de Terra!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        }
+    } else if (g_ctx.current_map == MAP_GINASIO) {
+        if (abs(g_ctx.player_tx - 6) + abs(g_ctx.player_ty - 8) <= 1) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "DISCIPULO 1: Ninguem passa pelo Ginasio de Terra sem enfrentar meu Rocky (Nivel 6)!");
+            g_ctx.ovw_pending_battle = 3;
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (abs(g_ctx.player_tx - 12) + abs(g_ctx.player_ty - 10) <= 1) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "DISCIPULO 2: Sinta o peso da terra! Vamos batalhar com meu Rocky (Nivel 7)!");
+            g_ctx.ovw_pending_battle = 4;
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (g_ctx.player_ty <= 5 && g_ctx.player_tx >= 8 && g_ctx.player_tx <= 10) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "LIDER DO GINASIO DE TERRA: Eu sou o Mestre da Terra! Enfrente minha dupla suprema: Rocky (Nv.8) e Richterino (Nv.9)!");
+            g_ctx.ovw_pending_battle = 5;
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        }
+    }
+}
+
+// Renderiza a Tela Inicial do Jogo
+static void render_title_screen(HDC hdc) {
+    if (g_ctx.bg_bitmap) {
+        HDC hdcMemBg = CreateCompatibleDC(hdc);
+        HGDIOBJ oldBmpBg = SelectObject(hdcMemBg, g_ctx.bg_bitmap);
+        SetStretchBltMode(hdc, COLORONCOLOR);
+        StretchBlt(hdc, 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, hdcMemBg, 0, 0, g_ctx.bg_w, g_ctx.bg_h, SRCCOPY);
+        SelectObject(hdcMemBg, oldBmpBg);
+        DeleteDC(hdcMemBg);
+    } else {
+        RECT r = { 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT };
+        HBRUSH b = CreateSolidBrush(RGB(25, 45, 35));
+        FillRect(hdc, &r, b);
+        DeleteObject(b);
+    }
+
+    // Painel superior do título
+    HBRUSH bannerBg = CreateSolidBrush(RGB(22, 32, 48));
+    HPEN bannerPen = CreatePen(PS_SOLID, 3, RGB(240, 180, 40));
+    SelectObject(hdc, bannerBg); SelectObject(hdc, bannerPen);
+    RoundRect(hdc, 90, 28, 710, 155, 16, 16);
+    DeleteObject(bannerBg); DeleteObject(bannerPen);
+
+    SetBkMode(hdc, TRANSPARENT);
+    SelectObject(hdc, g_ctx.font_title);
+    SetTextColor(hdc, RGB(180, 40, 30));
+    RECT rT1 = { 92, 46, 712, 82 };
+    DrawTextA(hdc, "POKEMON FIRE RED - AOC", -1, &rT1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    SetTextColor(hdc, RGB(255, 220, 60));
+    RECT rT2 = { 90, 44, 710, 80 };
+    DrawTextA(hdc, "POKEMON FIRE RED - AOC", -1, &rT2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    SelectObject(hdc, g_ctx.font_info);
+    SetTextColor(hdc, RGB(210, 230, 250));
+    RECT rSub = { 90, 86, 710, 115 };
+    DrawTextA(hdc, "Aventura Completa: Vila, Bosque, Cidade e Ginasio", -1, &rSub, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    SelectObject(hdc, g_ctx.font_small_pixel);
+    SetTextColor(hdc, RGB(140, 220, 160));
+    RECT rSub2 = { 90, 118, 710, 145 };
+    DrawTextA(hdc, "5 Tipos | 10 Criaturas | Sistema de Combate por Shifts", -1, &rSub2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    // Exibe os 3 iniciais no centro (Bearso, Lavitite, Tubarina)
+    int sx[3] = { 135, 330, 525 };
+    for (int i = 0; i < 3; i++) {
+        int id = i + 1;
+        draw_contact_shadow(hdc, sx[i] + 70, 315, 52, 12, 125);
+        if (g_ctx.front_sprites[id]) {
+            draw_alpha_bitmap(hdc, sx[i], 175, 140, 140, g_ctx.front_sprites[id], g_ctx.front_w[id], g_ctx.front_h[id]);
+        }
+    }
+
+    // Botões do menu principal
+    const char* labels[3] = {
+        g_ctx.game_started ? "CONTINUAR AVENTURA" : "INICIAR JOGO (AVENTURA)",
+        "NOVO JOGO (ESCOLHER INICIAL)",
+        "SAIR DO JOGO"
+    };
+
+    int bx = 210, bw = 380, bh = 50;
+    int by[3] = { 355, 420, 485 };
+
+    for (int i = 0; i < 3; i++) {
+        int hover = (g_ctx.mouse_x >= bx && g_ctx.mouse_x <= bx + bw &&
+                     g_ctx.mouse_y >= by[i] && g_ctx.mouse_y <= by[i] + bh);
+
+        COLORREF fill = (i == 0) ? (hover ? RGB(40, 175, 75) : RGB(30, 140, 60))
+                      : (i == 1) ? (hover ? RGB(55, 115, 195) : RGB(40, 88, 155))
+                                 : (hover ? RGB(200, 55, 45) : RGB(155, 40, 35));
+
+        HBRUSH bBrush = CreateSolidBrush(fill);
+        HPEN bPen = CreatePen(PS_SOLID, 2, hover ? RGB(255, 240, 120) : RGB(230, 230, 230));
+        SelectObject(hdc, bBrush); SelectObject(hdc, bPen);
+        RoundRect(hdc, bx, by[i], bx + bw, by[i] + bh, 10, 10);
+        DeleteObject(bBrush); DeleteObject(bPen);
+
+        SelectObject(hdc, g_ctx.font_info);
+        SetTextColor(hdc, RGB(255, 255, 255));
+        RECT rBtn = { bx, by[i], bx + bw, by[i] + bh };
+        DrawTextA(hdc, labels[i], -1, &rBtn, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+        if (hover && g_ctx.mouse_clicked) {
+            if (i == 0) {
+                if (g_ctx.game_started) {
+                    g_ctx.app_mode = APP_MODE_OVERWORLD;
+                } else {
+                    g_ctx.app_mode = APP_MODE_STARTER_SELECT;
+                }
+            } else if (i == 1) {
+                g_ctx.app_mode = APP_MODE_STARTER_SELECT;
+            } else if (i == 2) {
+                DestroyWindow(g_hwnd);
+            }
+        }
+    }
+
+    SelectObject(hdc, g_ctx.font_small_pixel);
+    SetTextColor(hdc, RGB(235, 235, 225));
+    RECT rFoot = { 0, 555, WINDOW_WIDTH, 585 };
+    DrawTextA(hdc, "Controles no Mapa: [W/A/S/D] ou [Setas] Andar | [ESPACO/ENTER] Interagir | [T] Equipe/Mochila", -1, &rFoot, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+}
+
+// Renderiza a Tela de Escolha do Pokémon Inicial (Laboratório)
+static void render_starter_select(HDC hdc) {
+    RECT rBg = { 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT };
+    HBRUSH bgBrush = CreateSolidBrush(RGB(24, 34, 48));
+    FillRect(hdc, &rBg, bgBrush);
+    DeleteObject(bgBrush);
+
+    SetBkMode(hdc, TRANSPARENT);
+    SelectObject(hdc, g_ctx.font_title);
+    SetTextColor(hdc, RGB(255, 220, 60));
+    RECT rTitle = { 0, 24, WINDOW_WIDTH, 60 };
+    DrawTextA(hdc, "ESCOLHA SEU POKEMON INICIAL (NIVEL 5)", -1, &rTitle, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    SelectObject(hdc, g_ctx.font_small_pixel);
+    SetTextColor(hdc, RGB(200, 215, 235));
+    RECT rSub = { 0, 62, WINDOW_WIDTH, 88 };
+    DrawTextA(hdc, "Prof. Carvalho: Escolha seu parceiro para explorar a Vila, o Bosque e o Ginasio de Terra!", -1, &rSub, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    Pokemon starters[3] = {
+        create_bearso(5),
+        create_lavitite(5),
+        create_tubarina(5)
+    };
+    const char* roles[3] = {
+        "Forte contra TERRA e AGUA",
+        "Alto Ataque | Forte contra PLANTA",
+        "Equilibrada | Forte contra FOGO e TERRA"
+    };
+
+    int cx[3] = { 35, 280, 525 };
+    int cy = 105, cw = 240, ch = 410;
+
+    for (int i = 0; i < 3; i++) {
+        Pokemon* p = &starters[i];
+        int hover = (g_ctx.mouse_x >= cx[i] && g_ctx.mouse_x <= cx[i] + cw &&
+                     g_ctx.mouse_y >= cy && g_ctx.mouse_y <= cy + ch);
+
+        unsigned long t_hex = get_type_color(p->type1);
+        COLORREF t_col = RGB((t_hex >> 16) & 0xFF, (t_hex >> 8) & 0xFF, t_hex & 0xFF);
+
+        HBRUSH cBg = CreateSolidBrush(hover ? RGB(42, 58, 82) : RGB(32, 44, 64));
+        HPEN cPen = CreatePen(PS_SOLID, hover ? 3 : 2, hover ? RGB(255, 230, 80) : t_col);
+        SelectObject(hdc, cBg); SelectObject(hdc, cPen);
+        RoundRect(hdc, cx[i], cy, cx[i] + cw, cy + ch, 12, 12);
+        DeleteObject(cBg); DeleteObject(cPen);
+
+        if (g_ctx.front_sprites[p->sprite_id]) {
+            draw_alpha_bitmap(hdc, cx[i] + 45, cy + 16, 150, 150,
+                              g_ctx.front_sprites[p->sprite_id], g_ctx.front_w[p->sprite_id], g_ctx.front_h[p->sprite_id]);
+        }
+
+        SelectObject(hdc, g_ctx.font_title);
+        SetTextColor(hdc, RGB(255, 255, 255));
+        RECT rName = { cx[i], cy + 172, cx[i] + cw, cy + 200 };
+        DrawTextA(hdc, p->name, -1, &rName, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+        HBRUSH tBrush = CreateSolidBrush(t_col);
+        SelectObject(hdc, tBrush);
+        RoundRect(hdc, cx[i] + 70, cy + 204, cx[i] + 170, cy + 226, 6, 6);
+        DeleteObject(tBrush);
+
+        SelectObject(hdc, g_ctx.font_small_pixel);
+        SetTextColor(hdc, RGB(255, 255, 255));
+        RECT rType = { cx[i] + 70, cy + 204, cx[i] + 170, cy + 226 };
+        DrawTextA(hdc, get_type_name(p->type1), -1, &rType, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+        char st_buf[64];
+        snprintf(st_buf, sizeof(st_buf), "HP:%d ATQ:%d DEF:%d AGI:%d", p->max_hp, p->attack, p->defense, p->agility);
+        SetTextColor(hdc, RGB(255, 230, 110));
+        RECT rSt = { cx[i] + 8, cy + 236, cx[i] + cw - 8, cy + 258 };
+        DrawTextA(hdc, st_buf, -1, &rSt, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+        SetTextColor(hdc, RGB(180, 210, 235));
+        RECT rRole = { cx[i] + 10, cy + 262, cx[i] + cw - 10, cy + 298 };
+        DrawTextA(hdc, roles[i], -1, &rRole, DT_CENTER | DT_WORDBREAK);
+
+        char mv_buf[96];
+        snprintf(mv_buf, sizeof(mv_buf), "Golpes: %s / %s", p->moves[0].name, p->moves[1].name);
+        SetTextColor(hdc, RGB(210, 210, 210));
+        RECT rMv = { cx[i] + 8, cy + 305, cx[i] + cw - 8, cy + 340 };
+        DrawTextA(hdc, mv_buf, -1, &rMv, DT_CENTER | DT_WORDBREAK);
+
+        // Botão escolher
+        int btn_y = cy + 350;
+        HBRUSH bBg = CreateSolidBrush(hover ? RGB(45, 185, 80) : RGB(35, 140, 60));
+        HPEN bPen = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
+        SelectObject(hdc, bBg); SelectObject(hdc, bPen);
+        RoundRect(hdc, cx[i] + 25, btn_y, cx[i] + cw - 25, btn_y + 42, 8, 8);
+        DeleteObject(bBg); DeleteObject(bPen);
+
+        SelectObject(hdc, g_ctx.font_info);
+        SetTextColor(hdc, RGB(255, 255, 255));
+        RECT rChoose = { cx[i] + 25, btn_y, cx[i] + cw - 25, btn_y + 42 };
+        DrawTextA(hdc, hover ? "> ESCOLHER" : "ESCOLHER", -1, &rChoose, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+        if (hover && g_ctx.mouse_clicked) {
+            init_player_state(&g_ctx.player_state);
+            g_ctx.player_state.team[0] = *p;
+            g_ctx.player_state.team_count = 1;
+            g_ctx.player_state.active_idx = 0;
+
+            g_ctx.current_map = MAP_VILA;
+            g_ctx.player_tx = 10;
+            g_ctx.player_ty = 10;
+            g_ctx.player_dir = DIR_DOWN;
+            g_ctx.fixed_bosque_done = 0;
+            g_ctx.gym_trainer1_done = 0;
+            g_ctx.gym_trainer2_done = 0;
+            g_ctx.gym_leader_defeated = 0;
+            g_ctx.has_earth_badge = 0;
+            g_ctx.game_started = 1;
+
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "Voce escolheu %s! Explore a Vila Inicial ou siga pela estrada ao SUL para atravessar o Bosque rumo a Cidade!",
+                     p->name);
+            g_ctx.ovw_pending_battle = 0;
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+            g_ctx.app_mode = APP_MODE_OVERWORLD;
+        }
+    }
+}
+
+// Renderiza o Mapa 2D (Overworld), Jogador, Barra Superior e Modais (Centro Pokémon / Equipe / Diálogo)
+static void render_overworld_scene(HDC hdc) {
+    // 1. Desenha o mapa atual (escalado para 800x600 -> 20x15 tiles de 40x40)
+    HBITMAP hMap = g_ctx.map_bitmaps[g_ctx.current_map];
+    if (hMap) {
+        HDC hdcMemMap = CreateCompatibleDC(hdc);
+        HGDIOBJ oldBmp = SelectObject(hdcMemMap, hMap);
+        SetStretchBltMode(hdc, COLORONCOLOR);
+        StretchBlt(hdc, 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT,
+                   hdcMemMap, 0, 0, g_ctx.map_w[g_ctx.current_map], g_ctx.map_h[g_ctx.current_map], SRCCOPY);
+        SelectObject(hdcMemMap, oldBmp);
+        DeleteDC(hdcMemMap);
+    }
+
+    // 2. Desenha o Sprite do Jogador na posição (player_tx, player_ty)
+    int px = g_ctx.player_tx * TILE_SIZE;
+    int py = g_ctx.player_ty * TILE_SIZE - 16; // Offset vertical para alinhar os pés no tile 40x40
+    HBITMAP hPlayer = g_ctx.player_dir_sprites[g_ctx.player_dir];
+    if (hPlayer) {
+        draw_alpha_bitmap(hdc, px, py, 40, 60,
+                          hPlayer, g_ctx.player_dir_w[g_ctx.player_dir], g_ctx.player_dir_h[g_ctx.player_dir]);
+    }
+
+    // 3. Barra Superior de Status do Mundo (HUD Overworld)
+    HBRUSH topBg = CreateSolidBrush(RGB(20, 28, 42));
+    HPEN topPen = CreatePen(PS_SOLID, 2, RGB(224, 160, 40));
+    SelectObject(hdc, topBg); SelectObject(hdc, topPen);
+    RoundRect(hdc, 8, 6, 792, 46, 8, 8);
+    DeleteObject(topBg); DeleteObject(topPen);
+
+    SetBkMode(hdc, TRANSPARENT);
+    SelectObject(hdc, g_ctx.font_small_pixel);
+    SetTextColor(hdc, RGB(255, 225, 75));
+    TextOutA(hdc, 20, 12, get_map_title(g_ctx.current_map), (int)strlen(get_map_title(g_ctx.current_map)));
+
+    Pokemon* lead = &g_ctx.player_state.team[g_ctx.player_state.active_idx];
+    char status_line[128];
+    snprintf(status_line, sizeof(status_line), "Lider: %s Lv.%d (HP %d/%d) | Cred: %d Cr. | Balls: x%d %s",
+             lead->name, lead->level, lead->current_hp, lead->max_hp,
+             g_ctx.player_state.credits, g_ctx.player_state.bag[ITEM_POKEBOLA].count,
+             g_ctx.has_earth_badge ? "| [INSIGNIA TERRA]" : "");
+    SetTextColor(hdc, RGB(220, 235, 250));
+    TextOutA(hdc, 20, 28, status_line, (int)strlen(status_line));
+
+    // Botão [ EQUIPE / MOCHILA (T) ]
+    int btn_team_x = 545, btn_team_y = 10, btn_team_w = 135, btn_team_h = 32;
+    int h_team = (g_ctx.mouse_x >= btn_team_x && g_ctx.mouse_x <= btn_team_x + btn_team_w &&
+                  g_ctx.mouse_y >= btn_team_y && g_ctx.mouse_y <= btn_team_y + btn_team_h);
+    HBRUSH tBtnBg = CreateSolidBrush(h_team ? RGB(55, 115, 190) : RGB(38, 78, 135));
+    HPEN tBtnPen = CreatePen(PS_SOLID, 1, RGB(255, 255, 255));
+    SelectObject(hdc, tBtnBg); SelectObject(hdc, tBtnPen);
+    RoundRect(hdc, btn_team_x, btn_team_y, btn_team_x + btn_team_w, btn_team_y + btn_team_h, 6, 6);
+    DeleteObject(tBtnBg); DeleteObject(tBtnPen);
+    SetTextColor(hdc, RGB(255, 255, 255));
+    RECT rTeamBtn = { btn_team_x, btn_team_y, btn_team_x + btn_team_w, btn_team_y + btn_team_h };
+    DrawTextA(hdc, "EQUIPE (T)", -1, &rTeamBtn, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    if (h_team && g_ctx.mouse_clicked) {
+        g_ctx.ovw_sub = (g_ctx.ovw_sub == OVW_SUB_TEAM_BAG) ? OVW_SUB_NONE : OVW_SUB_TEAM_BAG;
+        g_ctx.mouse_clicked = 0;
+    }
+
+    // Botão [ MENU (ESC) ]
+    int btn_menu_x = 688, btn_menu_y = 10, btn_menu_w = 96, btn_menu_h = 32;
+    int h_menu = (g_ctx.mouse_x >= btn_menu_x && g_ctx.mouse_x <= btn_menu_x + btn_menu_w &&
+                  g_ctx.mouse_y >= btn_menu_y && g_ctx.mouse_y <= btn_menu_y + btn_menu_h);
+    HBRUSH mBtnBg = CreateSolidBrush(h_menu ? RGB(180, 55, 45) : RGB(130, 40, 35));
+    HPEN mBtnPen = CreatePen(PS_SOLID, 1, RGB(255, 255, 255));
+    SelectObject(hdc, mBtnBg); SelectObject(hdc, mBtnPen);
+    RoundRect(hdc, btn_menu_x, btn_menu_y, btn_menu_x + btn_menu_w, btn_menu_y + btn_menu_h, 6, 6);
+    DeleteObject(mBtnBg); DeleteObject(mBtnPen);
+    RECT rMenuBtn = { btn_menu_x, btn_menu_y, btn_menu_x + btn_menu_w, btn_menu_y + btn_menu_h };
+    DrawTextA(hdc, "INICIO", -1, &rMenuBtn, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    if (h_menu && g_ctx.mouse_clicked) {
+        g_ctx.app_mode = APP_MODE_TITLE;
+        g_ctx.mouse_clicked = 0;
+        return;
+    }
+
+    // 4. Sub-Estado: Caixa de Diálogo GBA na parte inferior
+    if (g_ctx.ovw_sub == OVW_SUB_DIALOG) {
+        HBRUSH dOuter = CreateSolidBrush(RGB(36, 42, 56));
+        HPEN dPen = CreatePen(PS_SOLID, 3, RGB(224, 154, 40));
+        SelectObject(hdc, dOuter); SelectObject(hdc, dPen);
+        RoundRect(hdc, 30, 455, 770, 585, 12, 12);
+        DeleteObject(dOuter); DeleteObject(dPen);
+
+        HBRUSH dInner = CreateSolidBrush(RGB(244, 242, 230));
+        SelectObject(hdc, dInner);
+        RoundRect(hdc, 40, 465, 760, 575, 8, 8);
+        DeleteObject(dInner);
+
+        SelectObject(hdc, g_ctx.font_info);
+        SetTextColor(hdc, RGB(32, 32, 32));
+        RECT rDlg = { 56, 478, 744, 548 };
+        DrawTextA(hdc, g_ctx.ovw_dialog, -1, &rDlg, DT_WORDBREAK | DT_LEFT);
+
+        SelectObject(hdc, g_ctx.font_small_pixel);
+        SetTextColor(hdc, RGB(180, 45, 40));
+        const char* prompt = (g_ctx.ovw_pending_battle > 0)
+            ? "[ Pressione ESPACO/ENTER ou Clique para INICIAR BATALHA! ]"
+            : "[ Pressione ESPACO/ENTER ou Clique para continuar ]";
+        TextOutA(hdc, 56, 552, prompt, (int)strlen(prompt));
+
+        if (g_ctx.mouse_clicked) {
+            trigger_overworld_interaction();
+            g_ctx.mouse_clicked = 0;
+        }
+    }
+    // 5. Sub-Estado: Centro Pokémon & Loja (PokéMart na Cidade)
+    else if (g_ctx.ovw_sub == OVW_SUB_POKECENTER) {
+        HBRUSH pBg = CreateSolidBrush(RGB(22, 32, 48));
+        HPEN pPen = CreatePen(PS_SOLID, 3, RGB(240, 175, 45));
+        SelectObject(hdc, pBg); SelectObject(hdc, pPen);
+        RoundRect(hdc, 110, 95, 690, 515, 14, 14);
+        DeleteObject(pBg); DeleteObject(pPen);
+
+        SelectObject(hdc, g_ctx.font_title);
+        SetTextColor(hdc, RGB(255, 225, 75));
+        RECT rHdr = { 110, 110, 690, 145 };
+        DrawTextA(hdc, "CENTRO POKEMON & LOJA OFICIAL", -1, &rHdr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+        char cred_str[64];
+        snprintf(cred_str, sizeof(cred_str), "Seus Creditos: %d Cr.", g_ctx.player_state.credits);
+        SelectObject(hdc, g_ctx.font_dialog);
+        SetTextColor(hdc, RGB(130, 240, 160));
+        RECT rCred = { 110, 148, 690, 176 };
+        DrawTextA(hdc, cred_str, -1, &rCred, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+        const char* shop_btns[5] = {
+            "CURAR EQUIPE (100% HP E PP) - GRATIS",
+            "COMPRAR POKEBOLA (30 Cr.) - Captura se HP*4 < HP_max",
+            "COMPRAR POCAO (50 Cr.) - Cura 40% do HP",
+            "COMPRAR REVIVE (150 Cr.) - Revive com 50% do HP",
+            "SAIR DO CENTRO POKEMON"
+        };
+
+        int sbx = 145, sbw = 510, sbh = 48;
+        int sby[5] = { 190, 250, 310, 370, 440 };
+
+        for (int i = 0; i < 5; i++) {
+            int hover = (g_ctx.mouse_x >= sbx && g_ctx.mouse_x <= sbx + sbw &&
+                         g_ctx.mouse_y >= sby[i] && g_ctx.mouse_y <= sby[i] + sbh);
+
+            COLORREF col = (i == 0) ? (hover ? RGB(40, 170, 80) : RGB(30, 130, 60))
+                         : (i == 4) ? (hover ? RGB(190, 55, 45) : RGB(145, 40, 35))
+                                    : (hover ? RGB(55, 95, 155) : RGB(38, 68, 115));
+
+            HBRUSH bBrush = CreateSolidBrush(col);
+            HPEN bPen = CreatePen(PS_SOLID, 2, hover ? RGB(255, 235, 100) : RGB(180, 195, 215));
+            SelectObject(hdc, bBrush); SelectObject(hdc, bPen);
+            RoundRect(hdc, sbx, sby[i], sbx + sbw, sby[i] + sbh, 8, 8);
+            DeleteObject(bBrush); DeleteObject(bPen);
+
+            SelectObject(hdc, g_ctx.font_small_pixel);
+            SetTextColor(hdc, RGB(255, 255, 255));
+            RECT rB = { sbx + 14, sby[i], sbx + sbw - 14, sby[i] + sbh };
+            DrawTextA(hdc, shop_btns[i], -1, &rB, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+            if (i >= 1 && i <= 3) {
+                char own_str[32];
+                snprintf(own_str, sizeof(own_str), "Mochila: x%d", g_ctx.player_state.bag[i - 1].count);
+                SetTextColor(hdc, RGB(255, 230, 110));
+                DrawTextA(hdc, own_str, -1, &rB, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+            }
+
+            if (hover && g_ctx.mouse_clicked) {
+                if (i == 0) {
+                    heal_player_team(&g_ctx.player_state);
+                } else if (i >= 1 && i <= 3) {
+                    Item* itm = &g_ctx.player_state.bag[i - 1];
+                    if (g_ctx.player_state.credits >= itm->price) {
+                        g_ctx.player_state.credits -= itm->price;
+                        itm->count++;
+                    }
+                } else if (i == 4) {
+                    g_ctx.ovw_sub = OVW_SUB_NONE;
+                }
+                g_ctx.mouse_clicked = 0;
+            }
+        }
+    }
+    // 6. Sub-Estado: Menu de Equipe e Mochila fora de batalha
+    else if (g_ctx.ovw_sub == OVW_SUB_TEAM_BAG) {
+        HBRUSH pBg = CreateSolidBrush(RGB(22, 32, 48));
+        HPEN pPen = CreatePen(PS_SOLID, 3, RGB(240, 175, 45));
+        SelectObject(hdc, pBg); SelectObject(hdc, pPen);
+        RoundRect(hdc, 70, 75, 730, 535, 14, 14);
+        DeleteObject(pBg); DeleteObject(pPen);
+
+        SelectObject(hdc, g_ctx.font_title);
+        SetTextColor(hdc, RGB(255, 225, 75));
+        RECT rHdr = { 70, 88, 730, 122 };
+        DrawTextA(hdc, "SUA EQUIPE POKEMON & MOCHILA", -1, &rHdr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+        SelectObject(hdc, g_ctx.font_small_pixel);
+        SetTextColor(hdc, RGB(190, 215, 240));
+        RECT rSub = { 70, 122, 730, 144 };
+        DrawTextA(hdc, "Clique em um Pokemon para defini-lo como LIDER [1o EM CAMPO]", -1, &rSub, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+        for (int i = 0; i < g_ctx.player_state.team_count; i++) {
+            Pokemon* tp = &g_ctx.player_state.team[i];
+            int rx = 95, ry = 152 + i * 64, rw = 610, rh = 56;
+            int is_lead = (i == g_ctx.player_state.active_idx);
+            int hover = (g_ctx.mouse_x >= rx && g_ctx.mouse_x <= rx + rw &&
+                         g_ctx.mouse_y >= ry && g_ctx.mouse_y <= ry + rh);
+
+            HBRUSH cBg = CreateSolidBrush(is_lead ? RGB(36, 76, 52) : (hover ? RGB(44, 62, 88) : RGB(32, 46, 68)));
+            HPEN cPen = CreatePen(PS_SOLID, 2, is_lead ? RGB(80, 230, 110) : RGB(110, 130, 160));
+            SelectObject(hdc, cBg); SelectObject(hdc, cPen);
+            RoundRect(hdc, rx, ry, rx + rw, ry + rh, 8, 8);
+            DeleteObject(cBg); DeleteObject(cPen);
+
+            int sid = (tp->sprite_id >= 1 && tp->sprite_id <= 10) ? tp->sprite_id : 1;
+            if (g_ctx.icon_sprites[sid]) {
+                draw_alpha_bitmap(hdc, rx + 8, ry + 8, 40, 40,
+                                  g_ctx.icon_sprites[sid], g_ctx.icon_w[sid], g_ctx.icon_h[sid]);
+            }
+
+            char line1[128], line2[128];
+            snprintf(line1, sizeof(line1), "%s (Lv.%d) %s | HP: %d/%d | EXP: %d/%d",
+                     tp->name, tp->level, is_lead ? "[LIDER]" : "",
+                     tp->current_hp, tp->max_hp, tp->current_exp, tp->max_exp);
+            snprintf(line2, sizeof(line2), "ATQ:%d DEF:%d AGI:%d | Golpes: %s (%d), %s (%d), %s (%d)",
+                     tp->attack, tp->defense, tp->agility,
+                     tp->moves[0].name, tp->moves[0].current_pp,
+                     tp->moves[1].name, tp->moves[1].current_pp,
+                     tp->moves[2].name, tp->moves[2].current_pp);
+
+            SelectObject(hdc, g_ctx.font_small_pixel);
+            SetTextColor(hdc, RGB(255, 255, 255));
+            TextOutA(hdc, rx + 58, ry + 10, line1, (int)strlen(line1));
+            SetTextColor(hdc, RGB(185, 205, 230));
+            TextOutA(hdc, rx + 58, ry + 32, line2, (int)strlen(line2));
+
+            if (hover && g_ctx.mouse_clicked && !is_fainted(tp)) {
+                g_ctx.player_state.active_idx = i;
+                g_ctx.mouse_clicked = 0;
+            }
+        }
+
+        // Botões rápidos de usar Poção / Revive no líder ou fechar
+        int by = 420;
+        char pot_lbl[64], rev_lbl[64];
+        snprintf(pot_lbl, sizeof(pot_lbl), "USAR POCAO NO LIDER (x%d)", g_ctx.player_state.bag[ITEM_POCAO].count);
+        snprintf(rev_lbl, sizeof(rev_lbl), "USAR REVIVE NA EQUIPE (x%d)", g_ctx.player_state.bag[ITEM_REVIVE].count);
+
+        int bx1 = 95, bw1 = 295, bh = 42;
+        int bx2 = 410, bw2 = 295;
+        int h1 = (g_ctx.mouse_x >= bx1 && g_ctx.mouse_x <= bx1 + bw1 && g_ctx.mouse_y >= by && g_ctx.mouse_y <= by + bh);
+        int h2 = (g_ctx.mouse_x >= bx2 && g_ctx.mouse_x <= bx2 + bw2 && g_ctx.mouse_y >= by && g_ctx.mouse_y <= by + bh);
+
+        HBRUSH b1 = CreateSolidBrush(h1 ? RGB(45, 160, 85) : RGB(35, 120, 65));
+        SelectObject(hdc, b1); RoundRect(hdc, bx1, by, bx1 + bw1, by + bh, 8, 8); DeleteObject(b1);
+        RECT r1 = { bx1, by, bx1 + bw1, by + bh };
+        SetTextColor(hdc, RGB(255, 255, 255));
+        DrawTextA(hdc, pot_lbl, -1, &r1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+        HBRUSH b2 = CreateSolidBrush(h2 ? RGB(180, 130, 40) : RGB(140, 100, 30));
+        SelectObject(hdc, b2); RoundRect(hdc, bx2, by, bx2 + bw2, by + bh, 8, 8); DeleteObject(b2);
+        RECT r2 = { bx2, by, bx2 + bw2, by + bh };
+        DrawTextA(hdc, rev_lbl, -1, &r2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+        if (h1 && g_ctx.mouse_clicked) {
+            Pokemon* active_p = &g_ctx.player_state.team[g_ctx.player_state.active_idx];
+            if (g_ctx.player_state.bag[ITEM_POCAO].count > 0 && !is_fainted(active_p) && active_p->current_hp < active_p->max_hp) {
+                g_ctx.player_state.bag[ITEM_POCAO].count--;
+                use_potion(active_p);
+            }
+            g_ctx.mouse_clicked = 0;
+        }
+        if (h2 && g_ctx.mouse_clicked) {
+            if (g_ctx.player_state.bag[ITEM_REVIVE].count > 0) {
+                for (int k = 0; k < g_ctx.player_state.team_count; k++) {
+                    if (is_fainted(&g_ctx.player_state.team[k])) {
+                        g_ctx.player_state.bag[ITEM_REVIVE].count--;
+                        use_revive(&g_ctx.player_state.team[k]);
+                        break;
+                    }
+                }
+            }
+            g_ctx.mouse_clicked = 0;
+        }
+
+        // Botão [ FECHAR (ESC / T) ]
+        int bcx = 290, bcy = 475, bcw = 220, bch = 42;
+        int hc = (g_ctx.mouse_x >= bcx && g_ctx.mouse_x <= bcx + bcw && g_ctx.mouse_y >= bcy && g_ctx.mouse_y <= bcy + bch);
+        HBRUSH bc = CreateSolidBrush(hc ? RGB(190, 55, 45) : RGB(145, 40, 35));
+        SelectObject(hdc, bc); RoundRect(hdc, bcx, bcy, bcx + bcw, bcy + bch, 8, 8); DeleteObject(bc);
+        RECT rc = { bcx, bcy, bcx + bcw, bcy + bch };
+        DrawTextA(hdc, "FECHAR (T / ESC)", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+        if (hc && g_ctx.mouse_clicked) {
+            g_ctx.ovw_sub = OVW_SUB_NONE;
+            g_ctx.mouse_clicked = 0;
         }
     }
 }
@@ -1566,21 +2803,55 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             break;
 
         case WM_RBUTTONUP:
-            if (g_ctx.state == GUI_STATE_MOVE_SELECT || g_ctx.state == GUI_STATE_BAG_MENU || g_ctx.state == GUI_STATE_TEAM_MENU) {
-                g_ctx.state = GUI_STATE_MAIN_MENU;
+            if (g_ctx.app_mode == APP_MODE_BATTLE) {
+                if (g_ctx.state == GUI_STATE_MOVE_SELECT || g_ctx.state == GUI_STATE_BAG_MENU || g_ctx.state == GUI_STATE_TEAM_MENU) {
+                    g_ctx.state = GUI_STATE_MAIN_MENU;
+                }
+            } else if (g_ctx.app_mode == APP_MODE_OVERWORLD) {
+                if (g_ctx.ovw_sub == OVW_SUB_TEAM_BAG || g_ctx.ovw_sub == OVW_SUB_POKECENTER) {
+                    g_ctx.ovw_sub = OVW_SUB_NONE;
+                }
             }
             break;
 
         case WM_KEYDOWN:
-            if (wParam == VK_ESCAPE) {
-                if (g_ctx.state == GUI_STATE_MOVE_SELECT || g_ctx.state == GUI_STATE_BAG_MENU || g_ctx.state == GUI_STATE_TEAM_MENU) {
-                    g_ctx.state = GUI_STATE_MAIN_MENU;
+            if (g_ctx.app_mode == APP_MODE_OVERWORLD) {
+                if (wParam == VK_ESCAPE) {
+                    if (g_ctx.ovw_sub != OVW_SUB_NONE) {
+                        g_ctx.ovw_sub = OVW_SUB_NONE;
+                        g_ctx.ovw_pending_battle = 0;
+                    } else {
+                        g_ctx.app_mode = APP_MODE_TITLE;
+                    }
+                } else if (wParam == 'T' || wParam == 't') {
+                    if (g_ctx.ovw_sub == OVW_SUB_NONE) g_ctx.ovw_sub = OVW_SUB_TEAM_BAG;
+                    else if (g_ctx.ovw_sub == OVW_SUB_TEAM_BAG) g_ctx.ovw_sub = OVW_SUB_NONE;
+                } else if (wParam == VK_SPACE || wParam == VK_RETURN || wParam == 'E' || wParam == 'e') {
+                    trigger_overworld_interaction();
+                } else if (wParam == VK_UP || wParam == 'W' || wParam == 'w') {
+                    move_overworld_player(0, -1, DIR_UP);
+                } else if (wParam == VK_DOWN || wParam == 'S' || wParam == 's') {
+                    move_overworld_player(0, 1, DIR_DOWN);
+                } else if (wParam == VK_LEFT || wParam == 'A' || wParam == 'a') {
+                    move_overworld_player(-1, 0, DIR_LEFT);
+                } else if (wParam == VK_RIGHT || wParam == 'D' || wParam == 'd') {
+                    move_overworld_player(1, 0, DIR_RIGHT);
                 }
-            } else if (wParam == VK_SPACE || wParam == VK_RETURN) {
-                if (g_ctx.state == GUI_STATE_MESSAGE) {
-                    advance_message();
-                } else if (g_ctx.state == GUI_STATE_INTRO) {
-                    g_ctx.state = GUI_STATE_MAIN_MENU;
+            } else if (g_ctx.app_mode == APP_MODE_BATTLE) {
+                if (wParam == VK_ESCAPE) {
+                    if (g_ctx.state == GUI_STATE_MOVE_SELECT || g_ctx.state == GUI_STATE_BAG_MENU || g_ctx.state == GUI_STATE_TEAM_MENU) {
+                        g_ctx.state = GUI_STATE_MAIN_MENU;
+                    }
+                } else if (wParam == VK_SPACE || wParam == VK_RETURN) {
+                    if (g_ctx.state == GUI_STATE_MESSAGE) {
+                        advance_message();
+                    } else if (g_ctx.state == GUI_STATE_INTRO) {
+                        g_ctx.state = GUI_STATE_MAIN_MENU;
+                    }
+                }
+            } else if (g_ctx.app_mode == APP_MODE_STARTER_SELECT) {
+                if (wParam == VK_ESCAPE) {
+                    g_ctx.app_mode = APP_MODE_TITLE;
                 }
             }
             break;
@@ -1595,31 +2866,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     return 0;
 }
 
-void run_gui_battle(Pokemon player_mon, Pokemon enemy_mon, BattleBackground bg_type) {
-    run_gui_battle_wild(player_mon, enemy_mon, bg_type, (bg_type == BG_GYM ? 0 : 1));
-}
-
-void run_gui_battle_wild(Pokemon player_mon, Pokemon enemy_mon, BattleBackground bg_type, int is_wild) {
-    memset(&g_ctx, 0, sizeof(BattleContext));
-
-    init_player_state(&g_ctx.player_state);
-    g_ctx.player_state.team[0] = player_mon;
-    g_ctx.player = player_mon;
-    g_ctx.enemy = enemy_mon;
-
-    g_ctx.is_wild = is_wild;
-    g_ctx.captured = 0;
-
-    // Reset agilidade de combate
-    g_ctx.player.battle_agility = player_mon.agility;
-    g_ctx.enemy.battle_agility = enemy_mon.agility;
-
-    g_ctx.player_display_hp = (float)player_mon.current_hp;
-    g_ctx.enemy_display_hp = (float)enemy_mon.current_hp;
-    g_ctx.state = GUI_STATE_INTRO;
-    g_ctx.bg_type = bg_type;
-    g_ctx.hovered_move_idx = 0;
-
+static void init_common_window_and_assets(BattleBackground initial_bg) {
     HINSTANCE hInstance = GetModuleHandle(NULL);
     const char* CLASS_NAME = "PokemonFireRedBattleWindow";
 
@@ -1635,7 +2882,7 @@ void run_gui_battle_wild(Pokemon player_mon, Pokemon enemy_mon, BattleBackground
     AdjustWindowRect(&wr, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE);
 
     g_hwnd = CreateWindowExA(
-        0, CLASS_NAME, "Pokemon Fire Red - Sistema de Batalha (AOC)",
+        0, CLASS_NAME, "Pokemon Fire Red - Aventura & Sistema de Batalha (AOC)",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         CW_USEDEFAULT, CW_USEDEFAULT, wr.right - wr.left, wr.bottom - wr.top,
         NULL, NULL, hInstance, NULL
@@ -1666,8 +2913,8 @@ void run_gui_battle_wild(Pokemon player_mon, Pokemon enemy_mon, BattleBackground
     g_ctx.font_tiny_pixel = CreateFontA(9, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 
                                        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, NONANTIALIASED_QUALITY, DEFAULT_PITCH, font_face);
 
-    const char* bg_path = "assets/backgrounds/field.png";
-    switch (bg_type) {
+    const char* bg_path = "assets/backgrounds/forest.jpg";
+    switch (initial_bg) {
         case BG_LAKE:     bg_path = "assets/backgrounds/lake.jpg"; break;
         case BG_FOREST:   bg_path = "assets/backgrounds/forest.jpg"; break;
         case BG_MOUNTAIN: bg_path = "assets/backgrounds/mountain.jpg"; break;
@@ -1689,6 +2936,30 @@ void run_gui_battle_wild(Pokemon player_mon, Pokemon enemy_mon, BattleBackground
     for (int id = 1; id <= 10; id++) {
         snprintf(path_buf, sizeof(path_buf), "assets/sprites/icon_%d.png", id);
         g_ctx.icon_sprites[id] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.icon_w[id], &g_ctx.icon_h[id]);
+        snprintf(path_buf, sizeof(path_buf), "assets/sprites/front_%d.png", id);
+        g_ctx.front_sprites[id] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.front_w[id], &g_ctx.front_h[id]);
+    }
+
+    const char* map_files[MAP_COUNT] = {
+        "assets/maps/cenario_vila.png",
+        "assets/maps/cenario_casa.png",
+        "assets/maps/cenario_laboratorio.png",
+        "assets/maps/cenario_bosque.png",
+        "assets/maps/cenario_cidade.png",
+        "assets/maps/cenario_ginasio.png"
+    };
+    for (int m = 0; m < MAP_COUNT; m++) {
+        g_ctx.map_bitmaps[m] = load_png_to_hbitmap(hdcWin, map_files[m], &g_ctx.map_w[m], &g_ctx.map_h[m]);
+    }
+
+    const char* dir_files[4] = {
+        "assets/sprites/player_down.png",
+        "assets/sprites/player_up.png",
+        "assets/sprites/player_left.png",
+        "assets/sprites/player_right.png"
+    };
+    for (int d = 0; d < 4; d++) {
+        g_ctx.player_dir_sprites[d] = load_png_to_hbitmap(hdcWin, dir_files[d], &g_ctx.player_dir_w[d], &g_ctx.player_dir_h[d]);
     }
 
     g_ctx.ui_bar_bitmap = load_png_to_hbitmap(hdcWin, "assets/ui_bottom_bar.png", &g_ctx.ui_bar_w, &g_ctx.ui_bar_h);
@@ -1699,6 +2970,13 @@ void run_gui_battle_wild(Pokemon player_mon, Pokemon enemy_mon, BattleBackground
     load_effect_anim(hdcWin, &g_ctx.fx_electric, "electric", 7);
     load_effect_anim(hdcWin, &g_ctx.fx_physical, "physical", 4);
 
+    ReleaseDC(g_hwnd, hdcWin);
+}
+
+static void run_main_window_loop(void) {
+    if (!g_hwnd) return;
+
+    HDC hdcWin = GetDC(g_hwnd);
     ShowWindow(g_hwnd, SW_SHOW);
     UpdateWindow(g_hwnd);
 
@@ -1721,48 +2999,56 @@ void run_gui_battle_wild(Pokemon player_mon, Pokemon enemy_mon, BattleBackground
 
         g_ctx.frame_count++;
 
-        if (g_ctx.anim_active) {
-            g_ctx.anim_tick++;
-            if (g_ctx.anim_tick >= 4) {
-                g_ctx.anim_tick = 0;
-                g_ctx.anim_frame++;
+        if (g_ctx.app_mode == APP_MODE_BATTLE) {
+            if (g_ctx.anim_active) {
+                g_ctx.anim_tick++;
+                if (g_ctx.anim_tick >= 4) {
+                    g_ctx.anim_tick = 0;
+                    g_ctx.anim_frame++;
 
-                if (g_ctx.anim_frame == 3) {
-                    g_ctx.shake_target = g_ctx.anim_target;
-                    g_ctx.shake_timer = 15;
-                }
+                    if (g_ctx.anim_frame == 3) {
+                        g_ctx.shake_target = g_ctx.anim_target;
+                        g_ctx.shake_timer = 15;
+                    }
 
-                if (g_ctx.anim_frame >= g_ctx.anim_total_frames) {
-                    g_ctx.anim_active = 0;
-                    advance_message();
+                    if (g_ctx.anim_frame >= g_ctx.anim_total_frames) {
+                        g_ctx.anim_active = 0;
+                        advance_message();
+                    }
                 }
             }
-        }
 
-        if (g_ctx.player_display_hp > (float)g_ctx.player.current_hp) {
-            g_ctx.player_display_hp -= 0.5f;
-            if (g_ctx.player_display_hp < (float)g_ctx.player.current_hp) {
-                g_ctx.player_display_hp = (float)g_ctx.player.current_hp;
-            }
-        } else if (g_ctx.player_display_hp < (float)g_ctx.player.current_hp) {
-            g_ctx.player_display_hp += 0.5f;
             if (g_ctx.player_display_hp > (float)g_ctx.player.current_hp) {
-                g_ctx.player_display_hp = (float)g_ctx.player.current_hp;
+                g_ctx.player_display_hp -= 0.5f;
+                if (g_ctx.player_display_hp < (float)g_ctx.player.current_hp) {
+                    g_ctx.player_display_hp = (float)g_ctx.player.current_hp;
+                }
+            } else if (g_ctx.player_display_hp < (float)g_ctx.player.current_hp) {
+                g_ctx.player_display_hp += 0.5f;
+                if (g_ctx.player_display_hp > (float)g_ctx.player.current_hp) {
+                    g_ctx.player_display_hp = (float)g_ctx.player.current_hp;
+                }
             }
-        }
 
-        if (g_ctx.enemy_display_hp > (float)g_ctx.enemy.current_hp) {
-            g_ctx.enemy_display_hp -= 0.5f;
-            if (g_ctx.enemy_display_hp < (float)g_ctx.enemy.current_hp) {
-                g_ctx.enemy_display_hp = (float)g_ctx.enemy.current_hp;
+            if (g_ctx.enemy_display_hp > (float)g_ctx.enemy.current_hp) {
+                g_ctx.enemy_display_hp -= 0.5f;
+                if (g_ctx.enemy_display_hp < (float)g_ctx.enemy.current_hp) {
+                    g_ctx.enemy_display_hp = (float)g_ctx.enemy.current_hp;
+                }
             }
-        }
 
-        if (g_ctx.shake_timer > 0) {
-            g_ctx.shake_timer--;
-        }
+            if (g_ctx.shake_timer > 0) {
+                g_ctx.shake_timer--;
+            }
 
-        render_scene(hdcMem);
+            render_scene(hdcMem);
+        } else if (g_ctx.app_mode == APP_MODE_TITLE) {
+            render_title_screen(hdcMem);
+        } else if (g_ctx.app_mode == APP_MODE_STARTER_SELECT) {
+            render_starter_select(hdcMem);
+        } else if (g_ctx.app_mode == APP_MODE_OVERWORLD) {
+            render_overworld_scene(hdcMem);
+        }
 
         BitBlt(hdcWin, 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, hdcMem, 0, 0, SRCCOPY);
 
@@ -1781,6 +3067,13 @@ void run_gui_battle_wild(Pokemon player_mon, Pokemon enemy_mon, BattleBackground
     if (g_ctx.enemy_sprite) DeleteObject(g_ctx.enemy_sprite);
     for (int id = 1; id <= 10; id++) {
         if (g_ctx.icon_sprites[id]) DeleteObject(g_ctx.icon_sprites[id]);
+        if (g_ctx.front_sprites[id]) DeleteObject(g_ctx.front_sprites[id]);
+    }
+    for (int m = 0; m < MAP_COUNT; m++) {
+        if (g_ctx.map_bitmaps[m]) DeleteObject(g_ctx.map_bitmaps[m]);
+    }
+    for (int d = 0; d < 4; d++) {
+        if (g_ctx.player_dir_sprites[d]) DeleteObject(g_ctx.player_dir_sprites[d]);
     }
     if (g_ctx.ui_bar_bitmap) DeleteObject(g_ctx.ui_bar_bitmap);
 
@@ -1801,4 +3094,53 @@ void run_gui_battle_wild(Pokemon player_mon, Pokemon enemy_mon, BattleBackground
     if (g_ctx.font_loaded > 0) {
         RemoveFontResourceExA("assets/fonts/pokemon_pixel.ttf", FR_PRIVATE, 0);
     }
+}
+
+void run_gui_battle(Pokemon player_mon, Pokemon enemy_mon, BattleBackground bg_type) {
+    run_gui_battle_wild(player_mon, enemy_mon, bg_type, (bg_type == BG_GYM ? 0 : 1));
+}
+
+void run_gui_battle_wild(Pokemon player_mon, Pokemon enemy_mon, BattleBackground bg_type, int is_wild) {
+    memset(&g_ctx, 0, sizeof(BattleContext));
+
+    init_player_state(&g_ctx.player_state);
+    g_ctx.player_state.team[0] = player_mon;
+    g_ctx.player = player_mon;
+    g_ctx.enemy = enemy_mon;
+
+    g_ctx.app_mode = APP_MODE_BATTLE;
+    g_ctx.standalone_battle = 1;
+    g_ctx.is_wild = is_wild;
+    g_ctx.captured = 0;
+
+    g_ctx.player.battle_agility = player_mon.agility;
+    g_ctx.enemy.battle_agility = enemy_mon.agility;
+
+    g_ctx.player_display_hp = (float)player_mon.current_hp;
+    g_ctx.enemy_display_hp = (float)enemy_mon.current_hp;
+    g_ctx.state = GUI_STATE_INTRO;
+    g_ctx.bg_type = bg_type;
+    g_ctx.hovered_move_idx = 0;
+
+    init_common_window_and_assets(bg_type);
+    run_main_window_loop();
+}
+
+void run_gui_game(void) {
+    memset(&g_ctx, 0, sizeof(BattleContext));
+
+    init_player_state(&g_ctx.player_state);
+    g_ctx.player = g_ctx.player_state.team[0];
+    g_ctx.enemy = create_rabito(5);
+
+    g_ctx.app_mode = APP_MODE_TITLE;
+    g_ctx.standalone_battle = 0;
+    g_ctx.game_started = 0;
+    g_ctx.current_map = MAP_VILA;
+    g_ctx.player_tx = 10;
+    g_ctx.player_ty = 10;
+    g_ctx.player_dir = DIR_DOWN;
+
+    init_common_window_and_assets(BG_FOREST);
+    run_main_window_loop();
 }

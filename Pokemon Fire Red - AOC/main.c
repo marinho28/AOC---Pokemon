@@ -5,8 +5,15 @@
 #include "battle.h"
 #include "gui_battle.h"
 
-int main(void) {
+int main(int argc, char** argv) {
+    (void)argv;
     srand((unsigned int)time(NULL));
+
+    // Inicia diretamente o Jogo Completo (Tela Inicial -> Escolha de Inicial -> Mapas -> Batalhas)
+    if (argc <= 1) {
+        run_gui_game();
+        return 0;
+    }
 
     printf("==============================================================\n");
     printf("         SIMULADOR OFICIAL DE BATALHA - AOC POKEMON           \n");
@@ -24,6 +31,7 @@ int main(void) {
         printf(" [4] DUELO DOS INICIAIS: Bearso vs Lavitite ou Tubarina [Lv 5]\n");
         printf(" [5] BATALHA PERSONALIZADA: Escolha Livre entre as 10 Criaturas (Lv 5 a 12)\n");
         printf(" [6] MODO TEXTO / TERMINAL (Simulacao Assembly de Baixo Nivel)\n");
+        printf(" [7] JOGO COMPLETO (Tela Inicial + Vila + Bosque + Cidade + Ginasio)\n");
         printf(" [0] Sair do Jogo\n");
         printf("Escolha uma opcao: ");
 
@@ -156,6 +164,11 @@ int main(void) {
                 player = create_bearso(5);
                 enemy = create_creature_by_id(4, 5); // Rabito
                 start_battle(&player, &enemy);
+                break;
+            }
+
+            case 7: {
+                run_gui_game();
                 break;
             }
 
