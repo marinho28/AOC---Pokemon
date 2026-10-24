@@ -109,10 +109,10 @@ int main(int argc, char** argv) {
 
             case 5: {
                 int p_choice = 1, e_choice = 2, level = 5, bg_choice = 1;
-                printf("\n--- ESCOLHA SUA CRIATURA (1 a 10) ---\n");
+                printf("\n--- ESCOLHA SUA CRIATURA (1 a 11) ---\n");
                 printf(" Lab (Iniciais):   [1] Bearso (Planta)      [2] Lavitite (Fogo)    [3] Tubarina (Agua)\n");
                 printf(" Bosque (Gramado): [4] Rabito (Normal/Terra)[5] Trincaco (Normal)  [6] Giralolo (Normal)\n");
-                printf(" Bosque (Fixo):    [7] Rosaldo (Norm/Planta)[8] Nimbus (Norm/Agua)\n");
+                printf(" Bosque (Fixo):    [7] Rosaldo (Norm/Planta)[8] Nimbus (Norm/Agua) [11] Sparkie (Eletrico)\n");
                 printf(" Ginasio (Terra):  [9] Rocky (Terra)        [10] Richterino (Terra)\n");
                 printf("Opcao: ");
                 scanf("%d", &p_choice);
@@ -122,7 +122,7 @@ int main(int argc, char** argv) {
                 if (level < 5) level = 5;
                 if (level > 12) level = 12;
 
-                printf("\n--- ESCOLHA A CRIATURA OPONENTE (1 a 10) ---\n");
+                printf("\n--- ESCOLHA A CRIATURA OPONENTE (1 a 11) ---\n");
                 printf("Opcao: ");
                 scanf("%d", &e_choice);
 

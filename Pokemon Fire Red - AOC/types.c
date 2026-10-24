@@ -1,36 +1,38 @@
 #include "types.h"
 
-// Tabela Oficial de Relações de Tipos (tabela_tipos.csv)
-// Linhas: Tipo Atacante (1=Normal, 2=Planta, 3=Fogo, 4=Agua, 5=Terra)
-// Colunas: Tipo Alvo (1=Normal, 2=Planta, 3=Fogo, 4=Agua, 5=Terra)
+// Tabela Oficial de Relações de Tipos (tabela_tipos.csv + Elétrico)
+// Linhas: Tipo Atacante (1=Normal, 2=Planta, 3=Fogo, 4=Agua, 5=Terra, 6=Eletrico)
+// Colunas: Tipo Alvo (1=Normal, 2=Planta, 3=Fogo, 4=Agua, 5=Terra, 6=Eletrico)
 // Valores:
 //   -1: Desvantagem / Resiste (dano / 2 -> shift >> 1)
 //    0: Neutro (dano normal)
 //   +1: Vantagem / Super efetivo (dano * 2 -> shift << 1)
-static const int TYPE_CHART[6][6] = {
-    //           NONE, Normal, Planta, Fogo, Agua, Terra
-    /* NONE   */ {  0,      0,      0,    0,    0,     0 },
-    /* Normal */ {  0,      0,      0,    0,    0,     0 },
-    /* Planta */ {  0,      0,     -1,   -1,    1,     1 },
-    /* Fogo   */ {  0,      0,      1,   -1,   -1,     0 },
-    /* Agua   */ {  0,      0,     -1,    1,   -1,     1 },
-    /* Terra  */ {  0,      0,     -1,    1,    0,     0 },
+static const int TYPE_CHART[7][7] = {
+    //              NONE, Normal, Planta, Fogo, Agua, Terra, Eletrico
+    /* NONE     */ {  0,      0,      0,    0,    0,     0,        0 },
+    /* Normal   */ {  0,      0,      0,    0,    0,     0,        0 },
+    /* Planta   */ {  0,      0,     -1,   -1,    1,     1,        1 },
+    /* Fogo     */ {  0,      0,      1,   -1,   -1,     0,       -1 },
+    /* Agua     */ {  0,      0,     -1,    1,   -1,     1,       -1 },
+    /* Terra    */ {  0,      0,     -1,    1,    0,     0,        1 },
+    /* Eletrico */ {  0,      0,     -1,    1,    1,    -1,       -1 },
 };
 
 const char* get_type_name(PokemonType type) {
     switch (type) {
-        case TYPE_NORMAL: return "Normal";
-        case TYPE_PLANTA: return "Planta";
-        case TYPE_FOGO:   return "Fogo";
-        case TYPE_AGUA:   return "Agua";
-        case TYPE_TERRA:  return "Terra";
-        default:          return "---";
+        case TYPE_NORMAL:   return "Normal";
+        case TYPE_PLANTA:   return "Planta";
+        case TYPE_FOGO:     return "Fogo";
+        case TYPE_AGUA:     return "Agua";
+        case TYPE_TERRA:    return "Terra";
+        case TYPE_ELETRICO: return "Eletrico";
+        default:            return "---";
     }
 }
 
 int get_type_relation(PokemonType attack_type, PokemonType defense_type) {
-    if (attack_type < TYPE_NORMAL || attack_type > TYPE_TERRA) return 0;
-    if (defense_type < TYPE_NORMAL || defense_type > TYPE_TERRA) return 0;
+    if (attack_type < TYPE_NORMAL || attack_type > TYPE_ELETRICO) return 0;
+    if (defense_type < TYPE_NORMAL || defense_type > TYPE_ELETRICO) return 0;
     return TYPE_CHART[attack_type][defense_type];
 }
 
@@ -55,11 +57,12 @@ float get_type_multiplier_float(int shift) {
 
 unsigned long get_type_color(PokemonType type) {
     switch (type) {
-        case TYPE_NORMAL: return 0x00A8A878; // Cinza neutro / bege
-        case TYPE_PLANTA: return 0x0078C850; // Verde vívido
-        case TYPE_FOGO:   return 0x00F08030; // Laranja fogo
-        case TYPE_AGUA:   return 0x006890F0; // Azul água
-        case TYPE_TERRA:  return 0x00E0C068; // Marrom terroso / areia
-        default:          return 0x0068A090;
+        case TYPE_NORMAL:   return 0x00A8A878; // Cinza neutro / bege
+        case TYPE_PLANTA:   return 0x0078C850; // Verde vívido
+        case TYPE_FOGO:     return 0x00F08030; // Laranja fogo
+        case TYPE_AGUA:     return 0x006890F0; // Azul água
+        case TYPE_TERRA:    return 0x00E0C068; // Marrom terroso / areia
+        case TYPE_ELETRICO: return 0x00F8D030; // Amarelo elétrico
+        default:            return 0x0068A090;
     }
 }

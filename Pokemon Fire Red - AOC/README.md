@@ -52,10 +52,11 @@ Recriação jogável da batalha de **Pokémon Fire Red / Leaf Green (GBA / Gen 3
 
 O sistema de batalha foi totalmente reformulado para usar operações inteiras simples, deslocamentos de bits (*shifts* `<<` e `>>`) e regras modulares ideais para implementação em **Assembly (MIPS / RISC-V / x86)**:
 
-1. **5 Tipos Oficiais (`tabela_tipos.csv`)**:
-   - **Normal, Planta, Fogo, Água e Terra**.
-   - Tipos iguais resistem entre si (Planta, Fogo e Água contra o próprio tipo = ×½).
+1. **6 Tipos Oficiais (`tabela_tipos.csv` + Elétrico)**:
+   - **Normal, Planta, Fogo, Água, Terra e Elétrico**.
+   - Tipos iguais resistem entre si (Planta, Fogo, Água e Elétrico contra o próprio tipo = ×½).
    - Normal não tem vantagem nem fraqueza (relação neutra = 0).
+   - **Elétrico**: Vantagem (+1) contra Água e Fogo; fraqueza (+1) recebendo super efetivo de Terra e Planta; dano padrão (0) contra Normal.
    - **Tipo Duplo**: Soma as duas relações do alvo (cada uma vale `-1`, `0` ou `+1`) e aplica deslocamento (*shift* aritmético) pelo total (`-2` a `+2`).
 
 2. **Fórmula de Dano com Shifts Inteiros**:
@@ -69,7 +70,7 @@ O sistema de batalha foi totalmente reformulado para usar operações inteiras s
    - A criatura com maior agilidade age primeiro (em caso de empate, o jogador tem prioridade).
    - Golpes como **Maratona** (+3 AGI própria) e **Espreguiçar** (-3 AGI inimiga) alteram a agilidade em combate.
 
-4. **10 Criaturas Oficiais do Jogo (Status Base no Nível 5)**:
+4. **11 Criaturas Oficiais do Jogo (Status Base no Nível 5)**:
    | ID | Nome | Tipo 1 | Tipo 2 | HP | ATQ | DEF | AGI | Golpe 1 | Golpe 2 | Golpe 3 | 4° Golpe (PP ∞) | Local |
    |:--:|:-----|:-------|:-------|:--:|:---:|:---:|:---:|:--------|:--------|:--------|:----------------|:------|
    | 1 | **Bearso** | Planta | — | 40 | 8 | 9 | 6 | Arranhar | Chicotada | Folha Cortante | Esforço | Lab (inicial) |
@@ -82,6 +83,7 @@ O sistema de batalha foi totalmente reformulado para usar operações inteiras s
    | 8 | **Nimbus** | Normal | Água | 36 | 8 | 7 | 7 | Jato-Aquático | Maratona | Investida | Esforço | Bosque (encontro fixo sorteado) |
    | 9 | **Rocky** | Terra | — | 40 | 9 | 9 | 4 | Arranhar | Espreguiçar | Escavação Sísmica | Esforço | Ginásio |
    | 10 | **Richterino** | Terra | — | 46 | 10 | 10 | 5 | Investida | Escavação Sísmica | Treme Terra | Esforço | Ginásio |
+   | 11 | **Sparkie** | Elétrico | — | 36 | 10 | 7 | 9 | Investida | Choque do Trovão | Raio Elétrico | Esforço | Bosque (gramado raro) |
 
    - **Progressão de Status por Nível (Acima do Nível 5)**: `+4 HP` e `+1` nos demais status (`ATQ`, `DEF`, `AGI`) por nível ganho, igual para todas.
    - **XP**: `5 × nível_inimigo` ao derrotar.

@@ -128,6 +128,24 @@ Move get_move_by_id(int id) {
             m.effect = EFFECT_NONE;
             strncpy(m.description, "Gira o cajado com rapidez acertando o oponente.", sizeof(m.description));
             break;
+        case 15:
+            strncpy(m.name, "Choque do Trovao", sizeof(m.name));
+            m.type = TYPE_ELETRICO;
+            m.power = 5;
+            m.max_pp = 20;
+            m.learn_level = 5;
+            m.effect = EFFECT_NONE;
+            strncpy(m.description, "Dispara uma rajada eletrica crepitante contra o alvo.", sizeof(m.description));
+            break;
+        case 16:
+            strncpy(m.name, "Raio Eletrico", sizeof(m.name));
+            m.type = TYPE_ELETRICO;
+            m.power = 7;
+            m.max_pp = 8;
+            m.learn_level = 7; // Poder 7 liberado no nível 7
+            m.effect = EFFECT_NONE;
+            strncpy(m.description, "Uma poderosa descarga de alta voltagem eletrica.", sizeof(m.description));
+            break;
         case 13:
         default:
             strncpy(m.name, "Esforco", sizeof(m.name));
@@ -421,6 +439,29 @@ Pokemon create_richterino(int level) {
     return p;
 }
 
+// 11. Sparkie | Eletrico | HP: 36, ATQ: 10, DEF: 7, AGI: 9
+// Golpes: Investida, Choque do Trovao, Raio Eletrico, Esforco
+// Onde aparece: bosque (gramado / raro) e encontros
+Pokemon create_sparkie(int level) {
+    Pokemon p;
+    memset(&p, 0, sizeof(p));
+    p.id = 11;
+    p.sprite_id = 11; // Sprite Sparkie
+    strncpy(p.name, "Sparkie", sizeof(p.name));
+    p.type1 = TYPE_ELETRICO;
+    p.type2 = TYPE_NONE;
+    p.gender = 'M';
+
+    init_creature_stats(&p, level, 36, 10, 7, 9);
+
+    add_move(&p, get_move_by_id(1));  // 1: Investida (Normal)
+    add_move(&p, get_move_by_id(15)); // 2: Choque do Trovao (Eletrico)
+    add_move(&p, get_move_by_id(16)); // 3: Raio Eletrico (Eletrico - Poder 7)
+    add_move(&p, get_move_by_id(13)); // 4: Esforço (PP Infinito)
+
+    return p;
+}
+
 Pokemon create_creature_by_id(int id, int level) {
     switch (id) {
         case 1: return create_bearso(level);
@@ -432,7 +473,9 @@ Pokemon create_creature_by_id(int id, int level) {
         case 7: return create_rosaldo(level);
         case 8: return create_nimbus(level);
         case 9: return create_rocky(level);
-        case 10: default: return create_richterino(level);
+        case 10: return create_richterino(level);
+        case 11: return create_sparkie(level);
+        default: return create_sparkie(level);
     }
 }
 

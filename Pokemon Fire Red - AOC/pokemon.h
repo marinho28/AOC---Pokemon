@@ -120,7 +120,7 @@ int can_capture_wild(const Pokemon* wild_p);
 // Inicializador da Mochila do Jogador (5 Pokebolas, 2 Poções, 0 Revives, 500 créditos)
 void init_player_state(PlayerState* state);
 
-// Criadores das 10 Criaturas Oficiais da Tabela:
+// Criadores das 11 Criaturas Oficiais do Jogo:
 // Iniciais (Laboratório):
 Pokemon create_bearso(int level);      // 1: Planta (HP 40, ATQ 8, DEF 9, AGI 6)
 Pokemon create_lavitite(int level);    // 2: Fogo (HP 35, ATQ 11, DEF 8, AGI 7)
@@ -139,7 +139,10 @@ Pokemon create_nimbus(int level);      // 8: Normal/Agua (HP 36, ATQ 8, DEF 7, A
 Pokemon create_rocky(int level);       // 9: Terra (HP 40, ATQ 9, DEF 9, AGI 4)
 Pokemon create_richterino(int level);  // 10: Terra (HP 46, ATQ 10, DEF 10, AGI 5)
 
-// Helper para obter qualquer uma das 10 criaturas por ID (1 a 10)
+// Elétrico Especial (Bosque / Encontros):
+Pokemon create_sparkie(int level);     // 11: Eletrico (HP 36, ATQ 10, DEF 7, AGI 9)
+
+// Helper para obter qualquer uma das 11 criaturas por ID (1 a 11)
 Pokemon create_creature_by_id(int id, int level);
 
 #endif // POKEMON_H

@@ -1,7 +1,7 @@
 #ifndef TYPES_H
 #define TYPES_H
 
-// 5 Tipos Oficiais definidos pelo grupo (AOC)
+// 6 Tipos Oficiais definidos pelo grupo (AOC)
 typedef enum {
     TYPE_NONE = 0,
     TYPE_NORMAL = 1,
@@ -9,14 +9,16 @@ typedef enum {
     TYPE_FOGO = 3,
     TYPE_AGUA = 4,
     TYPE_TERRA = 5,
-    TYPE_COUNT = 6
+    TYPE_ELETRICO = 6,
+    TYPE_COUNT = 7
 } PokemonType;
 
 // Aliases para compatibilidade
-#define TYPE_GRASS  TYPE_PLANTA
-#define TYPE_FIRE   TYPE_FOGO
-#define TYPE_WATER  TYPE_AGUA
-#define TYPE_GROUND TYPE_TERRA
+#define TYPE_GRASS     TYPE_PLANTA
+#define TYPE_FIRE      TYPE_FOGO
+#define TYPE_WATER     TYPE_AGUA
+#define TYPE_GROUND    TYPE_TERRA
+#define TYPE_ELECTRIC  TYPE_ELETRICO
 
 // Retorna o nome textual do tipo em Português
 const char* get_type_name(PokemonType type);
