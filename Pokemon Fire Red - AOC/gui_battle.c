@@ -85,14 +85,26 @@ typedef enum {
 // Fases da Animação de Captura Futurista (Cápsula)
 typedef enum {
     CAP_PHASE_NONE = 0,
-    CAP_PHASE_THROW,       // Arremesso em arco da cápsula até o centro da arena
-    CAP_PHASE_BEAM,        // Caixa abre e dispara feixe trator até o Pokémon
-    CAP_PHASE_ABSORB,      // Pokémon é digitalizado e sugado pelo feixe
-    CAP_PHASE_CLOSE,       // Caixa se fecha com pulso de luz
-    CAP_PHASE_WOBBLE,      // Caixa balança no chão da arena em suspense
-    CAP_PHASE_SUCCESS,     // Sucesso: estrelas e faíscas da vitória
-    CAP_PHASE_FAIL_BURST   // Falha: sobrecarga, faíscas vermelhas e retorno do Pokémon
+    CAP_PHASE_THROW,               // 1. Arremesso em arco da cápsula até o centro da arena
+    CAP_PHASE_BEAM_EXTEND,         // 2. Caixa abre e dispara feixe azul cobrindo o Pokémon
+    CAP_PHASE_SILHOUETTE_DISSOLVE, // 3. Pokémon em silhueta preta que se desfaz aos poucos no feixe
+    CAP_PHASE_BEAM_RETRACT,        // 4. Feixe azul volta para dentro da caixa
+    CAP_PHASE_CLOSE,               // 5. Caixa se fecha com pulso de luz e trava
+    CAP_PHASE_WOBBLE,              // 6. Caixa balança no chão da arena em suspense
+    CAP_PHASE_SUCCESS,             // 7a. Sucesso: estrelas douradas e vitória
+    CAP_PHASE_FAIL_RED_BEAM,       // 7b. Falha: feixe e cristal da caixa ficam vermelhos e piscam
+    CAP_PHASE_FAIL_SHATTER         // 7c. Falha: feixe estilhaça em pedaços vermelhos e Pokémon volta
 } CapturePhase;
+
+// Estrutura para estilhaços do feixe de captura
+typedef struct {
+    float x, y;
+    float vx, vy;
+    float rot;
+    float vrot;
+    int size;
+    int shape;
+} CaptureShard;
 
 #define MAX_FX_FRAMES 8
 
@@ -218,6 +230,8 @@ typedef struct {
     int mouse_x;
     int mouse_y;
     int mouse_clicked;
+    int mouse_active;           // 1 se o mouse foi movido/clicado recentemente; 0 quando o teclado assume o controle ou o mouse sai da janela
+    int mouse_tracking;         // 1 se o rastreamento TrackMouseEvent de saída está ativo
 
     int hovered_move_idx;
     int hovered_bag_idx;
@@ -268,6 +282,13 @@ typedef struct {
     HBITMAP capture_sprites[5];
     int capture_w[5];
     int capture_h[5];
+
+    // Silhuetas e estilhaços da cápsula
+    HBITMAP enemy_silhouette_black;
+    HBITMAP enemy_silhouette_cyan;
+    HBITMAP enemy_silhouette_red;
+    CaptureShard capture_shards[36];
+    int capture_shard_count;
 
     // Fontes dimensionadas sem cortes
     HFONT font_title;
@@ -391,6 +412,65 @@ static void draw_alpha_bitmap(HDC hdcDest, int destX, int destY, int destW, int 
     DeleteDC(hdcMem);
 }
 
+// Renderiza bitmap 32-bit com controle fino de opacidade global
+static void draw_alpha_bitmap_with_opacity(HDC hdcDest, int destX, int destY, int destW, int destH, 
+                                          HBITMAP hbmSrc, int srcW, int srcH, int alpha) {
+    if (!hbmSrc || alpha <= 0 || destW <= 0 || destH <= 0) return;
+    if (alpha > 255) alpha = 255;
+
+    HDC hdcMem = CreateCompatibleDC(hdcDest);
+    HGDIOBJ oldBmp = SelectObject(hdcMem, hbmSrc);
+
+    BLENDFUNCTION bf;
+    bf.BlendOp = AC_SRC_OVER;
+    bf.BlendFlags = 0;
+    bf.SourceConstantAlpha = (BYTE)alpha;
+    bf.AlphaFormat = AC_SRC_ALPHA;
+
+    AlphaBlend(hdcDest, destX, destY, destW, destH, hdcMem, 0, 0, srcW, srcH, bf);
+
+    SelectObject(hdcMem, oldBmp);
+    DeleteDC(hdcMem);
+}
+
+// Cria um DIB 32-bit com silhueta colorida pré-multiplicada para AlphaBlend de alta performance
+static HBITMAP create_tinted_silhouette_hbitmap(HDC hdc, HBITMAP hbmSrc, int w, int h, COLORREF color) {
+    if (!hbmSrc || w <= 0 || h <= 0) return NULL;
+    DIBSECTION ds;
+    memset(&ds, 0, sizeof(ds));
+    if (GetObject(hbmSrc, sizeof(DIBSECTION), &ds) != sizeof(DIBSECTION) || !ds.dsBm.bmBits) {
+        return NULL;
+    }
+
+    BITMAPINFO bmi;
+    memset(&bmi, 0, sizeof(bmi));
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = w;
+    bmi.bmiHeader.biHeight = -h; // Top-down
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    void* destBits = NULL;
+    HBITMAP hbmDest = CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, &destBits, NULL, 0);
+    if (!hbmDest || !destBits) return NULL;
+
+    const unsigned char* src = (const unsigned char*)ds.dsBm.bmBits;
+    unsigned char* dest = (unsigned char*)destBits;
+    unsigned char r_col = GetRValue(color);
+    unsigned char g_col = GetGValue(color);
+    unsigned char b_col = GetBValue(color);
+
+    for (int i = 0; i < w * h; i++) {
+        unsigned char a = src[i * 4 + 3];
+        dest[i * 4 + 0] = (unsigned char)((b_col * a) / 255);
+        dest[i * 4 + 1] = (unsigned char)((g_col * a) / 255);
+        dest[i * 4 + 2] = (unsigned char)((r_col * a) / 255);
+        dest[i * 4 + 3] = a;
+    }
+    return hbmDest;
+}
+
 // Carrega sequência de frames de um efeito
 static void load_effect_anim(HDC hdc, EffectAnim* anim, const char* prefix, int num_frames) {
     anim->num_frames = num_frames;
@@ -445,7 +525,7 @@ static void apply_message_effects(const BattleMessage* m) {
                 g_ctx.anim_total_frames = (g_ctx.fx_brasa.num_frames > 0) ? g_ctx.fx_brasa.num_frames : 6;
                 break;
             case FX_CHURRASCADA:
-                g_ctx.anim_total_frames = (g_ctx.fx_churrascada.num_frames > 0) ? g_ctx.fx_churrascada.num_frames : 7;
+                g_ctx.anim_total_frames = 15; // 15 frames para o fluxo contínuo estilo lança-chamas
                 break;
             case FX_FIRE:
                 g_ctx.anim_total_frames = (g_ctx.fx_brasa.num_frames > 0) ? g_ctx.fx_brasa.num_frames : 6;
@@ -1134,39 +1214,167 @@ static void draw_hud_button_hover(HDC hdc, int x, int y, int w, int h) {
     DeleteObject(triBrush);
 }
 
-// Renderiza a animação de ataque ativa com trajetória real do atacante até o alvo
-static void render_attack_effect(HDC hdc) {
-    if (!g_ctx.anim_active) return;
+// Renderiza o golpe Churrascada como um fluxo contínuo e torrencial (estilo lança-chamas)
+static void render_churrascada_flamethrower(HDC hdc, int origin_cx, int origin_cy, int target_cx, int target_cy, EffectAnim* cAnim) {
+    if (!cAnim || cAnim->num_frames < 7) return;
 
-    EffectAnim* anim = NULL;
-    int is_fire_projectile = 0; // 1: Brasa, 2: Churrascada
+    int frame = g_ctx.anim_frame;
+    if (frame < 0 || frame >= 15) return;
 
-    // Seleção de animação especializada por golpe
-    if (g_ctx.anim_effect == FX_BRASA) {
-        anim = (g_ctx.anim_target == 1) ? &g_ctx.fx_brasa : &g_ctx.fx_brasa_rev;
-        is_fire_projectile = 1;
-    } else if (g_ctx.anim_effect == FX_CHURRASCADA) {
-        anim = (g_ctx.anim_target == 1) ? &g_ctx.fx_churrascada : &g_ctx.fx_churrascada_rev;
-        is_fire_projectile = 2;
-    } else if (g_ctx.anim_effect == FX_FIRE) {
-        anim = (g_ctx.anim_target == 1) ? &g_ctx.fx_brasa : &g_ctx.fx_brasa_rev;
-        is_fire_projectile = 1;
-    } else {
-        switch (g_ctx.anim_effect) {
-            case FX_WATER:    anim = &g_ctx.fx_water; break;
-            case FX_GRASS:    anim = &g_ctx.fx_grass; break;
-            case FX_ELECTRIC: anim = &g_ctx.fx_electric; break;
-            case FX_PHYSICAL: anim = &g_ctx.fx_physical; break;
-            default: return;
+    float dx = (float)(target_cx - origin_cx);
+    float dy = (float)(target_cy - origin_cy);
+    float dist = sqrtf(dx * dx + dy * dy);
+    if (dist < 1.0f) return;
+
+    float ux = dx / dist;
+    float uy = dy / dist;
+
+    // Cálculo das extremidades t_start e t_end do jato de fogo:
+    // Fase 1 (Frames 0 a 3): Ignição e extensão rápida do jato até o alvo
+    // Fase 2 (Frames 4 a 9): Torrente contínua e sustentada conectando atacante e alvo
+    // Fase 3 (Frames 10 a 14): O atacante para de soprar; o jato se desprende da boca e viaja até o alvo
+    float t_start = 0.0f;
+    float t_end = 1.0f;
+
+    if (frame == 0)       { t_start = 0.0f;  t_end = 0.28f; }
+    else if (frame == 1)  { t_start = 0.0f;  t_end = 0.58f; }
+    else if (frame == 2)  { t_start = 0.0f;  t_end = 0.88f; }
+    else if (frame <= 9)  { t_start = 0.0f;  t_end = 1.0f; }  // Sustentado: contínuo da boca ao alvo!
+    else if (frame == 10) { t_start = 0.25f; t_end = 1.0f; } // O atacante parou de soprar: descolando da boca
+    else if (frame == 11) { t_start = 0.55f; t_end = 1.0f; } // Metade do caminho
+    else if (frame == 12) { t_start = 0.80f; t_end = 1.0f; } // Chegando ao fim no alvo
+    else                  { t_start = 1.0f;  t_end = 1.0f; } // Fumaça e brasas residuais
+
+    // 1. Núcleo incandescente e rastro de calor
+    if (t_end > t_start + 0.05f) {
+        int p1x = (int)(origin_cx + t_start * dx);
+        int p1y = (int)(origin_cy + t_start * dy);
+        int p2x = (int)(origin_cx + t_end * dx);
+        int p2y = (int)(origin_cy + t_end * dy);
+
+        // Brilho externo de calor ardente
+        HPEN glowPen = CreatePen(PS_SOLID, 20, RGB(255, 95, 10));
+        HPEN oldPen = (HPEN)SelectObject(hdc, glowPen);
+        MoveToEx(hdc, p1x, p1y, NULL);
+        LineTo(hdc, p2x, p2y);
+        SelectObject(hdc, oldPen);
+        DeleteObject(glowPen);
+
+        // Núcleo incandescente branco/amarelado
+        HPEN corePen = CreatePen(PS_SOLID, 8, RGB(255, 240, 100));
+        oldPen = (HPEN)SelectObject(hdc, corePen);
+        MoveToEx(hdc, p1x, p1y, NULL);
+        LineTo(hdc, p2x, p2y);
+        SelectObject(hdc, oldPen);
+        DeleteObject(corePen);
+
+        // Brasas e fagulhas ardentes ao redor do fluxo contínuo
+        for (int e = 0; e < 6; e++) {
+            float et = t_start + ((float)((e * 37 + frame * 19) % 100) / 100.0f) * (t_end - t_start);
+            if (et >= t_start && et <= t_end) {
+                int epx = (int)(origin_cx + et * dx) + ((e % 2 == 0) ? -7 : 7);
+                int epy = (int)(origin_cy + et * dy) + ((e % 3 == 0) ? 6 : -6);
+                HBRUSH eb = CreateSolidBrush(RGB(255, 230, 70));
+                HBRUSH oldB = (HBRUSH)SelectObject(hdc, eb);
+                HPEN nullP = (HPEN)SelectObject(hdc, GetStockObject(NULL_PEN));
+                Ellipse(hdc, epx - 3, epy - 3, epx + 3, epy + 3);
+                SelectObject(hdc, nullP);
+                SelectObject(hdc, oldB);
+                DeleteObject(eb);
+            }
         }
     }
 
-    if (!anim || g_ctx.anim_frame < 0 || g_ctx.anim_frame >= anim->num_frames) return;
+    // 2. Labaredas contínuas sobrepostas ao longo da coluna de fogo
+    float stepDist = 46.0f;
+    float streamLen = (t_end - t_start) * dist;
+    int numPuffs = (int)(streamLen / stepDist) + 1;
+    if (numPuffs > 8) numPuffs = 8;
 
-    HBITMAP hbm = anim->frames[g_ctx.anim_frame];
-    int fw = anim->frame_w[g_ctx.anim_frame];
-    int fh = anim->frame_h[g_ctx.anim_frame];
-    if (!hbm || fw <= 0 || fh <= 0) return;
+    for (int p = 0; p <= numPuffs; p++) {
+        float curD = t_start * dist + (float)p * stepDist;
+        if (curD > t_end * dist) break;
+        float t = curD / dist;
+        if (t > 0.90f) continue; // Perto do alvo é desenhada a detonação de impacto
+
+        int px = (int)(origin_cx + t * dx);
+        int py = (int)(origin_cy + t * dy);
+
+        // Ondulação turbulenta de calor
+        float wave = sinf((float)p * 1.7f + (float)frame * 1.4f) * 6.0f;
+        px += (int)(-uy * wave);
+        py += (int)(ux * wave);
+
+        // Seleção de quadro: na saída usa frame 1; ao longo do jato usa frame 2
+        int sIdx = (t < 0.28f) ? 1 : 2;
+        float pScale = 0.85f + t * 0.50f;
+
+        HBITMAP hbm = cAnim->frames[sIdx];
+        int fw = cAnim->frame_w[sIdx];
+        int fh = cAnim->frame_h[sIdx];
+        if (hbm && fw > 0 && fh > 0) {
+            int dw = (int)(fw * pScale);
+            int dh = (int)(fh * pScale);
+            draw_alpha_bitmap(hdc, px - (dw / 2), py - (dh / 2), dw, dh, hbm, fw, fh);
+        }
+    }
+
+    // 3. Efeito de Impacto e Detonação Contínua no Alvo
+    if (t_end >= 0.85f) {
+        int impIdx = 3;
+        if (frame >= 4 && frame <= 9) {
+            impIdx = ((frame % 2) == 0) ? 4 : 3; // Coroa de fogo rugindo alternando com nova
+        } else if (frame == 10 || frame == 11) {
+            impIdx = 4; // Fogo ainda queimando intensamente no alvo
+        } else if (frame == 12) {
+            impIdx = 5; // Nuvem de explosão e fumaça
+        } else if (frame >= 13) {
+            impIdx = 6; // Fumaça e anéis de choque dissipando
+        }
+
+        float impScale = (impIdx == 4) ? 1.65f : 1.45f;
+        HBITMAP impHbm = cAnim->frames[impIdx];
+        int ifw = cAnim->frame_w[impIdx];
+        int ifh = cAnim->frame_h[impIdx];
+
+        if (impHbm && ifw > 0 && ifh > 0) {
+            int idw = (int)(ifw * impScale);
+            int idh = (int)(ifh * impScale);
+            draw_alpha_bitmap(hdc, target_cx - (idw / 2), target_cy - (idh / 2), idw, idh, impHbm, ifw, ifh);
+        }
+
+        // Clarão e chispas radiais ao redor do alvo
+        if (frame >= 3 && frame <= 11) {
+            int glow_r = (frame <= 6) ? 58 : 72;
+            HPEN glowPen = CreatePen(PS_SOLID, 2, RGB(255, 210, 40));
+            HPEN oldPen = (HPEN)SelectObject(hdc, glowPen);
+            HBRUSH nullBr = (HBRUSH)SelectObject(hdc, GetStockObject(NULL_BRUSH));
+            Ellipse(hdc, target_cx - glow_r, target_cy - glow_r, target_cx + glow_r, target_cy + glow_r);
+            SelectObject(hdc, nullBr);
+            SelectObject(hdc, oldPen);
+            DeleteObject(glowPen);
+
+            // Chispas expandindo
+            for (int a = 0; a < 8; a++) {
+                float ang = (float)a * 0.785398f + ((float)frame * 0.25f);
+                int sDist = (frame % 2 == 0) ? 55 : 68;
+                int sx = target_cx + (int)(cosf(ang) * (float)sDist);
+                int sy = target_cy + (int)(sinf(ang) * (float)sDist);
+                HBRUSH cBr = CreateSolidBrush(RGB(255, 235, 80));
+                HBRUSH oldB = (HBRUSH)SelectObject(hdc, cBr);
+                HPEN nullP = (HPEN)SelectObject(hdc, GetStockObject(NULL_PEN));
+                Ellipse(hdc, sx - 3, sy - 3, sx + 3, sy + 3);
+                SelectObject(hdc, nullP);
+                SelectObject(hdc, oldB);
+                DeleteObject(cBr);
+            }
+        }
+    }
+}
+
+// Renderiza a animação de ataque ativa com trajetória real do atacante até o alvo
+static void render_attack_effect(HDC hdc) {
+    if (!g_ctx.anim_active) return;
 
     // Coordenadas centrais do Oponente e do Jogador na arena
     int enemy_x = 510, enemy_y = 22;
@@ -1197,6 +1405,37 @@ static void render_attack_effect(HDC hdc) {
         target_cx = player_cx;
         target_cy = player_cy;
     }
+
+    // 1. Golpe Churrascada Especializado: Fluxo Contínuo estilo Lança-Chamas
+    if (g_ctx.anim_effect == FX_CHURRASCADA) {
+        EffectAnim* cAnim = (g_ctx.anim_target == 1) ? &g_ctx.fx_churrascada : &g_ctx.fx_churrascada_rev;
+        render_churrascada_flamethrower(hdc, origin_cx, origin_cy, target_cx, target_cy, cAnim);
+        return;
+    }
+
+    EffectAnim* anim = NULL;
+    int is_fire_projectile = 0; // 1: Brasa / FX_FIRE
+
+    // Seleção de animação especializada por golpe
+    if (g_ctx.anim_effect == FX_BRASA || g_ctx.anim_effect == FX_FIRE) {
+        anim = (g_ctx.anim_target == 1) ? &g_ctx.fx_brasa : &g_ctx.fx_brasa_rev;
+        is_fire_projectile = 1;
+    } else {
+        switch (g_ctx.anim_effect) {
+            case FX_WATER:    anim = &g_ctx.fx_water; break;
+            case FX_GRASS:    anim = &g_ctx.fx_grass; break;
+            case FX_ELECTRIC: anim = &g_ctx.fx_electric; break;
+            case FX_PHYSICAL: anim = &g_ctx.fx_physical; break;
+            default: return;
+        }
+    }
+
+    if (!anim || g_ctx.anim_frame < 0 || g_ctx.anim_frame >= anim->num_frames) return;
+
+    HBITMAP hbm = anim->frames[g_ctx.anim_frame];
+    int fw = anim->frame_w[g_ctx.anim_frame];
+    int fh = anim->frame_h[g_ctx.anim_frame];
+    if (!hbm || fw <= 0 || fh <= 0) return;
 
     // Trajetória do projétil de fogo (sai do pokémon e vai na direção do adversário)
     int cur_cx = target_cx;
@@ -1286,14 +1525,17 @@ static void render_capture_effect(HDC hdc) {
     if (g_ctx.bg_type == BG_FIELD)       { enemy_x = 444; enemy_y = 63; }
     else if (g_ctx.bg_type == BG_FOREST) { enemy_x = 468; enemy_y = 60; }
     else if (g_ctx.bg_type == BG_GYM)    { enemy_x = 495; enemy_y = 12; }
-    int enemy_cx = enemy_x + 90;
-    int enemy_cy = enemy_y + 90;
+    int enemy_w = 180, enemy_h = 180;
+    int enemy_cx = enemy_x + (enemy_w / 2);
+    int enemy_cy = enemy_y + (enemy_h / 2);
 
     int origin_x = 150;
     int origin_y = 310;
     // Posição centralizada e mais à direita no centro da arena
     int target_x = 440;
     int target_y = 270;
+    int emitter_x = target_x;
+    int emitter_y = target_y - 12;
 
     switch (g_ctx.capture_phase) {
         case CAP_PHASE_THROW: {
@@ -1331,7 +1573,7 @@ static void render_capture_effect(HDC hdc) {
             break;
         }
 
-        case CAP_PHASE_BEAM: {
+        case CAP_PHASE_BEAM_EXTEND: {
             draw_contact_shadow(hdc, target_x, target_y + 16, 22, 7, 120);
 
             int box_size = 52;
@@ -1341,61 +1583,66 @@ static void render_capture_effect(HDC hdc) {
                                   g_ctx.capture_w[1], g_ctx.capture_h[1]);
             }
 
-            int emitter_x = target_x;
-            int emitter_y = target_y - 12;
-
-            float p = g_ctx.capture_timer < 8 ? ((float)g_ctx.capture_timer / 8.0f) : 1.0f;
+            float p = (float)g_ctx.capture_timer / 18.0f;
+            if (p > 1.0f) p = 1.0f;
             int tip_x = emitter_x + (int)((enemy_cx - emitter_x) * p);
             int tip_y = emitter_y + (int)((enemy_cy - emitter_y) * p);
 
-            HPEN pCyanWide = CreatePen(PS_SOLID, 7, RGB(35, 160, 240));
-            HGDIOBJ oldP = SelectObject(hdc, pCyanWide);
+            // Feixe azul em camadas
+            HPEN pBlueWide = CreatePen(PS_SOLID, 14, RGB(25, 120, 230));
+            HGDIOBJ oldP = SelectObject(hdc, pBlueWide);
             MoveToEx(hdc, emitter_x, emitter_y, NULL);
             LineTo(hdc, tip_x, tip_y);
-            DeleteObject(pCyanWide);
+            DeleteObject(pBlueWide);
 
-            HPEN pCyanMid = CreatePen(PS_SOLID, 4, RGB(110, 230, 255));
+            HPEN pCyanMid = CreatePen(PS_SOLID, 7, RGB(70, 215, 255));
             SelectObject(hdc, pCyanMid);
             MoveToEx(hdc, emitter_x, emitter_y, NULL);
             LineTo(hdc, tip_x, tip_y);
             DeleteObject(pCyanMid);
 
-            HPEN pWhiteCore = CreatePen(PS_SOLID, 2, RGB(245, 255, 255));
+            HPEN pWhiteCore = CreatePen(PS_SOLID, 3, RGB(240, 255, 255));
             SelectObject(hdc, pWhiteCore);
             MoveToEx(hdc, emitter_x, emitter_y, NULL);
             LineTo(hdc, tip_x, tip_y);
             SelectObject(hdc, oldP);
             DeleteObject(pWhiteCore);
 
-            HPEN hEmitter = CreatePen(PS_SOLID, 2, RGB(80, 230, 255));
-            SelectObject(hdc, hEmitter);
-            SelectObject(hdc, GetStockObject(NULL_BRUSH));
-            Ellipse(hdc, emitter_x - 12, emitter_y - 6, emitter_x + 12, emitter_y + 6);
-            DeleteObject(hEmitter);
+            // Cristal da caixa brilhando azul
+            HBRUSH cBr = CreateSolidBrush(RGB(110, 235, 255));
+            SelectObject(hdc, cBr);
+            SelectObject(hdc, GetStockObject(NULL_PEN));
+            Ellipse(hdc, emitter_x - 8, emitter_y - 4, emitter_x + 8, emitter_y + 4);
+            DeleteObject(cBr);
 
-            if (p >= 1.0f) {
-                int ring_r = 38 + (g_ctx.capture_timer % 6) * 3;
-                HPEN hRing = CreatePen(PS_SOLID, 2, RGB(70, 220, 255));
-                SelectObject(hdc, hRing);
-                SelectObject(hdc, GetStockObject(NULL_BRUSH));
-                Ellipse(hdc, enemy_cx - ring_r, enemy_cy - ring_r, enemy_cx + ring_r, enemy_cy + ring_r);
-                DeleteObject(hRing);
-
-                for (int sp = 0; sp < 4; sp++) {
-                    float flow_t = fmodf((g_ctx.capture_timer * 0.08f + sp * 0.25f), 1.0f);
-                    int px = enemy_cx + (int)((emitter_x - enemy_cx) * flow_t);
-                    int py = enemy_cy + (int)((emitter_y - enemy_cy) * flow_t);
-                    HBRUSH bDot = CreateSolidBrush(RGB(180, 245, 255));
+            // Ondas de energia percorrendo o feixe
+            for (int sp = 0; sp < 4; sp++) {
+                float flow_t = fmodf((g_ctx.capture_timer * 0.12f + sp * 0.25f), 1.0f);
+                if (flow_t <= p) {
+                    int px = emitter_x + (int)((enemy_cx - emitter_x) * flow_t);
+                    int py = emitter_y + (int)((enemy_cy - emitter_y) * flow_t);
+                    HBRUSH bDot = CreateSolidBrush(RGB(210, 250, 255));
                     SelectObject(hdc, bDot);
                     SelectObject(hdc, GetStockObject(NULL_PEN));
-                    Ellipse(hdc, px - 3, py - 3, px + 3, py + 3);
+                    Ellipse(hdc, px - 3, py - 3, px + 4, py + 4);
                     DeleteObject(bDot);
                 }
+            }
+
+            // Quando atinge o Pokémon, a cúpula de energia azul começa a envolver o corpo
+            if (p >= 0.6f) {
+                float dome_t = (p - 0.6f) / 0.4f;
+                int dome_r = (int)(92 * dome_t);
+                HPEN hDome = CreatePen(PS_SOLID, 3, RGB(70, 220, 255));
+                SelectObject(hdc, hDome);
+                SelectObject(hdc, GetStockObject(NULL_BRUSH));
+                Ellipse(hdc, enemy_cx - dome_r, enemy_cy - dome_r, enemy_cx + dome_r, enemy_cy + dome_r);
+                DeleteObject(hDome);
             }
             break;
         }
 
-        case CAP_PHASE_ABSORB: {
+        case CAP_PHASE_SILHOUETTE_DISSOLVE: {
             draw_contact_shadow(hdc, target_x, target_y + 16, 22, 7, 120);
 
             int box_size = 52;
@@ -1405,37 +1652,171 @@ static void render_capture_effect(HDC hdc) {
                                   g_ctx.capture_w[1], g_ctx.capture_h[1]);
             }
 
-            int emitter_x = target_x;
-            int emitter_y = target_y - 12;
-
-            float t = (float)g_ctx.capture_timer / 20.0f;
-            if (t > 1.0f) t = 1.0f;
-
-            int cur_poke_x = enemy_cx + (int)((emitter_x - enemy_cx) * t);
-            int cur_poke_y = enemy_cy + (int)((emitter_y - enemy_cy) * t);
-
-            HPEN pBeam = CreatePen(PS_SOLID, 3, RGB(90, 220, 255));
-            HGDIOBJ oldP = SelectObject(hdc, pBeam);
+            // Feixe azul contínuo e pulsante conectando a caixa ao Pokémon
+            HPEN pBlueWide = CreatePen(PS_SOLID, 12, RGB(25, 120, 230));
+            HGDIOBJ oldP = SelectObject(hdc, pBlueWide);
             MoveToEx(hdc, emitter_x, emitter_y, NULL);
-            LineTo(hdc, cur_poke_x, cur_poke_y);
-            SelectObject(hdc, oldP);
-            DeleteObject(pBeam);
+            LineTo(hdc, enemy_cx, enemy_cy);
+            DeleteObject(pBlueWide);
 
-            float s = 1.0f - (0.85f * t);
-            int pw = (int)(g_ctx.enemy_sprite_w * s);
-            int ph = (int)(g_ctx.enemy_sprite_h * s);
-            if (pw > 4 && ph > 4 && g_ctx.enemy_sprite) {
-                draw_alpha_bitmap(hdc, cur_poke_x - (pw / 2), cur_poke_y - (ph / 2),
-                                  pw, ph, g_ctx.enemy_sprite,
-                                  g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h);
+            HPEN pCyanMid = CreatePen(PS_SOLID, 6, RGB(70, 215, 255));
+            SelectObject(hdc, pCyanMid);
+            MoveToEx(hdc, emitter_x, emitter_y, NULL);
+            LineTo(hdc, enemy_cx, enemy_cy);
+            DeleteObject(pCyanMid);
+
+            HPEN pWhiteCore = CreatePen(PS_SOLID, 2, RGB(240, 255, 255));
+            SelectObject(hdc, pWhiteCore);
+            MoveToEx(hdc, emitter_x, emitter_y, NULL);
+            LineTo(hdc, enemy_cx, enemy_cy);
+            SelectObject(hdc, oldP);
+            DeleteObject(pWhiteCore);
+
+            // Cristal emissor brilhando
+            HBRUSH cBr = CreateSolidBrush(RGB(140, 240, 255));
+            SelectObject(hdc, cBr);
+            SelectObject(hdc, GetStockObject(NULL_PEN));
+            Ellipse(hdc, emitter_x - 9, emitter_y - 5, emitter_x + 9, emitter_y + 5);
+            DeleteObject(cBr);
+
+            // Cúpula esférica de energia azul envolvendo todo o Pokémon
+            int r_pulse = 90 + (int)(sinf(g_ctx.capture_timer * 0.4f) * 6);
+            HPEN hDome1 = CreatePen(PS_SOLID, 3, RGB(50, 180, 255));
+            SelectObject(hdc, hDome1);
+            SelectObject(hdc, GetStockObject(NULL_BRUSH));
+            Ellipse(hdc, enemy_cx - r_pulse, enemy_cy - r_pulse, enemy_cx + r_pulse, enemy_cy + r_pulse);
+            DeleteObject(hDome1);
+
+            int r_pulse2 = 82 + (int)(cosf(g_ctx.capture_timer * 0.35f) * 4);
+            HPEN hDome2 = CreatePen(PS_SOLID, 2, RGB(140, 240, 255));
+            SelectObject(hdc, hDome2);
+            SelectObject(hdc, GetStockObject(NULL_BRUSH));
+            Ellipse(hdc, enemy_cx - r_pulse2, enemy_cy - r_pulse2, enemy_cx + r_pulse2, enemy_cy + r_pulse2);
+            DeleteObject(hDome2);
+
+            // Progresso do desfazimento / dissolução
+            float diss = (float)g_ctx.capture_timer / 34.0f;
+            if (diss > 1.0f) diss = 1.0f;
+            int alpha = (int)(255 * (1.0f - diss * 0.90f));
+            if (alpha < 0) alpha = 0;
+
+            // 1. Contorno ciano brilhante ao redor da silhueta
+            int rim_alpha = (int)(150 * (1.0f - diss * 0.85f));
+            if (g_ctx.enemy_silhouette_cyan && rim_alpha > 5) {
+                draw_alpha_bitmap_with_opacity(hdc, enemy_x - 2, enemy_y, enemy_w, enemy_h,
+                                               g_ctx.enemy_silhouette_cyan, g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h, rim_alpha);
+                draw_alpha_bitmap_with_opacity(hdc, enemy_x + 2, enemy_y, enemy_w, enemy_h,
+                                               g_ctx.enemy_silhouette_cyan, g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h, rim_alpha);
+                draw_alpha_bitmap_with_opacity(hdc, enemy_x, enemy_y - 2, enemy_w, enemy_h,
+                                               g_ctx.enemy_silhouette_cyan, g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h, rim_alpha);
+                draw_alpha_bitmap_with_opacity(hdc, enemy_x, enemy_y + 2, enemy_w, enemy_h,
+                                               g_ctx.enemy_silhouette_cyan, g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h, rim_alpha);
             }
 
-            int ring_r = (int)(32 * s) + 4;
-            HPEN hRing = CreatePen(PS_SOLID, 2, RGB(120, 240, 255));
-            SelectObject(hdc, hRing);
+            // 2. Silhueta preta nítida do Pokémon
+            if (g_ctx.enemy_silhouette_black && alpha > 5) {
+                draw_alpha_bitmap_with_opacity(hdc, enemy_x, enemy_y, enemy_w, enemy_h,
+                                               g_ctx.enemy_silhouette_black, g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h, alpha);
+            }
+
+            // 3. Linhas de varredura digital azul cortando a silhueta
+            for (int sl = 0; sl < 3; sl++) {
+                int sly = enemy_y + 15 + (int)((g_ctx.capture_timer * 9 + sl * 45) % (enemy_h - 30));
+                HPEN hScan = CreatePen(PS_SOLID, 2, RGB(130, 235, 255));
+                SelectObject(hdc, hScan);
+                MoveToEx(hdc, enemy_x + 20, sly, NULL);
+                LineTo(hdc, enemy_x + enemy_w - 20, sly);
+                DeleteObject(hScan);
+            }
+
+            // 4. Partículas e faíscas azuis se desfazendo do corpo e subindo em direção ao feixe
+            for (int sp = 0; sp < 28; sp++) {
+                float seed_x = (float)((sp * 47 + 19) % (enemy_w - 30)) + 15;
+                float seed_y = (float)((sp * 61 + 11) % (enemy_h - 30)) + 15;
+                float p_age = fmodf((float)g_ctx.capture_timer * 0.05f + (float)sp * 0.07f, 1.0f);
+                int px = enemy_x + (int)seed_x + (int)(sinf(p_age * 6.28f + sp) * 9.0f);
+                int py = enemy_y + (int)seed_y - (int)(p_age * 60.0f);
+
+                COLORREF pCol = (sp % 3 == 0) ? RGB(230, 255, 255) : RGB(70, 220, 255);
+                HBRUSH pBr = CreateSolidBrush(pCol);
+                SelectObject(hdc, pBr);
+                SelectObject(hdc, GetStockObject(NULL_PEN));
+                int sz = (sp % 4 == 0) ? 3 : 2;
+                Ellipse(hdc, px - sz, py - sz, px + sz, py + sz);
+                DeleteObject(pBr);
+            }
+
+            // Partículas viajando ao longo do feixe em direção à caixa
+            for (int fl = 0; fl < 6; fl++) {
+                float flow_t = fmodf((g_ctx.capture_timer * 0.07f + fl * 0.16f), 1.0f);
+                int px = enemy_cx + (int)((emitter_x - enemy_cx) * flow_t);
+                int py = enemy_cy + (int)((emitter_y - enemy_cy) * flow_t);
+                HBRUSH bDot = CreateSolidBrush(RGB(180, 245, 255));
+                SelectObject(hdc, bDot);
+                SelectObject(hdc, GetStockObject(NULL_PEN));
+                Ellipse(hdc, px - 3, py - 3, px + 3, py + 3);
+                DeleteObject(bDot);
+            }
+            break;
+        }
+
+        case CAP_PHASE_BEAM_RETRACT: {
+            draw_contact_shadow(hdc, target_x, target_y + 16, 22, 7, 120);
+
+            int box_size = 52;
+            if (g_ctx.capture_sprites[1]) {
+                draw_alpha_bitmap(hdc, target_x - (box_size / 2), target_y - (box_size / 2),
+                                  box_size, box_size, g_ctx.capture_sprites[1],
+                                  g_ctx.capture_w[1], g_ctx.capture_h[1]);
+            }
+
+            float p_retract = (float)g_ctx.capture_timer / 18.0f;
+            if (p_retract > 1.0f) p_retract = 1.0f;
+
+            int far_x = enemy_cx + (int)((emitter_x - enemy_cx) * p_retract);
+            int far_y = enemy_cy + (int)((emitter_y - enemy_cy) * p_retract);
+
+            // Feixe azul encolhendo em direção à caixa
+            HPEN pBlueWide = CreatePen(PS_SOLID, 10, RGB(25, 120, 230));
+            HGDIOBJ oldP = SelectObject(hdc, pBlueWide);
+            MoveToEx(hdc, emitter_x, emitter_y, NULL);
+            LineTo(hdc, far_x, far_y);
+            DeleteObject(pBlueWide);
+
+            HPEN pCyanMid = CreatePen(PS_SOLID, 5, RGB(70, 215, 255));
+            SelectObject(hdc, pCyanMid);
+            MoveToEx(hdc, emitter_x, emitter_y, NULL);
+            LineTo(hdc, far_x, far_y);
+            DeleteObject(pCyanMid);
+
+            HPEN pWhiteCore = CreatePen(PS_SOLID, 2, RGB(240, 255, 255));
+            SelectObject(hdc, pWhiteCore);
+            MoveToEx(hdc, emitter_x, emitter_y, NULL);
+            LineTo(hdc, far_x, far_y);
+            SelectObject(hdc, oldP);
+            DeleteObject(pWhiteCore);
+
+            // Vórtice de sucção no cristal da caixa
+            int r_vortex = 14 - (int)(p_retract * 8);
+            if (r_vortex < 4) r_vortex = 4;
+            HPEN hVort = CreatePen(PS_SOLID, 2, RGB(120, 240, 255));
+            SelectObject(hdc, hVort);
             SelectObject(hdc, GetStockObject(NULL_BRUSH));
-            Ellipse(hdc, cur_poke_x - ring_r, cur_poke_y - ring_r, cur_poke_x + ring_r, cur_poke_y + ring_r);
-            DeleteObject(hRing);
+            Ellipse(hdc, emitter_x - r_vortex, emitter_y - (r_vortex / 2),
+                         emitter_x + r_vortex, emitter_y + (r_vortex / 2));
+            DeleteObject(hVort);
+
+            // Partículas sendo sugadas para dentro da caixa
+            for (int fl = 0; fl < 5; fl++) {
+                float flow_t = fmodf((g_ctx.capture_timer * 0.12f + fl * 0.20f), 1.0f);
+                int px = far_x + (int)((emitter_x - far_x) * flow_t);
+                int py = far_y + (int)((emitter_y - far_y) * flow_t);
+                HBRUSH bDot = CreateSolidBrush(RGB(190, 250, 255));
+                SelectObject(hdc, bDot);
+                SelectObject(hdc, GetStockObject(NULL_PEN));
+                Ellipse(hdc, px - 2, py - 2, px + 3, py + 3);
+                DeleteObject(bDot);
+            }
             break;
         }
 
@@ -1449,7 +1830,7 @@ static void render_capture_effect(HDC hdc) {
                                   g_ctx.capture_w[0], g_ctx.capture_h[0]);
             }
 
-            int r_pulse = g_ctx.capture_timer * 4;
+            int r_pulse = g_ctx.capture_timer * 5;
             HPEN pPulse = CreatePen(PS_SOLID, 2, RGB(80, 220, 255));
             SelectObject(hdc, pPulse);
             SelectObject(hdc, GetStockObject(NULL_BRUSH));
@@ -1482,6 +1863,14 @@ static void render_capture_effect(HDC hdc) {
                 draw_alpha_bitmap(hdc, target_x - (box_size / 2), target_y - (box_size / 2),
                                   box_size, box_size, hbm, fw, fh);
             }
+
+            // Pulso suave no cristal da caixa
+            int glow_r = 4 + (int)(sinf(g_ctx.capture_timer * 0.25f) * 2.0f);
+            HBRUSH gBr = CreateSolidBrush(RGB(90, 220, 255));
+            SelectObject(hdc, gBr);
+            SelectObject(hdc, GetStockObject(NULL_PEN));
+            Ellipse(hdc, target_x - glow_r, target_y - glow_r, target_x + glow_r, target_y + glow_r);
+            DeleteObject(gBr);
 
             if (sub == 0 || sub == 12) {
                 HPEN hCl = CreatePen(PS_SOLID, 1, RGB(180, 220, 255));
@@ -1520,60 +1909,185 @@ static void render_capture_effect(HDC hdc) {
             break;
         }
 
-        case CAP_PHASE_FAIL_BURST: {
-            if (g_ctx.capture_timer < 10) {
-                int jx = (rand() % 7) - 3;
-                draw_contact_shadow(hdc, target_x, target_y + 16, 22, 7, 120);
+        case CAP_PHASE_FAIL_RED_BEAM: {
+            // Tremor violento na caixa
+            int jx = (rand() % 9) - 4;
+            int jy = (rand() % 5) - 2;
 
-                int box_size = 52;
-                if (g_ctx.capture_sprites[0]) {
-                    draw_alpha_bitmap(hdc, target_x + jx - (box_size / 2), target_y - (box_size / 2),
-                                      box_size, box_size, g_ctx.capture_sprites[0],
-                                      g_ctx.capture_w[0], g_ctx.capture_h[0]);
-                }
+            draw_contact_shadow(hdc, target_x, target_y + 16, 22, 7, 120);
 
-                for (int sp = 0; sp < 6; sp++) {
-                    int rx = target_x + (rand() % 36) - 18;
-                    int ry = target_y + (rand() % 28) - 14;
-                    HBRUSH rBr = CreateSolidBrush(RGB(255, 50, 50));
-                    SelectObject(hdc, rBr);
+            int box_size = 52;
+            if (g_ctx.capture_sprites[1]) {
+                draw_alpha_bitmap(hdc, target_x + jx - (box_size / 2), target_y + jy - (box_size / 2),
+                                  box_size, box_size, g_ctx.capture_sprites[1],
+                                  g_ctx.capture_w[1], g_ctx.capture_h[1]);
+            }
+
+            int box_emitter_x = emitter_x + jx;
+            int box_emitter_y = emitter_y + jy;
+
+            // Feixe e cristal piscando intensamente em vermelho
+            int blink = (g_ctx.capture_timer % 4 < 2);
+            COLORREF redCore = blink ? RGB(255, 240, 240) : RGB(255, 30, 40);
+            COLORREF redMid  = blink ? RGB(255, 70, 80)   : RGB(220, 20, 30);
+            COLORREF redGlow = RGB(170, 0, 15);
+
+            // Feixe vermelho disparando de volta para a posição do Pokémon
+            float p = g_ctx.capture_timer < 6 ? ((float)g_ctx.capture_timer / 6.0f) : 1.0f;
+            int cur_tip_x = box_emitter_x + (int)((enemy_cx - box_emitter_x) * p);
+            int cur_tip_y = box_emitter_y + (int)((enemy_cy - box_emitter_y) * p);
+
+            HPEN pRedWide = CreatePen(PS_SOLID, 14, redGlow);
+            HGDIOBJ oldP = SelectObject(hdc, pRedWide);
+            MoveToEx(hdc, box_emitter_x, box_emitter_y, NULL);
+            LineTo(hdc, cur_tip_x, cur_tip_y);
+            DeleteObject(pRedWide);
+
+            HPEN pRedMid = CreatePen(PS_SOLID, 7, redMid);
+            SelectObject(hdc, pRedMid);
+            MoveToEx(hdc, box_emitter_x, box_emitter_y, NULL);
+            LineTo(hdc, cur_tip_x, cur_tip_y);
+            DeleteObject(pRedMid);
+
+            HPEN pRedCore = CreatePen(PS_SOLID, 3, redCore);
+            SelectObject(hdc, pRedCore);
+            MoveToEx(hdc, box_emitter_x, box_emitter_y, NULL);
+            LineTo(hdc, cur_tip_x, cur_tip_y);
+            SelectObject(hdc, oldP);
+            DeleteObject(pRedCore);
+
+            // Cristal da caixa brilhando intensamente em vermelho e piscando
+            HBRUSH rBr = CreateSolidBrush(redCore);
+            SelectObject(hdc, rBr);
+            SelectObject(hdc, GetStockObject(NULL_PEN));
+            Ellipse(hdc, box_emitter_x - 10, box_emitter_y - 6, box_emitter_x + 10, box_emitter_y + 6);
+            DeleteObject(rBr);
+
+            // Anéis de alarme vermelho saindo da caixa
+            int r_alarm = 10 + (g_ctx.capture_timer % 6) * 4;
+            HPEN pAlarm = CreatePen(PS_SOLID, 2, RGB(255, 40, 40));
+            SelectObject(hdc, pAlarm);
+            SelectObject(hdc, GetStockObject(NULL_BRUSH));
+            Ellipse(hdc, box_emitter_x - r_alarm, box_emitter_y - (r_alarm / 2),
+                         box_emitter_x + r_alarm, box_emitter_y + (r_alarm / 2));
+            DeleteObject(pAlarm);
+
+            // Faíscas e descargas elétricas vermelhas ao longo do feixe
+            for (int sp = 0; sp < 8; sp++) {
+                float ft = (float)(rand() % 100) / 100.0f;
+                if (ft <= p) {
+                    int sx = box_emitter_x + (int)((cur_tip_x - box_emitter_x) * ft) + ((rand() % 16) - 8);
+                    int sy = box_emitter_y + (int)((cur_tip_y - box_emitter_y) * ft) + ((rand() % 16) - 8);
+                    HBRUSH sBr = CreateSolidBrush(RGB(255, 120, 100));
+                    SelectObject(hdc, sBr);
                     SelectObject(hdc, GetStockObject(NULL_PEN));
-                    Ellipse(hdc, rx - 2, ry - 2, rx + 3, ry + 3);
-                    DeleteObject(rBr);
+                    Ellipse(hdc, sx - 3, sy - 3, sx + 3, sy + 3);
+                    DeleteObject(sBr);
+                }
+            }
+            break;
+        }
+
+        case CAP_PHASE_FAIL_SHATTER: {
+            draw_contact_shadow(hdc, target_x, target_y + 16, 22, 7, 120);
+
+            // Caixa aberta descarregada
+            int box_size = 52;
+            if (g_ctx.capture_sprites[1]) {
+                draw_alpha_bitmap(hdc, target_x - (box_size / 2), target_y - (box_size / 2),
+                                  box_size, box_size, g_ctx.capture_sprites[1],
+                                  g_ctx.capture_w[1], g_ctx.capture_h[1]);
+            }
+
+            // Fumaça/faíscas fracas saindo da caixa
+            for (int sm = 0; sm < 3; sm++) {
+                int smx = emitter_x + (sm * 6 - 6);
+                int smy = emitter_y - g_ctx.capture_timer - (sm * 4);
+                HBRUSH smBr = CreateSolidBrush(RGB(90, 95, 105));
+                SelectObject(hdc, smBr);
+                SelectObject(hdc, GetStockObject(NULL_PEN));
+                Ellipse(hdc, smx - 4, smy - 3, smx + 4, smy + 3);
+                DeleteObject(smBr);
+            }
+
+            // Estilhaços do feixe voando em vermelho por toda a trajetória
+            for (int i = 0; i < g_ctx.capture_shard_count; i++) {
+                g_ctx.capture_shards[i].x += g_ctx.capture_shards[i].vx;
+                g_ctx.capture_shards[i].y += g_ctx.capture_shards[i].vy;
+                g_ctx.capture_shards[i].vy += 0.22f; // Gravidade
+                g_ctx.capture_shards[i].vx *= 0.96f; // Atrito
+                g_ctx.capture_shards[i].rot += g_ctx.capture_shards[i].vrot;
+
+                float rad = g_ctx.capture_shards[i].rot * 0.01745329f;
+                int sz = g_ctx.capture_shards[i].size;
+                float cos_r = cosf(rad);
+                float sin_r = sinf(rad);
+
+                POINT pts[3];
+                pts[0].x = (LONG)(g_ctx.capture_shards[i].x - sz * cos_r);
+                pts[0].y = (LONG)(g_ctx.capture_shards[i].y - sz * sin_r);
+                pts[1].x = (LONG)(g_ctx.capture_shards[i].x + (sz * 1.5f) * cos_r - (sz * 0.5f) * sin_r);
+                pts[1].y = (LONG)(g_ctx.capture_shards[i].y + (sz * 1.5f) * sin_r + (sz * 0.5f) * cos_r);
+                pts[2].x = (LONG)(g_ctx.capture_shards[i].x - (sz * 0.5f) * sin_r);
+                pts[2].y = (LONG)(g_ctx.capture_shards[i].y + (sz * 0.5f) * cos_r);
+
+                COLORREF shCol = (i % 3 == 0) ? RGB(255, 60, 70) :
+                                 (i % 3 == 1) ? RGB(255, 130, 40) : RGB(220, 20, 40);
+                HBRUSH shBr = CreateSolidBrush(shCol);
+                HPEN shPen = CreatePen(PS_SOLID, 1, RGB(255, 230, 200));
+                SelectObject(hdc, shBr);
+                SelectObject(hdc, shPen);
+                Polygon(hdc, pts, 3);
+                DeleteObject(shBr);
+                DeleteObject(shPen);
+
+                // Rastro de faísca
+                if (i % 2 == 0) {
+                    HBRUSH trBr = CreateSolidBrush(RGB(255, 100, 50));
+                    SelectObject(hdc, trBr);
+                    SelectObject(hdc, GetStockObject(NULL_PEN));
+                    int tx = (int)(g_ctx.capture_shards[i].x - g_ctx.capture_shards[i].vx);
+                    int ty = (int)(g_ctx.capture_shards[i].y - g_ctx.capture_shards[i].vy);
+                    Ellipse(hdc, tx - 2, ty - 2, tx + 2, ty + 2);
+                    DeleteObject(trBr);
+                }
+            }
+
+            // O Pokémon adversário volta para a batalha na sua posição original!
+            if (g_ctx.capture_timer < 14) {
+                // Silhueta vermelha envolta em energia de reconstituição
+                if (g_ctx.enemy_silhouette_red) {
+                    draw_alpha_bitmap_with_opacity(hdc, enemy_x, enemy_y, enemy_w, enemy_h,
+                                                   g_ctx.enemy_silhouette_red, g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h, 235);
+                }
+                // Arcos elétricos vermelhos estalando em volta do corpo
+                for (int arc = 0; arc < 4; arc++) {
+                    int ax1 = enemy_x + (rand() % enemy_w);
+                    int ay1 = enemy_y + (rand() % enemy_h);
+                    int ax2 = ax1 + ((rand() % 30) - 15);
+                    int ay2 = ay1 + ((rand() % 30) - 15);
+                    HPEN pArc = CreatePen(PS_SOLID, 2, RGB(255, 120, 100));
+                    SelectObject(hdc, pArc);
+                    MoveToEx(hdc, ax1, ay1, NULL);
+                    LineTo(hdc, ax2, ay2);
+                    DeleteObject(pArc);
+                }
+            } else if (g_ctx.capture_timer < 23) {
+                // Transição: sprite normal com silhueta vermelha desvanecendo (efeito flash)
+                if (g_ctx.enemy_sprite) {
+                    draw_alpha_bitmap(hdc, enemy_x, enemy_y, enemy_w, enemy_h,
+                                      g_ctx.enemy_sprite, g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h);
+                }
+                int fade_red = (23 - g_ctx.capture_timer) * 25;
+                if (g_ctx.enemy_silhouette_red && fade_red > 0) {
+                    draw_alpha_bitmap_with_opacity(hdc, enemy_x, enemy_y, enemy_w, enemy_h,
+                                                   g_ctx.enemy_silhouette_red, g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h, fade_red);
                 }
             } else {
-                draw_contact_shadow(hdc, target_x, target_y + 16, 22, 7, 120);
-
-                int box_size = 52;
-                if (g_ctx.capture_sprites[1]) {
-                    draw_alpha_bitmap(hdc, target_x - (box_size / 2), target_y - (box_size / 2),
-                                      box_size, box_size, g_ctx.capture_sprites[1],
-                                      g_ctx.capture_w[1], g_ctx.capture_h[1]);
-                }
-
-                int emitter_x = target_x;
-                int emitter_y = target_y - 12;
-
-                float t = (float)(g_ctx.capture_timer - 10) / 16.0f;
-                if (t > 1.0f) t = 1.0f;
-
-                int cur_poke_x = emitter_x + (int)((enemy_cx - emitter_x) * t);
-                int cur_poke_y = emitter_y + (int)((enemy_cy - emitter_y) * t);
-
-                HPEN pBeam = CreatePen(PS_SOLID, 4, RGB(255, 120, 100));
-                HGDIOBJ oldP = SelectObject(hdc, pBeam);
-                MoveToEx(hdc, emitter_x, emitter_y, NULL);
-                LineTo(hdc, cur_poke_x, cur_poke_y);
-                SelectObject(hdc, oldP);
-                DeleteObject(pBeam);
-
-                float s = 0.2f + (0.8f * t);
-                int pw = (int)(g_ctx.enemy_sprite_w * s);
-                int ph = (int)(g_ctx.enemy_sprite_h * s);
-                if (pw > 4 && ph > 4 && g_ctx.enemy_sprite) {
-                    draw_alpha_bitmap(hdc, cur_poke_x - (pw / 2), cur_poke_y - (ph / 2),
-                                      pw, ph, g_ctx.enemy_sprite,
-                                      g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h);
+                // Totalmente recomposto e pronto na arena
+                if (g_ctx.enemy_sprite) {
+                    draw_alpha_bitmap(hdc, enemy_x, enemy_y, enemy_w, enemy_h,
+                                      g_ctx.enemy_sprite, g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h);
                 }
             }
             break;
@@ -1593,6 +2107,7 @@ static void start_capture_sequence(void) {
     g_ctx.capture_enemy_hidden = 0;
     g_ctx.capture_box_x = 150.0f;
     g_ctx.capture_box_y = 310.0f;
+    g_ctx.capture_shard_count = 0;
 
     // Regra oficial de captura: (HP_atual * 4) < HP_max
     g_ctx.capture_will_succeed = can_capture_wild(&g_ctx.enemy);
@@ -1610,6 +2125,25 @@ static void start_capture_sequence(void) {
         g_ctx.capture_fail_reaction = 2;
     }
 
+    // Gera silhuetas pré-renderizadas de alta performance
+    if (g_ctx.enemy_silhouette_black) { DeleteObject(g_ctx.enemy_silhouette_black); g_ctx.enemy_silhouette_black = NULL; }
+    if (g_ctx.enemy_silhouette_cyan)  { DeleteObject(g_ctx.enemy_silhouette_cyan);  g_ctx.enemy_silhouette_cyan = NULL; }
+    if (g_ctx.enemy_silhouette_red)   { DeleteObject(g_ctx.enemy_silhouette_red);   g_ctx.enemy_silhouette_red = NULL; }
+
+    if (g_ctx.enemy_sprite) {
+        HDC hdcWin = GetDC(g_hwnd);
+        g_ctx.enemy_silhouette_black = create_tinted_silhouette_hbitmap(hdcWin, g_ctx.enemy_sprite,
+                                                                        g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h,
+                                                                        RGB(0, 0, 0));
+        g_ctx.enemy_silhouette_cyan  = create_tinted_silhouette_hbitmap(hdcWin, g_ctx.enemy_sprite,
+                                                                        g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h,
+                                                                        RGB(70, 220, 255));
+        g_ctx.enemy_silhouette_red   = create_tinted_silhouette_hbitmap(hdcWin, g_ctx.enemy_sprite,
+                                                                        g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h,
+                                                                        RGB(255, 30, 40));
+        ReleaseDC(g_hwnd, hdcWin);
+    }
+
     g_ctx.state = GUI_STATE_MAIN_MENU;
 }
 
@@ -1622,21 +2156,28 @@ static void update_capture_animation(void) {
     switch (g_ctx.capture_phase) {
         case CAP_PHASE_THROW:
             if (g_ctx.capture_timer >= 24) {
-                g_ctx.capture_phase = CAP_PHASE_BEAM;
+                g_ctx.capture_phase = CAP_PHASE_BEAM_EXTEND;
                 g_ctx.capture_timer = 0;
             }
             break;
 
-        case CAP_PHASE_BEAM:
-            if (g_ctx.capture_timer >= 26) {
-                g_ctx.capture_phase = CAP_PHASE_ABSORB;
+        case CAP_PHASE_BEAM_EXTEND:
+            if (g_ctx.capture_timer >= 18) {
+                g_ctx.capture_phase = CAP_PHASE_SILHOUETTE_DISSOLVE;
                 g_ctx.capture_timer = 0;
             }
             break;
 
-        case CAP_PHASE_ABSORB:
-            if (g_ctx.capture_timer >= 20) {
+        case CAP_PHASE_SILHOUETTE_DISSOLVE:
+            if (g_ctx.capture_timer >= 34) {
                 g_ctx.capture_enemy_hidden = 1;
+                g_ctx.capture_phase = CAP_PHASE_BEAM_RETRACT;
+                g_ctx.capture_timer = 0;
+            }
+            break;
+
+        case CAP_PHASE_BEAM_RETRACT:
+            if (g_ctx.capture_timer >= 18) {
                 g_ctx.capture_phase = CAP_PHASE_CLOSE;
                 g_ctx.capture_timer = 0;
             }
@@ -1658,7 +2199,7 @@ static void update_capture_animation(void) {
                     g_ctx.capture_phase = CAP_PHASE_SUCCESS;
                     g_ctx.capture_timer = 0;
                 } else {
-                    g_ctx.capture_phase = CAP_PHASE_FAIL_BURST;
+                    g_ctx.capture_phase = CAP_PHASE_FAIL_RED_BEAM;
                     g_ctx.capture_timer = 0;
                 }
             }
@@ -1695,7 +2236,45 @@ static void update_capture_animation(void) {
             }
             break;
 
-        case CAP_PHASE_FAIL_BURST:
+        case CAP_PHASE_FAIL_RED_BEAM:
+            if (g_ctx.capture_timer >= 22) {
+                g_ctx.capture_phase = CAP_PHASE_FAIL_SHATTER;
+                g_ctx.capture_timer = 0;
+
+                int origin_x = 440;
+                int origin_y = 270 - 12;
+                int enemy_x = 510, enemy_y = 22;
+                if (g_ctx.bg_type == BG_FIELD)       { enemy_x = 444; enemy_y = 63; }
+                else if (g_ctx.bg_type == BG_FOREST) { enemy_x = 468; enemy_y = 60; }
+                else if (g_ctx.bg_type == BG_GYM)    { enemy_x = 495; enemy_y = 12; }
+                int enemy_cx = enemy_x + 90;
+                int enemy_cy = enemy_y + 90;
+
+                g_ctx.capture_shard_count = 32;
+                float dx = (float)(enemy_cx - origin_x);
+                float dy = (float)(enemy_cy - origin_y);
+                float len = sqrtf(dx * dx + dy * dy);
+                if (len < 1.0f) len = 1.0f;
+                float nx = -dy / len;
+                float ny = dx / len;
+
+                for (int i = 0; i < 32; i++) {
+                    float t = (float)i / 31.0f;
+                    g_ctx.capture_shards[i].x = origin_x + dx * t;
+                    g_ctx.capture_shards[i].y = origin_y + dy * t;
+                    float side = (i % 2 == 0) ? 1.0f : -1.0f;
+                    float spd = 3.5f + (float)(rand() % 40) / 7.0f;
+                    g_ctx.capture_shards[i].vx = nx * side * spd + ((rand() % 20) - 10) * 0.2f;
+                    g_ctx.capture_shards[i].vy = ny * side * spd + ((rand() % 20) - 10) * 0.2f - 1.2f;
+                    g_ctx.capture_shards[i].rot = (float)(rand() % 360);
+                    g_ctx.capture_shards[i].vrot = ((float)(rand() % 30) - 15.0f) * 0.15f;
+                    g_ctx.capture_shards[i].size = 4 + (rand() % 6);
+                    g_ctx.capture_shards[i].shape = rand() % 3;
+                }
+            }
+            break;
+
+        case CAP_PHASE_FAIL_SHATTER:
             if (g_ctx.capture_timer >= 32) {
                 g_ctx.capture_active = 0;
                 g_ctx.capture_phase = CAP_PHASE_NONE;
@@ -1704,11 +2283,11 @@ static void update_capture_animation(void) {
                 g_ctx.message_count = 0;
                 g_ctx.current_message_idx = 0;
                 char buf[128];
-                snprintf(buf, sizeof(buf), "A capsula falhou!\n%s escapou pelo feixe!", g_ctx.enemy.name);
+                snprintf(buf, sizeof(buf), "A capsula sobrecarregou!\nO feixe quebrou em estilhacos!");
                 enqueue_message(buf, 0, 0, 0);
 
                 if (g_ctx.capture_fail_reaction == 0) {
-                    snprintf(buf, sizeof(buf), "%s ficou irritado\ne contra-atacou!", g_ctx.enemy.name);
+                    snprintf(buf, sizeof(buf), "%s ficou irritado\ne contra-atacou furiosamente!", g_ctx.enemy.name);
                     enqueue_message(buf, 0, 0, 0);
                     process_enemy_turn();
                 } else if (g_ctx.capture_fail_reaction == 1) {
@@ -2024,8 +2603,12 @@ static void render_scene(HDC hdc) {
 
     // 4. Sprites
     if (enemy_visible && !is_fainted(&g_ctx.enemy) && !g_ctx.capture_enemy_hidden) {
-        draw_alpha_bitmap(hdc, enemy_x + enemy_shake_x, enemy_y, enemy_w, enemy_h, 
-                          g_ctx.enemy_sprite, g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h);
+        if (!g_ctx.capture_active || 
+            (g_ctx.capture_phase != CAP_PHASE_SILHOUETTE_DISSOLVE && 
+             g_ctx.capture_phase != CAP_PHASE_FAIL_SHATTER)) {
+            draw_alpha_bitmap(hdc, enemy_x + enemy_shake_x, enemy_y, enemy_w, enemy_h, 
+                              g_ctx.enemy_sprite, g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h);
+        }
     }
 
     if (player_visible && !is_fainted(&g_ctx.player)) {
@@ -2078,11 +2661,14 @@ static void render_scene(HDC hdc) {
             case CAP_PHASE_THROW:
                 cap_sub = "Lancando capsula\nno centro da arena...";
                 break;
-            case CAP_PHASE_BEAM:
-                cap_sub = "Disparando feixe de energia\npara conter o alvo!";
+            case CAP_PHASE_BEAM_EXTEND:
+                cap_sub = "Disparando feixe de energia\nazul sobre o alvo!";
                 break;
-            case CAP_PHASE_ABSORB:
-                cap_sub = "Digitalizando e puxando\no Pokemon pelo feixe...";
+            case CAP_PHASE_SILHOUETTE_DISSOLVE:
+                cap_sub = "Feixe azul cobre o Pokemon!\nDesfazendo materia...";
+                break;
+            case CAP_PHASE_BEAM_RETRACT:
+                cap_sub = "Puxando energia do feixe\nde volta para a capsula!";
                 break;
             case CAP_PHASE_CLOSE:
                 cap_sub = "Capsula selada!\nIniciando confinamento...";
@@ -2099,9 +2685,13 @@ static void render_scene(HDC hdc) {
                 cap_title = "CAPTURADO!";
                 cap_sub = "Dispositivo travado!\nPokemon contido com sucesso!";
                 break;
-            case CAP_PHASE_FAIL_BURST:
-                cap_title = "FALHA NA CAPTURA!";
-                cap_sub = "Sobrecarga de energia!\nO Pokemon se libertou!";
+            case CAP_PHASE_FAIL_RED_BEAM:
+                cap_title = "ALERTA DE FALHA!";
+                cap_sub = "Feixe e cristal vermelhos!\nSobrecarga critica iminente!";
+                break;
+            case CAP_PHASE_FAIL_SHATTER:
+                cap_title = "FEIXE ESTILHACADO!";
+                cap_sub = "O feixe quebrou em pedacos!\nO Pokemon se libertou!";
                 break;
             default:
                 break;
@@ -2115,7 +2705,7 @@ static void render_scene(HDC hdc) {
         SetTextColor(hdc, RGB(200, 200, 190));
         DrawTextA(hdc, cap_title, -1, &rTitleShadow, DT_LEFT | DT_TOP | DT_SINGLELINE);
 
-        COLORREF titleColor = (g_ctx.capture_phase == CAP_PHASE_FAIL_BURST) ? RGB(210, 40, 40) :
+        COLORREF titleColor = (g_ctx.capture_phase == CAP_PHASE_FAIL_RED_BEAM || g_ctx.capture_phase == CAP_PHASE_FAIL_SHATTER) ? RGB(220, 30, 30) :
                               (g_ctx.capture_phase == CAP_PHASE_SUCCESS) ? RGB(25, 140, 60) : RGB(32, 32, 32);
         SetTextColor(hdc, titleColor);
         DrawTextA(hdc, cap_title, -1, &rTitle, DT_LEFT | DT_TOP | DT_SINGLELINE);
@@ -2128,14 +2718,14 @@ static void render_scene(HDC hdc) {
         SetTextColor(hdc, RGB(210, 210, 200));
         DrawTextA(hdc, cap_sub, -1, &rSubShadow, DT_LEFT | DT_TOP | DT_WORDBREAK);
 
-        COLORREF subColor = (g_ctx.capture_phase == CAP_PHASE_FAIL_BURST) ? RGB(180, 30, 30) :
+        COLORREF subColor = (g_ctx.capture_phase == CAP_PHASE_FAIL_RED_BEAM || g_ctx.capture_phase == CAP_PHASE_FAIL_SHATTER) ? RGB(190, 20, 20) :
                             (g_ctx.capture_phase == CAP_PHASE_SUCCESS) ? RGB(20, 120, 50) : RGB(40, 60, 90);
         SetTextColor(hdc, subColor);
         DrawTextA(hdc, cap_sub, -1, &rSub, DT_LEFT | DT_TOP | DT_WORDBREAK);
 
         // Indicador de pulso de captura posicionado com segurança dentro da caixa bege (canto inferior direito)
         if ((g_ctx.frame_count % 20) < 12) {
-            COLORREF dotColor = (g_ctx.capture_phase == CAP_PHASE_FAIL_BURST) ? RGB(220, 40, 40) :
+            COLORREF dotColor = (g_ctx.capture_phase == CAP_PHASE_FAIL_RED_BEAM || g_ctx.capture_phase == CAP_PHASE_FAIL_SHATTER) ? RGB(230, 40, 40) :
                                 (g_ctx.capture_phase == CAP_PHASE_SUCCESS) ? RGB(40, 180, 80) : RGB(45, 180, 240);
             HBRUSH dotB = CreateSolidBrush(dotColor);
             SelectObject(hdc, dotB);
@@ -2208,10 +2798,12 @@ static void render_scene(HDC hdc) {
         int h_fugir = (g_ctx.mouse_x >= btn_fugir_x && g_ctx.mouse_x <= btn_fugir_x + btn_fugir_w &&
                        g_ctx.mouse_y >= btn_fugir_y && g_ctx.mouse_y <= btn_fugir_y + btn_fugir_h);
 
-        if (h_lutar)   g_ctx.battle_menu_cursor = 0;
-        if (h_mochila) g_ctx.battle_menu_cursor = 1;
-        if (h_poke)    g_ctx.battle_menu_cursor = 2;
-        if (h_fugir)   g_ctx.battle_menu_cursor = 3;
+        if (g_ctx.mouse_active) {
+            if (h_lutar)   g_ctx.battle_menu_cursor = 0;
+            if (h_mochila) g_ctx.battle_menu_cursor = 1;
+            if (h_poke)    g_ctx.battle_menu_cursor = 2;
+            if (h_fugir)   g_ctx.battle_menu_cursor = 3;
+        }
 
         if (g_ctx.battle_menu_cursor == 0) draw_hud_button_hover(hdc, btn_lutar_x, btn_lutar_y, btn_lutar_w, btn_lutar_h);
         if (g_ctx.battle_menu_cursor == 1) draw_hud_button_hover(hdc, btn_mochila_x, btn_mochila_y, btn_mochila_w, btn_mochila_h);
@@ -2219,8 +2811,11 @@ static void render_scene(HDC hdc) {
         if (g_ctx.battle_menu_cursor == 3) draw_hud_button_hover(hdc, btn_fugir_x, btn_fugir_y, btn_fugir_w, btn_fugir_h);
 
         if (g_ctx.mouse_clicked) {
-            execute_battle_menu_action();
-            g_ctx.mouse_clicked = 0;
+            if (h_lutar)   { g_ctx.battle_menu_cursor = 0; execute_battle_menu_action(); g_ctx.mouse_clicked = 0; }
+            else if (h_mochila) { g_ctx.battle_menu_cursor = 1; execute_battle_menu_action(); g_ctx.mouse_clicked = 0; }
+            else if (h_poke)    { g_ctx.battle_menu_cursor = 2; execute_battle_menu_action(); g_ctx.mouse_clicked = 0; }
+            else if (h_fugir)   { g_ctx.battle_menu_cursor = 3; execute_battle_menu_action(); g_ctx.mouse_clicked = 0; }
+            else { g_ctx.mouse_clicked = 0; }
         }
     } else if (g_ctx.state == GUI_STATE_MOVE_SELECT) {
         // Grade 2x2 com os 4 golpes da criatura com caixas expandidas e seguras (172px de largura)
@@ -2237,7 +2832,7 @@ static void render_scene(HDC hdc) {
             int hover = (g_ctx.mouse_x >= mv_x[i] && g_ctx.mouse_x <= mv_x[i] + mv_w &&
                          g_ctx.mouse_y >= mv_y[i] && g_ctx.mouse_y <= mv_y[i] + mv_h);
 
-            if (hover && unlocked) {
+            if (hover && unlocked && g_ctx.mouse_active) {
                 g_ctx.hovered_move_idx = i;
             }
             int is_active = (g_ctx.hovered_move_idx == i);
@@ -2355,7 +2950,7 @@ static void render_scene(HDC hdc) {
         int back_x = panel_x + 98, back_y = panel_y + 102, back_w = 180, back_h = 38;
         int h_back = (g_ctx.mouse_x >= back_x && g_ctx.mouse_x <= back_x + back_w &&
                       g_ctx.mouse_y >= back_y && g_ctx.mouse_y <= back_y + back_h);
-        if (h_back) g_ctx.hovered_move_idx = 4;
+        if (h_back && g_ctx.mouse_active) g_ctx.hovered_move_idx = 4;
         int is_back = (g_ctx.hovered_move_idx == 4);
 
         HBRUSH bBg = CreateSolidBrush(is_back ? RGB(70, 85, 110) : RGB(48, 60, 82));
@@ -2386,7 +2981,7 @@ static void render_scene(HDC hdc) {
             int mouse_hover = (g_ctx.mouse_x >= itm_x && g_ctx.mouse_x <= itm_x + itm_w &&
                                g_ctx.mouse_y >= itm_y[i] && g_ctx.mouse_y <= itm_y[i] + itm_h);
 
-            if (mouse_hover) g_ctx.hovered_bag_idx = i;
+            if (mouse_hover && g_ctx.mouse_active) g_ctx.hovered_bag_idx = i;
             int is_focused = (g_ctx.hovered_bag_idx == i);
 
             COLORREF bg_col = is_focused ? RGB(255, 255, 240) : RGB(244, 244, 236);
@@ -2447,7 +3042,7 @@ static void render_scene(HDC hdc) {
         int back_x = panel_x + 98, back_y = panel_y + 102, back_w = 180, back_h = 38;
         int mouse_back = (g_ctx.mouse_x >= back_x && g_ctx.mouse_x <= back_x + back_w &&
                           g_ctx.mouse_y >= back_y && g_ctx.mouse_y <= back_y + back_h);
-        if (mouse_back) g_ctx.hovered_bag_idx = 3;
+        if (mouse_back && g_ctx.mouse_active) g_ctx.hovered_bag_idx = 3;
         int is_back = (g_ctx.hovered_bag_idx == 3);
 
         HBRUSH bBg = CreateSolidBrush(is_back ? RGB(70, 85, 110) : RGB(48, 60, 82));
@@ -2481,7 +3076,7 @@ static void render_scene(HDC hdc) {
             int mouse_hover = (g_ctx.mouse_x >= t_x[i] && g_ctx.mouse_x <= t_x[i] + t_w &&
                                g_ctx.mouse_y >= t_y[i] && g_ctx.mouse_y <= t_y[i] + t_h);
 
-            if (mouse_hover) g_ctx.hovered_team_idx = i;
+            if (mouse_hover && g_ctx.mouse_active) g_ctx.hovered_team_idx = i;
             int is_focused = (g_ctx.hovered_team_idx == i);
 
             COLORREF bg_col = is_active ? RGB(230, 245, 230) : (is_focused ? RGB(255, 255, 240) : RGB(244, 244, 236));
@@ -2548,7 +3143,7 @@ static void render_scene(HDC hdc) {
         int back_x = panel_x + 98, back_y = panel_y + 102, back_w = 180, back_h = 38;
         int mouse_back = (g_ctx.mouse_x >= back_x && g_ctx.mouse_x <= back_x + back_w &&
                           g_ctx.mouse_y >= back_y && g_ctx.mouse_y <= back_y + back_h);
-        if (mouse_back) g_ctx.hovered_team_idx = g_ctx.player_state.team_count;
+        if (mouse_back && g_ctx.mouse_active) g_ctx.hovered_team_idx = g_ctx.player_state.team_count;
         int is_back = (g_ctx.hovered_team_idx == g_ctx.player_state.team_count);
 
         HBRUSH bBg = CreateSolidBrush(is_back ? RGB(70, 85, 110) : RGB(48, 60, 82));
@@ -2703,6 +3298,10 @@ static void execute_start_overworld_battle(Pokemon enemy1, const Pokemon* enemy2
     g_ctx.capture_phase = CAP_PHASE_NONE;
     g_ctx.capture_timer = 0;
     g_ctx.capture_enemy_hidden = 0;
+    if (g_ctx.enemy_silhouette_black) { DeleteObject(g_ctx.enemy_silhouette_black); g_ctx.enemy_silhouette_black = NULL; }
+    if (g_ctx.enemy_silhouette_cyan)  { DeleteObject(g_ctx.enemy_silhouette_cyan);  g_ctx.enemy_silhouette_cyan = NULL; }
+    if (g_ctx.enemy_silhouette_red)   { DeleteObject(g_ctx.enemy_silhouette_red);   g_ctx.enemy_silhouette_red = NULL; }
+    g_ctx.capture_shard_count = 0;
 
     // Transição de abertura das persianas sobre a arena de batalha (preto -> batalha)
     g_ctx.map_transition_active = 1;
@@ -3585,7 +4184,7 @@ static void render_title_screen(HDC hdc) {
     for (int i = 0; i < 3; i++) {
         int hover = (g_ctx.mouse_x >= bx && g_ctx.mouse_x <= bx + bw &&
                      g_ctx.mouse_y >= by[i] && g_ctx.mouse_y <= by[i] + bh);
-        if (hover) g_ctx.title_cursor = i;
+        if (hover && g_ctx.mouse_active) g_ctx.title_cursor = i;
         int is_focused = (g_ctx.title_cursor == i);
 
         COLORREF fill = (i == 0) ? (is_focused ? RGB(40, 175, 75) : RGB(30, 140, 60))
@@ -3606,6 +4205,7 @@ static void render_title_screen(HDC hdc) {
         DrawTextA(hdc, b_lbl, -1, &rBtn, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (hover && g_ctx.mouse_clicked) {
+            g_ctx.title_cursor = i;
             execute_title_screen_action();
             g_ctx.mouse_clicked = 0;
         }
@@ -3653,7 +4253,7 @@ static void render_starter_select(HDC hdc) {
         Pokemon* p = &starters[i];
         int hover = (g_ctx.mouse_x >= cx[i] && g_ctx.mouse_x <= cx[i] + cw &&
                      g_ctx.mouse_y >= cy && g_ctx.mouse_y <= cy + ch);
-        if (hover) g_ctx.starter_cursor = i;
+        if (hover && g_ctx.mouse_active) g_ctx.starter_cursor = i;
         int is_focused = (g_ctx.starter_cursor == i);
 
         unsigned long t_hex = get_type_color(p->type1);
@@ -3715,6 +4315,7 @@ static void render_starter_select(HDC hdc) {
         DrawTextA(hdc, is_focused ? "> ESCOLHER [A] <" : "ESCOLHER", -1, &rChoose, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (hover && g_ctx.mouse_clicked) {
+            g_ctx.starter_cursor = i;
             execute_starter_select_action(i);
             g_ctx.mouse_clicked = 0;
         }
@@ -3752,7 +4353,7 @@ static void render_overworld_scene(HDC hdc) {
     // 3. Botao Flutuante de START / MENU (Discreto e limpo, sem barra superior cobrindo o mapa)
     if (g_ctx.ovw_sub == OVW_SUB_NONE) {
         int btn_start_x = 665, btn_start_y = 12, btn_start_w = 120, btn_start_h = 32;
-        int h_s = (g_ctx.mouse_x >= btn_start_x && g_ctx.mouse_x <= btn_start_x + btn_start_w &&
+        int h_s = (g_ctx.mouse_active && g_ctx.mouse_x >= btn_start_x && g_ctx.mouse_x <= btn_start_x + btn_start_w &&
                    g_ctx.mouse_y >= btn_start_y && g_ctx.mouse_y <= btn_start_y + btn_start_h);
 
         HBRUSH sBg = CreateSolidBrush(h_s ? RGB(55, 115, 185) : RGB(22, 32, 48));
@@ -3837,7 +4438,7 @@ static void render_overworld_scene(HDC hdc) {
         for (int i = 0; i < 5; i++) {
             int hover = (g_ctx.mouse_x >= sbx && g_ctx.mouse_x <= sbx + sbw &&
                          g_ctx.mouse_y >= sby[i] && g_ctx.mouse_y <= sby[i] + sbh);
-            if (hover) g_ctx.pokecenter_cursor = i;
+            if (hover && g_ctx.mouse_active) g_ctx.pokecenter_cursor = i;
             int is_focused = (g_ctx.pokecenter_cursor == i);
 
             COLORREF col = (i == 0) ? (is_focused ? RGB(40, 170, 80) : RGB(30, 130, 60))
@@ -3865,6 +4466,7 @@ static void render_overworld_scene(HDC hdc) {
             }
 
             if (hover && g_ctx.mouse_clicked) {
+                g_ctx.pokecenter_cursor = i;
                 execute_pokecenter_action(i);
                 g_ctx.mouse_clicked = 0;
             }
@@ -3909,7 +4511,7 @@ static void render_overworld_scene(HDC hdc) {
 
             int hover = (g_ctx.mouse_x >= bx && g_ctx.mouse_x <= bx + bw &&
                          g_ctx.mouse_y >= by && g_ctx.mouse_y <= by + bh);
-            if (hover) g_ctx.start_menu_cursor = i;
+            if (hover && g_ctx.mouse_active) g_ctx.start_menu_cursor = i;
             int is_focused = (g_ctx.start_menu_cursor == i);
 
             COLORREF normCol = (i == 4) ? RGB(32, 54, 78) :
@@ -3933,6 +4535,7 @@ static void render_overworld_scene(HDC hdc) {
             DrawTextA(hdc, opt_text, -1, &rOpt, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             if (hover && g_ctx.mouse_clicked) {
+                g_ctx.start_menu_cursor = i;
                 execute_start_menu_action(i);
                 g_ctx.mouse_clicked = 0;
             }
@@ -3983,7 +4586,7 @@ static void render_overworld_scene(HDC hdc) {
             int h_lib = (g_ctx.mouse_x >= lx && g_ctx.mouse_x <= lx + lw &&
                          g_ctx.mouse_y >= ly && g_ctx.mouse_y <= ly + lh);
 
-            if (is_card_hover) {
+            if (is_card_hover && g_ctx.mouse_active) {
                 g_ctx.team_menu_cursor = i;
                 g_ctx.team_lib_focus = h_lib ? 1 : 0;
             }
@@ -4057,8 +4660,8 @@ static void render_overworld_scene(HDC hdc) {
 
         // Botão [ VOLTAR AO MENU ]
         int bcx = px + (pw - 200) / 2, bcy = py + ph - 46, bcw = 200, bch = 36;
-        int hc = (g_ctx.mouse_x >= bcx && g_ctx.mouse_x <= bcx + bcw && g_ctx.mouse_y >= bcy && g_ctx.mouse_y <= bcy + bch);
-        if (hc) {
+        int hc = (g_ctx.mouse_active && g_ctx.mouse_x >= bcx && g_ctx.mouse_x <= bcx + bcw && g_ctx.mouse_y >= bcy && g_ctx.mouse_y <= bcy + bch);
+        if (hc && g_ctx.mouse_active) {
             g_ctx.team_menu_cursor = g_ctx.player_state.team_count;
             g_ctx.team_lib_focus = 0;
         }
@@ -4076,6 +4679,7 @@ static void render_overworld_scene(HDC hdc) {
         DrawTextA(hdc, is_back_focused ? "> VOLTAR AO MENU [B] <" : "VOLTAR AO MENU [B]", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (hc && g_ctx.mouse_clicked && g_ctx.release_confirm_idx == -1) {
+            g_ctx.team_menu_cursor = g_ctx.player_state.team_count;
             g_ctx.ovw_sub = OVW_SUB_START_MENU;
             g_ctx.mouse_clicked = 0;
         }
@@ -4112,8 +4716,8 @@ static void render_overworld_scene(HDC hdc) {
             int b2x = cx + cw - 230;
             int h1 = (g_ctx.mouse_x >= b1x && g_ctx.mouse_x <= b1x + b1w && g_ctx.mouse_y >= b1y && g_ctx.mouse_y <= b1y + b1h);
             int h2 = (g_ctx.mouse_x >= b2x && g_ctx.mouse_x <= b2x + b1w && g_ctx.mouse_y >= b1y && g_ctx.mouse_y <= b1y + b1h);
-            if (h1) g_ctx.release_modal_cursor = 0;
-            if (h2) g_ctx.release_modal_cursor = 1;
+            if (h1 && g_ctx.mouse_active) g_ctx.release_modal_cursor = 0;
+            if (h2 && g_ctx.mouse_active) g_ctx.release_modal_cursor = 1;
             int b1_focused = (g_ctx.release_modal_cursor == 0);
             int b2_focused = (g_ctx.release_modal_cursor == 1);
 
@@ -4135,10 +4739,12 @@ static void render_overworld_scene(HDC hdc) {
             DrawTextA(hdc, b2_focused ? "> CANCELAR <" : "CANCELAR", -1, &rB2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             if (h1 && g_ctx.mouse_clicked) {
+                g_ctx.release_modal_cursor = 0;
                 execute_release_pokemon(g_ctx.release_confirm_idx);
                 g_ctx.mouse_clicked = 0;
             }
             if (h2 && g_ctx.mouse_clicked) {
+                g_ctx.release_modal_cursor = 1;
                 g_ctx.release_confirm_idx = -1;
                 g_ctx.mouse_clicked = 0;
             }
@@ -4168,7 +4774,7 @@ static void render_overworld_scene(HDC hdc) {
             DrawTextA(hdc, "Sua equipe precisa de pelo menos 1 criatura para continuar sua jornada.", -1, &rMsg2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             int okx = cx + (cw - 160) / 2, oky = cy + 144, okw = 160, okh = 44;
-            int h_ok = (g_ctx.mouse_x >= okx && g_ctx.mouse_x <= okx + okw && g_ctx.mouse_y >= oky && g_ctx.mouse_y <= oky + okh);
+            int h_ok = (g_ctx.mouse_active && g_ctx.mouse_x >= okx && g_ctx.mouse_x <= okx + okw && g_ctx.mouse_y >= oky && g_ctx.mouse_y <= oky + okh);
             HBRUSH bOk = CreateSolidBrush(h_ok ? RGB(55, 120, 185) : RGB(38, 88, 140));
             HPEN pOk = CreatePen(PS_SOLID, 2, RGB(255, 240, 120));
             SelectObject(hdc, bOk); SelectObject(hdc, pOk);
@@ -4211,7 +4817,7 @@ static void render_overworld_scene(HDC hdc) {
             Item* itm = &g_ctx.player_state.bag[i];
             int ix = px + 30, iy = py + 80 + i * 92, iw = pw - 60, ih = 80;
             int h_card = (g_ctx.mouse_x >= ix && g_ctx.mouse_x <= ix + iw && g_ctx.mouse_y >= iy && g_ctx.mouse_y <= iy + ih);
-            if (h_card) g_ctx.bag_ovw_cursor = i;
+            if (h_card && g_ctx.mouse_active) g_ctx.bag_ovw_cursor = i;
 
             int is_focused = (g_ctx.bag_ovw_cursor == i);
             HBRUSH itmBg = CreateSolidBrush(is_focused ? RGB(36, 52, 80) : RGB(28, 40, 62));
@@ -4245,7 +4851,7 @@ static void render_overworld_scene(HDC hdc) {
             if (i == ITEM_POCAO || i == ITEM_REVIVE) {
                 int ux = ix + iw - 145, uy = iy + 20, uw = 130, uh = 38;
                 int h_u = (g_ctx.mouse_x >= ux && g_ctx.mouse_x <= ux + uw && g_ctx.mouse_y >= uy && g_ctx.mouse_y <= uy + uh);
-                if (h_u) g_ctx.bag_ovw_cursor = i;
+                if (h_u && g_ctx.mouse_active) g_ctx.bag_ovw_cursor = i;
                 int can_use = (itm->count > 0);
 
                 HBRUSH uBg = CreateSolidBrush(can_use ? ((is_focused || h_u) ? RGB(55, 175, 90) : RGB(35, 125, 60)) : RGB(60, 70, 80));
@@ -4282,8 +4888,8 @@ static void render_overworld_scene(HDC hdc) {
 
         // Botão [ VOLTAR AO MENU ]
         int bcx = px + (pw - 240) / 2, bcy = py + ph - 52, bcw = 240, bch = 40;
-        int hc = (g_ctx.mouse_x >= bcx && g_ctx.mouse_x <= bcx + bcw && g_ctx.mouse_y >= bcy && g_ctx.mouse_y <= bcy + bch);
-        if (hc) g_ctx.bag_ovw_cursor = 3;
+        int hc = (g_ctx.mouse_active && g_ctx.mouse_x >= bcx && g_ctx.mouse_x <= bcx + bcw && g_ctx.mouse_y >= bcy && g_ctx.mouse_y <= bcy + bch);
+        if (hc && g_ctx.mouse_active) g_ctx.bag_ovw_cursor = 3;
         int is_btn_sel = (g_ctx.bag_ovw_cursor == 3);
 
         HBRUSH bc = CreateSolidBrush(is_btn_sel ? RGB(205, 65, 55) : RGB(145, 40, 35));
@@ -4298,6 +4904,7 @@ static void render_overworld_scene(HDC hdc) {
         DrawTextA(hdc, is_btn_sel ? "> VOLTAR AO MENU [B] <" : "VOLTAR AO MENU [B]", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (hc && g_ctx.mouse_clicked) {
+            g_ctx.bag_ovw_cursor = 3;
             execute_bag_ovw_action(3);
             g_ctx.mouse_clicked = 0;
         }
@@ -4363,8 +4970,8 @@ static void render_overworld_scene(HDC hdc) {
         int bx2 = sx + sw - 235;
         int h1 = (g_ctx.mouse_x >= bx1 && g_ctx.mouse_x <= bx1 + bw1 && g_ctx.mouse_y >= by1 && g_ctx.mouse_y <= by1 + bh1);
         int h2 = (g_ctx.mouse_x >= bx2 && g_ctx.mouse_x <= bx2 + bw1 && g_ctx.mouse_y >= by1 && g_ctx.mouse_y <= by1 + bh1);
-        if (h1) g_ctx.save_cursor = 0;
-        if (h2) g_ctx.save_cursor = 1;
+        if (h1 && g_ctx.mouse_active) g_ctx.save_cursor = 0;
+        if (h2 && g_ctx.mouse_active) g_ctx.save_cursor = 1;
 
         int sel1 = (g_ctx.save_cursor == 0);
         int sel2 = (g_ctx.save_cursor == 1);
@@ -4388,10 +4995,12 @@ static void render_overworld_scene(HDC hdc) {
         DrawTextA(hdc, sel2 ? "> VOLTAR [B] <" : "VOLTAR", -1, &rB2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (h1 && g_ctx.mouse_clicked) {
+            g_ctx.save_cursor = 0;
             execute_save_menu_action(0);
             g_ctx.mouse_clicked = 0;
         }
         if (h2 && g_ctx.mouse_clicked) {
+            g_ctx.save_cursor = 1;
             execute_save_menu_action(1);
             g_ctx.mouse_clicked = 0;
         }
@@ -4514,7 +5123,7 @@ static void render_overworld_scene(HDC hdc) {
 
         // Botão [ VOLTAR AO MENU ]
         int bcx = px + (pw - 240) / 2, bcy = py + ph - 50, bcw = 240, bch = 40;
-        int hc = (g_ctx.mouse_x >= bcx && g_ctx.mouse_x <= bcx + bcw && g_ctx.mouse_y >= bcy && g_ctx.mouse_y <= bcy + bch);
+        int hc = (g_ctx.mouse_active && g_ctx.mouse_x >= bcx && g_ctx.mouse_x <= bcx + bcw && g_ctx.mouse_y >= bcy && g_ctx.mouse_y <= bcy + bch);
         HBRUSH bc = CreateSolidBrush(hc ? RGB(195, 60, 50) : RGB(145, 40, 35));
         HPEN bcPen = CreatePen(PS_SOLID, hc ? 3 : 2, hc ? RGB(255, 230, 80) : RGB(255, 255, 255));
         SelectObject(hdc, bc); SelectObject(hdc, bcPen);
@@ -4570,9 +5179,9 @@ static void render_overworld_scene(HDC hdc) {
         int h1 = (g_ctx.mouse_x >= bx1 && g_ctx.mouse_x <= bx1 + bw1 && g_ctx.mouse_y >= by_btns && g_ctx.mouse_y <= by_btns + bh);
         int h2 = (g_ctx.mouse_x >= bx2 && g_ctx.mouse_x <= bx2 + bw2 && g_ctx.mouse_y >= by_btns && g_ctx.mouse_y <= by_btns + bh);
         int h3 = (g_ctx.mouse_x >= bx3 && g_ctx.mouse_x <= bx3 + bw3 && g_ctx.mouse_y >= by_btns && g_ctx.mouse_y <= by_btns + bh);
-        if (h1) g_ctx.exit_cursor = 0;
-        if (h2) g_ctx.exit_cursor = 1;
-        if (h3) g_ctx.exit_cursor = 2;
+        if (h1 && g_ctx.mouse_active) g_ctx.exit_cursor = 0;
+        if (h2 && g_ctx.mouse_active) g_ctx.exit_cursor = 1;
+        if (h3 && g_ctx.mouse_active) g_ctx.exit_cursor = 2;
 
         int sel1 = (g_ctx.exit_cursor == 0);
         int sel2 = (g_ctx.exit_cursor == 1);
@@ -4607,14 +5216,17 @@ static void render_overworld_scene(HDC hdc) {
         DrawTextA(hdc, sel3 ? "> CANCELAR [B] <" : "CANCELAR [B]", -1, &rB3, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (h1 && g_ctx.mouse_clicked) {
+            g_ctx.exit_cursor = 0;
             execute_exit_confirm_action(0);
             g_ctx.mouse_clicked = 0;
         }
         if (h2 && g_ctx.mouse_clicked) {
+            g_ctx.exit_cursor = 1;
             execute_exit_confirm_action(1);
             g_ctx.mouse_clicked = 0;
         }
         if (h3 && g_ctx.mouse_clicked) {
+            g_ctx.exit_cursor = 2;
             execute_exit_confirm_action(2);
             g_ctx.mouse_clicked = 0;
         }
@@ -4623,16 +5235,61 @@ static void render_overworld_scene(HDC hdc) {
 
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
-        case WM_MOUSEMOVE:
-            g_ctx.mouse_x = LOWORD(lParam);
-            g_ctx.mouse_y = HIWORD(lParam);
+        case WM_MOUSEMOVE: {
+            int mx = (int)(short)LOWORD(lParam);
+            int my = (int)(short)HIWORD(lParam);
+            if (mx != g_ctx.mouse_x || my != g_ctx.mouse_y) {
+                g_ctx.mouse_x = mx;
+                g_ctx.mouse_y = my;
+                g_ctx.mouse_active = 1;
+            }
+            if (!g_ctx.mouse_tracking) {
+                TRACKMOUSEEVENT tme;
+                tme.cbSize = sizeof(TRACKMOUSEEVENT);
+                tme.dwFlags = TME_LEAVE;
+                tme.hwndTrack = hwnd;
+                tme.dwHoverTime = 0;
+                TrackMouseEvent(&tme);
+                g_ctx.mouse_tracking = 1;
+            }
+            break;
+        }
+
+        case WM_MOUSELEAVE:
+            g_ctx.mouse_tracking = 0;
+            g_ctx.mouse_active = 0;
+            g_ctx.mouse_x = -1;
+            g_ctx.mouse_y = -1;
+            g_ctx.mouse_clicked = 0;
+            break;
+
+        case WM_ACTIVATE:
+            if (LOWORD(wParam) == WA_INACTIVE) {
+                g_ctx.mouse_tracking = 0;
+                g_ctx.mouse_active = 0;
+                g_ctx.mouse_x = -1;
+                g_ctx.mouse_y = -1;
+            }
+            break;
+
+        case WM_KILLFOCUS:
+            g_ctx.mouse_tracking = 0;
+            g_ctx.mouse_active = 0;
+            g_ctx.mouse_x = -1;
+            g_ctx.mouse_y = -1;
             break;
 
         case WM_LBUTTONDOWN:
+            SetFocus(hwnd);
+            g_ctx.mouse_x = (int)(short)LOWORD(lParam);
+            g_ctx.mouse_y = (int)(short)HIWORD(lParam);
+            g_ctx.mouse_active = 1;
             if (g_ctx.map_transition_active || g_ctx.capture_active) break;
-            g_ctx.mouse_x = LOWORD(lParam);
-            g_ctx.mouse_y = HIWORD(lParam);
             g_ctx.mouse_clicked = 1;
+            break;
+
+        case WM_LBUTTONUP:
+            g_ctx.mouse_clicked = 0;
             break;
 
         case WM_RBUTTONUP:
@@ -4657,6 +5314,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             break;
 
         case WM_KEYDOWN:
+            g_ctx.mouse_active = 0; // Desativa interferência de hover do mouse para o teclado navegar livremente
             if (g_ctx.map_transition_active || g_ctx.capture_active) break;
             // 1. TELA INICIAL (Title Screen)
             if (g_ctx.app_mode == APP_MODE_TITLE) {
@@ -4961,6 +5619,12 @@ static void init_common_window_and_assets(BattleBackground initial_bg) {
         return;
     }
 
+    g_ctx.mouse_x = -1;
+    g_ctx.mouse_y = -1;
+    g_ctx.mouse_active = 0;
+    g_ctx.mouse_tracking = 0;
+    g_ctx.mouse_clicked = 0;
+
     HDC hdcWin = GetDC(g_hwnd);
 
     g_ctx.font_loaded = AddFontResourceExA("assets/fonts/pokemon_pixel.ttf", FR_PRIVATE, 0);
@@ -5083,13 +5747,22 @@ static void run_main_window_loop(void) {
 
             if (g_ctx.anim_active) {
                 g_ctx.anim_tick++;
-                if (g_ctx.anim_tick >= 4) {
+                int frame_delay = (g_ctx.anim_effect == FX_CHURRASCADA) ? 3 : 4;
+                if (g_ctx.anim_tick >= frame_delay) {
                     g_ctx.anim_tick = 0;
                     g_ctx.anim_frame++;
 
-                    if (g_ctx.anim_frame == 3) {
-                        g_ctx.shake_target = g_ctx.anim_target;
-                        g_ctx.shake_timer = 15;
+                    if (g_ctx.anim_effect == FX_CHURRASCADA) {
+                        // Durante a torrente contínua (frames 3 a 10), o alvo treme sob o fogo contínuo
+                        if (g_ctx.anim_frame >= 3 && g_ctx.anim_frame <= 10) {
+                            g_ctx.shake_target = g_ctx.anim_target;
+                            g_ctx.shake_timer = 6;
+                        }
+                    } else {
+                        if (g_ctx.anim_frame == 3) {
+                            g_ctx.shake_target = g_ctx.anim_target;
+                            g_ctx.shake_timer = 15;
+                        }
                     }
 
                     if (g_ctx.anim_frame >= g_ctx.anim_total_frames) {
@@ -5234,6 +5907,10 @@ static void run_main_window_loop(void) {
     for (int i = 0; i < 5; i++) {
         if (g_ctx.capture_sprites[i]) DeleteObject(g_ctx.capture_sprites[i]);
     }
+
+    if (g_ctx.enemy_silhouette_black) DeleteObject(g_ctx.enemy_silhouette_black);
+    if (g_ctx.enemy_silhouette_cyan)  DeleteObject(g_ctx.enemy_silhouette_cyan);
+    if (g_ctx.enemy_silhouette_red)   DeleteObject(g_ctx.enemy_silhouette_red);
 
     DeleteObject(g_ctx.font_title);
     DeleteObject(g_ctx.font_dialog);
