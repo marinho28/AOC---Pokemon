@@ -74,6 +74,8 @@ typedef enum {
 typedef enum {
     FX_NONE = 0,
     FX_FIRE,
+    FX_BRASA,
+    FX_CHURRASCADA,
     FX_WATER,
     FX_GRASS,
     FX_ELECTRIC,
@@ -160,6 +162,10 @@ typedef struct {
 
     // Animações de Golpes
     EffectAnim fx_fire;
+    EffectAnim fx_brasa;
+    EffectAnim fx_brasa_rev;
+    EffectAnim fx_churrascada;
+    EffectAnim fx_churrascada_rev;
     EffectAnim fx_water;
     EffectAnim fx_grass;
     EffectAnim fx_electric;
@@ -270,8 +276,18 @@ const char* get_background_name(BattleBackground bg) {
 // Retorna o tipo de efeito visual para cada golpe
 static EffectType get_move_effect_type(const Move* m) {
     if (!m) return FX_PHYSICAL;
+    if (m->type == TYPE_FOGO) {
+        if (m->id == 6 || strstr(m->name, "Brasa") || strstr(m->name, "brasa")) {
+            return FX_BRASA;
+        } else if (m->id == 5 || strstr(m->name, "Churrascada") || strstr(m->name, "churrascada")) {
+            return FX_CHURRASCADA;
+        } else if (m->power >= 7) {
+            return FX_CHURRASCADA;
+        } else {
+            return FX_BRASA;
+        }
+    }
     switch (m->type) {
-        case TYPE_FOGO:     return FX_FIRE;
         case TYPE_AGUA:     return FX_WATER;
         case TYPE_PLANTA:   return FX_GRASS;
         case TYPE_ELETRICO: return FX_ELECTRIC;
@@ -391,7 +407,15 @@ static void apply_message_effects(const BattleMessage* m) {
         g_ctx.anim_tick = 0;
 
         switch (m->effect) {
-            case FX_FIRE:     g_ctx.anim_total_frames = g_ctx.fx_fire.num_frames; break;
+            case FX_BRASA:
+                g_ctx.anim_total_frames = (g_ctx.fx_brasa.num_frames > 0) ? g_ctx.fx_brasa.num_frames : 6;
+                break;
+            case FX_CHURRASCADA:
+                g_ctx.anim_total_frames = (g_ctx.fx_churrascada.num_frames > 0) ? g_ctx.fx_churrascada.num_frames : 7;
+                break;
+            case FX_FIRE:
+                g_ctx.anim_total_frames = (g_ctx.fx_brasa.num_frames > 0) ? g_ctx.fx_brasa.num_frames : 6;
+                break;
             case FX_WATER:    g_ctx.anim_total_frames = g_ctx.fx_water.num_frames; break;
             case FX_GRASS:    g_ctx.anim_total_frames = g_ctx.fx_grass.num_frames; break;
             case FX_ELECTRIC: g_ctx.anim_total_frames = g_ctx.fx_electric.num_frames; break;
@@ -1076,18 +1100,31 @@ static void draw_hud_button_hover(HDC hdc, int x, int y, int w, int h) {
     DeleteObject(triBrush);
 }
 
-// Renderiza a animação de ataque ativa sobre o alvo
+// Renderiza a animação de ataque ativa com trajetória real do atacante até o alvo
 static void render_attack_effect(HDC hdc) {
     if (!g_ctx.anim_active) return;
 
     EffectAnim* anim = NULL;
-    switch (g_ctx.anim_effect) {
-        case FX_FIRE:     anim = &g_ctx.fx_fire; break;
-        case FX_WATER:    anim = &g_ctx.fx_water; break;
-        case FX_GRASS:    anim = &g_ctx.fx_grass; break;
-        case FX_ELECTRIC: anim = &g_ctx.fx_electric; break;
-        case FX_PHYSICAL: anim = &g_ctx.fx_physical; break;
-        default: return;
+    int is_fire_projectile = 0; // 1: Brasa, 2: Churrascada
+
+    // Seleção de animação especializada por golpe
+    if (g_ctx.anim_effect == FX_BRASA) {
+        anim = (g_ctx.anim_target == 1) ? &g_ctx.fx_brasa : &g_ctx.fx_brasa_rev;
+        is_fire_projectile = 1;
+    } else if (g_ctx.anim_effect == FX_CHURRASCADA) {
+        anim = (g_ctx.anim_target == 1) ? &g_ctx.fx_churrascada : &g_ctx.fx_churrascada_rev;
+        is_fire_projectile = 2;
+    } else if (g_ctx.anim_effect == FX_FIRE) {
+        anim = (g_ctx.anim_target == 1) ? &g_ctx.fx_brasa : &g_ctx.fx_brasa_rev;
+        is_fire_projectile = 1;
+    } else {
+        switch (g_ctx.anim_effect) {
+            case FX_WATER:    anim = &g_ctx.fx_water; break;
+            case FX_GRASS:    anim = &g_ctx.fx_grass; break;
+            case FX_ELECTRIC: anim = &g_ctx.fx_electric; break;
+            case FX_PHYSICAL: anim = &g_ctx.fx_physical; break;
+            default: return;
+        }
     }
 
     if (!anim || g_ctx.anim_frame < 0 || g_ctx.anim_frame >= anim->num_frames) return;
@@ -1097,28 +1134,111 @@ static void render_attack_effect(HDC hdc) {
     int fh = anim->frame_h[g_ctx.anim_frame];
     if (!hbm || fw <= 0 || fh <= 0) return;
 
+    // Coordenadas centrais do Oponente e do Jogador na arena
+    int enemy_x = 510, enemy_y = 22;
+    if (g_ctx.bg_type == BG_FIELD)       { enemy_x = 444; enemy_y = 63; }
+    else if (g_ctx.bg_type == BG_FOREST) { enemy_x = 468; enemy_y = 60; }
+    else if (g_ctx.bg_type == BG_GYM)    { enemy_x = 495; enemy_y = 12; }
+    int enemy_cx = enemy_x + 90;
+    int enemy_cy = enemy_y + 90;
+
+    int player_x = 130, player_y = 160;
+    if (g_ctx.bg_type == BG_FIELD)       { player_x = 158; player_y = 152; }
+    else if (g_ctx.bg_type == BG_FOREST) { player_x = 180; player_y = 152; }
+    else if (g_ctx.bg_type == BG_GYM)    { player_x = 130; player_y = 150; }
+    int player_cx = player_x + 105;
+    int player_cy = player_y + 105;
+
+    int origin_cx, origin_cy;
     int target_cx, target_cy;
-    if (g_ctx.anim_target == 1) { // Oponente
-        int enemy_x = 510, enemy_y = 22;
-        if (g_ctx.bg_type == BG_FIELD)       { enemy_x = 444; enemy_y = 63; }
-        else if (g_ctx.bg_type == BG_FOREST) { enemy_x = 468; enemy_y = 60; }
-        else if (g_ctx.bg_type == BG_GYM)    { enemy_x = 495; enemy_y = 12; }
-        target_cx = enemy_x + 90;
-        target_cy = enemy_y + 90;
-    } else { // Jogador
-        int player_x = 130, player_y = 160;
-        if (g_ctx.bg_type == BG_FIELD)       { player_x = 158; player_y = 152; }
-        else if (g_ctx.bg_type == BG_FOREST) { player_x = 180; player_y = 152; }
-        else if (g_ctx.bg_type == BG_GYM)    { player_x = 130; player_y = 150; }
-        target_cx = player_x + 105;
-        target_cy = player_y + 105;
+
+    if (g_ctx.anim_target == 1) { // Jogador ataca o Oponente
+        origin_cx = player_cx + 40;
+        origin_cy = player_cy - 25;
+        target_cx = enemy_cx;
+        target_cy = enemy_cy;
+    } else { // Oponente ataca o Jogador
+        origin_cx = enemy_cx - 40;
+        origin_cy = enemy_cy + 25;
+        target_cx = player_cx;
+        target_cy = player_cy;
     }
 
-    float scale = 1.35f;
+    // Trajetória do projétil de fogo (sai do pokémon e vai na direção do adversário)
+    int cur_cx = target_cx;
+    int cur_cy = target_cy;
+
+    if (is_fire_projectile > 0) {
+        float t = 1.0f;
+        // Frames 0, 1, 2 representam a viagem balística; a partir do frame 3 ocorre o impacto / explosão
+        if (g_ctx.anim_frame == 0) {
+            t = 0.15f;
+        } else if (g_ctx.anim_frame == 1) {
+            t = 0.52f;
+        } else if (g_ctx.anim_frame == 2) {
+            t = 0.88f;
+        } else {
+            t = 1.0f;
+        }
+
+        cur_cx = (int)(origin_cx + t * (target_cx - origin_cx));
+        cur_cy = (int)(origin_cy + t * (target_cy - origin_cy));
+
+        // Melhoria Visual: Cauda de fagulhas e brasas ardentes durante o voo do projétil
+        if (g_ctx.anim_frame <= 2) {
+            float dx = (float)(target_cx - origin_cx);
+            float dy = (float)(target_cy - origin_cy);
+            float dlen = sqrtf(dx * dx + dy * dy);
+            if (dlen > 1.0f) {
+                float ndx = dx / dlen;
+                float ndy = dy / dlen;
+                int num_sparks = (is_fire_projectile == 2) ? 6 : 4;
+                for (int s = 1; s <= num_sparks; s++) {
+                    int spx = cur_cx - (int)(ndx * (s * 14)) + ((s % 2 == 0) ? -4 : 5);
+                    int spy = cur_cy - (int)(ndy * (s * 14)) + ((s % 2 == 0) ? 4 : -4);
+                    int srad = (s <= 2) ? 4 : (s <= 4 ? 3 : 2);
+                    COLORREF sCol = (s <= 2) ? RGB(255, 245, 120) : (s <= 4 ? RGB(255, 130, 20) : RGB(230, 50, 10));
+                    HBRUSH spBrush = CreateSolidBrush(sCol);
+                    SelectObject(hdc, spBrush);
+                    SelectObject(hdc, GetStockObject(NULL_PEN));
+                    Ellipse(hdc, spx - srad, spy - srad, spx + srad, spy + srad);
+                    DeleteObject(spBrush);
+                }
+            }
+        }
+        // Melhoria Visual: Efeito de clarão de impacto e detonação nas labaredas (frames 3 e 4)
+        else if (g_ctx.anim_frame == 3 || g_ctx.anim_frame == 4) {
+            int glow_radius = (is_fire_projectile == 2) ? (g_ctx.anim_frame == 3 ? 56 : 72)
+                                                        : (g_ctx.anim_frame == 3 ? 38 : 48);
+            HPEN glowPen = CreatePen(PS_SOLID, (is_fire_projectile == 2) ? 3 : 2, RGB(255, 210, 50));
+            SelectObject(hdc, glowPen);
+            SelectObject(hdc, GetStockObject(NULL_BRUSH));
+            Ellipse(hdc, target_cx - glow_radius, target_cy - glow_radius,
+                         target_cx + glow_radius, target_cy + glow_radius);
+            DeleteObject(glowPen);
+
+            // Chispas radiais incandescentes expandindo
+            if (is_fire_projectile == 2) {
+                for (int a = 0; a < 8; a++) {
+                    float ang = a * 0.785398f + (g_ctx.anim_frame * 0.2f);
+                    int dist = (g_ctx.anim_frame == 3) ? 46 : 68;
+                    int sx = target_cx + (int)(cosf(ang) * dist);
+                    int sy = target_cy + (int)(sinf(ang) * dist);
+                    HBRUSH cBr = CreateSolidBrush(RGB(255, 235, 80));
+                    SelectObject(hdc, cBr);
+                    SelectObject(hdc, GetStockObject(NULL_PEN));
+                    Ellipse(hdc, sx - 3, sy - 3, sx + 3, sy + 3);
+                    DeleteObject(cBr);
+                }
+            }
+        }
+    }
+
+    float scale = (is_fire_projectile == 2) ? 1.50f : 1.35f;
     int draw_w = (int)(fw * scale);
     int draw_h = (int)(fh * scale);
-    int draw_x = target_cx - (draw_w / 2);
-    int draw_y = target_cy - (draw_h / 2);
+    int draw_x = cur_cx - (draw_w / 2);
+    int draw_y = cur_cy - (draw_h / 2);
 
     draw_alpha_bitmap(hdc, draw_x, draw_y, draw_w, draw_h, hbm, fw, fh);
 }
@@ -4340,6 +4460,10 @@ static void init_common_window_and_assets(BattleBackground initial_bg) {
     load_effect_anim(hdcWin, &g_ctx.fx_grass, "grass", 7);
     load_effect_anim(hdcWin, &g_ctx.fx_electric, "electric", 7);
     load_effect_anim(hdcWin, &g_ctx.fx_physical, "physical", 4);
+    load_effect_anim(hdcWin, &g_ctx.fx_brasa, "brasa", 6);
+    load_effect_anim(hdcWin, &g_ctx.fx_brasa_rev, "brasa_rev", 6);
+    load_effect_anim(hdcWin, &g_ctx.fx_churrascada, "churrascada", 7);
+    load_effect_anim(hdcWin, &g_ctx.fx_churrascada_rev, "churrascada_rev", 7);
 
     ReleaseDC(g_hwnd, hdcWin);
 }
@@ -4490,6 +4614,10 @@ static void run_main_window_loop(void) {
     free_effect_anim(&g_ctx.fx_grass);
     free_effect_anim(&g_ctx.fx_electric);
     free_effect_anim(&g_ctx.fx_physical);
+    free_effect_anim(&g_ctx.fx_brasa);
+    free_effect_anim(&g_ctx.fx_brasa_rev);
+    free_effect_anim(&g_ctx.fx_churrascada);
+    free_effect_anim(&g_ctx.fx_churrascada_rev);
 
     DeleteObject(g_ctx.font_title);
     DeleteObject(g_ctx.font_dialog);
