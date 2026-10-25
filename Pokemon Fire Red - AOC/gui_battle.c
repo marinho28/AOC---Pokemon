@@ -82,6 +82,18 @@ typedef enum {
     FX_PHYSICAL
 } EffectType;
 
+// Fases da Animação de Captura Futurista (Cápsula)
+typedef enum {
+    CAP_PHASE_NONE = 0,
+    CAP_PHASE_THROW,       // Arremesso em arco da cápsula até o centro da arena
+    CAP_PHASE_BEAM,        // Caixa abre e dispara feixe trator até o Pokémon
+    CAP_PHASE_ABSORB,      // Pokémon é digitalizado e sugado pelo feixe
+    CAP_PHASE_CLOSE,       // Caixa se fecha com pulso de luz
+    CAP_PHASE_WOBBLE,      // Caixa balança no chão da arena em suspense
+    CAP_PHASE_SUCCESS,     // Sucesso: estrelas e faíscas da vitória
+    CAP_PHASE_FAIL_BURST   // Falha: sobrecarga, faíscas vermelhas e retorno do Pokémon
+} CapturePhase;
+
 #define MAX_FX_FRAMES 8
 
 // Estrutura de Animação de Efeito
@@ -229,11 +241,33 @@ typedef struct {
     int exit_cursor;            // 0: [SALVAR E SAIR], 1: [SAIR SEM SALVAR], 2: [CANCELAR]
     int battle_menu_cursor;     // 0: LUTAR, 1: MOCHILA, 2: POKÉMON, 3: FUGIR
 
-    // Transição Automática Pós-Batalha (Retro Shutter GBA)
+    // Transições de Batalha (Retro Shutter GBA Entrada e Saída)
     int battle_over_timer;       // Contador de frames no estado de fim de batalha
     int map_transition_active;   // 1 se transição em andamento
     int map_transition_frame;    // 0..20 frames
-    int map_transition_dir;      // 1: fechando cortina (batalha -> preto), -1: abrindo cortina (preto -> mapa)
+    int map_transition_dir;      // 1: fechando persianas (mapa/batalha -> preto), -1: abrindo persianas (preto -> cena)
+    int battle_transition_pending; // 1 se transição para batalha em andamento
+    Pokemon pending_enemy1;
+    Pokemon pending_enemy2;
+    int pending_has_enemy2;
+    BattleBackground pending_bg;
+    int pending_is_wild;
+    int pending_battle_tag;
+
+    // Sistema de Captura com Cápsula Futurista
+    int capture_active;          // 1 se animação de captura em andamento
+    CapturePhase capture_phase;
+    int capture_timer;           // Contador de frames na fase atual
+    int capture_wobble_count;    // Balanços executados (0..3)
+    int capture_will_succeed;    // 1 se captura confirmada, 0 se falhará
+    int capture_fail_reaction;   // 0: Irritado (ataca), 1: Com Medo (foge), 2: Normal
+    int capture_enemy_hidden;    // 1 se pokémon está contido dentro da caixa
+    float capture_box_x;
+    float capture_box_y;
+
+    HBITMAP capture_sprites[5];
+    int capture_w[5];
+    int capture_h[5];
 
     // Fontes dimensionadas sem cortes
     HFONT font_title;
@@ -1243,6 +1277,459 @@ static void render_attack_effect(HDC hdc) {
     draw_alpha_bitmap(hdc, draw_x, draw_y, draw_w, draw_h, hbm, fw, fh);
 }
 
+// Renderiza os efeitos visuais da animação de captura da cápsula futurista
+static void render_capture_effect(HDC hdc) {
+    if (!g_ctx.capture_active) return;
+
+    // Coordenadas centrais reais do Oponente de acordo com o cenário
+    int enemy_x = 510, enemy_y = 22;
+    if (g_ctx.bg_type == BG_FIELD)       { enemy_x = 444; enemy_y = 63; }
+    else if (g_ctx.bg_type == BG_FOREST) { enemy_x = 468; enemy_y = 60; }
+    else if (g_ctx.bg_type == BG_GYM)    { enemy_x = 495; enemy_y = 12; }
+    int enemy_cx = enemy_x + 90;
+    int enemy_cy = enemy_y + 90;
+
+    int origin_x = 150;
+    int origin_y = 310;
+    // Posição centralizada e mais à direita no centro da arena
+    int target_x = 440;
+    int target_y = 270;
+
+    switch (g_ctx.capture_phase) {
+        case CAP_PHASE_THROW: {
+            float t = (float)g_ctx.capture_timer / 24.0f;
+            if (t > 1.0f) t = 1.0f;
+
+            float cur_x = origin_x + (target_x - origin_x) * t;
+            float arc_h = 85.0f;
+            float cur_y = origin_y + (target_y - origin_y) * t - arc_h * sinf(t * 3.14159265f);
+            float cur_ground_y = origin_y + (target_y - origin_y) * t;
+
+            draw_contact_shadow(hdc, (int)cur_x, (int)cur_ground_y + 14, 18, 6, 85);
+
+            for (int k = 1; k <= 3; k++) {
+                float trail_t = t - (k * 0.05f);
+                if (trail_t > 0.0f) {
+                    float tx = origin_x + (target_x - origin_x) * trail_t;
+                    float ty = origin_y + (target_y - origin_y) * trail_t - arc_h * sinf(trail_t * 3.14159265f);
+                    HBRUSH tBr = CreateSolidBrush(RGB(60, 200, 255));
+                    SelectObject(hdc, tBr);
+                    SelectObject(hdc, GetStockObject(NULL_PEN));
+                    int r_spark = 4 - k;
+                    if (r_spark < 1) r_spark = 1;
+                    Ellipse(hdc, (int)tx - r_spark, (int)ty - r_spark, (int)tx + r_spark, (int)ty + r_spark);
+                    DeleteObject(tBr);
+                }
+            }
+
+            int box_size = 52;
+            if (g_ctx.capture_sprites[0]) {
+                draw_alpha_bitmap(hdc, (int)cur_x - (box_size / 2), (int)cur_y - (box_size / 2),
+                                  box_size, box_size, g_ctx.capture_sprites[0],
+                                  g_ctx.capture_w[0], g_ctx.capture_h[0]);
+            }
+            break;
+        }
+
+        case CAP_PHASE_BEAM: {
+            draw_contact_shadow(hdc, target_x, target_y + 16, 22, 7, 120);
+
+            int box_size = 52;
+            if (g_ctx.capture_sprites[1]) {
+                draw_alpha_bitmap(hdc, target_x - (box_size / 2), target_y - (box_size / 2),
+                                  box_size, box_size, g_ctx.capture_sprites[1],
+                                  g_ctx.capture_w[1], g_ctx.capture_h[1]);
+            }
+
+            int emitter_x = target_x;
+            int emitter_y = target_y - 12;
+
+            float p = g_ctx.capture_timer < 8 ? ((float)g_ctx.capture_timer / 8.0f) : 1.0f;
+            int tip_x = emitter_x + (int)((enemy_cx - emitter_x) * p);
+            int tip_y = emitter_y + (int)((enemy_cy - emitter_y) * p);
+
+            HPEN pCyanWide = CreatePen(PS_SOLID, 7, RGB(35, 160, 240));
+            HGDIOBJ oldP = SelectObject(hdc, pCyanWide);
+            MoveToEx(hdc, emitter_x, emitter_y, NULL);
+            LineTo(hdc, tip_x, tip_y);
+            DeleteObject(pCyanWide);
+
+            HPEN pCyanMid = CreatePen(PS_SOLID, 4, RGB(110, 230, 255));
+            SelectObject(hdc, pCyanMid);
+            MoveToEx(hdc, emitter_x, emitter_y, NULL);
+            LineTo(hdc, tip_x, tip_y);
+            DeleteObject(pCyanMid);
+
+            HPEN pWhiteCore = CreatePen(PS_SOLID, 2, RGB(245, 255, 255));
+            SelectObject(hdc, pWhiteCore);
+            MoveToEx(hdc, emitter_x, emitter_y, NULL);
+            LineTo(hdc, tip_x, tip_y);
+            SelectObject(hdc, oldP);
+            DeleteObject(pWhiteCore);
+
+            HPEN hEmitter = CreatePen(PS_SOLID, 2, RGB(80, 230, 255));
+            SelectObject(hdc, hEmitter);
+            SelectObject(hdc, GetStockObject(NULL_BRUSH));
+            Ellipse(hdc, emitter_x - 12, emitter_y - 6, emitter_x + 12, emitter_y + 6);
+            DeleteObject(hEmitter);
+
+            if (p >= 1.0f) {
+                int ring_r = 38 + (g_ctx.capture_timer % 6) * 3;
+                HPEN hRing = CreatePen(PS_SOLID, 2, RGB(70, 220, 255));
+                SelectObject(hdc, hRing);
+                SelectObject(hdc, GetStockObject(NULL_BRUSH));
+                Ellipse(hdc, enemy_cx - ring_r, enemy_cy - ring_r, enemy_cx + ring_r, enemy_cy + ring_r);
+                DeleteObject(hRing);
+
+                for (int sp = 0; sp < 4; sp++) {
+                    float flow_t = fmodf((g_ctx.capture_timer * 0.08f + sp * 0.25f), 1.0f);
+                    int px = enemy_cx + (int)((emitter_x - enemy_cx) * flow_t);
+                    int py = enemy_cy + (int)((emitter_y - enemy_cy) * flow_t);
+                    HBRUSH bDot = CreateSolidBrush(RGB(180, 245, 255));
+                    SelectObject(hdc, bDot);
+                    SelectObject(hdc, GetStockObject(NULL_PEN));
+                    Ellipse(hdc, px - 3, py - 3, px + 3, py + 3);
+                    DeleteObject(bDot);
+                }
+            }
+            break;
+        }
+
+        case CAP_PHASE_ABSORB: {
+            draw_contact_shadow(hdc, target_x, target_y + 16, 22, 7, 120);
+
+            int box_size = 52;
+            if (g_ctx.capture_sprites[1]) {
+                draw_alpha_bitmap(hdc, target_x - (box_size / 2), target_y - (box_size / 2),
+                                  box_size, box_size, g_ctx.capture_sprites[1],
+                                  g_ctx.capture_w[1], g_ctx.capture_h[1]);
+            }
+
+            int emitter_x = target_x;
+            int emitter_y = target_y - 12;
+
+            float t = (float)g_ctx.capture_timer / 20.0f;
+            if (t > 1.0f) t = 1.0f;
+
+            int cur_poke_x = enemy_cx + (int)((emitter_x - enemy_cx) * t);
+            int cur_poke_y = enemy_cy + (int)((emitter_y - enemy_cy) * t);
+
+            HPEN pBeam = CreatePen(PS_SOLID, 3, RGB(90, 220, 255));
+            HGDIOBJ oldP = SelectObject(hdc, pBeam);
+            MoveToEx(hdc, emitter_x, emitter_y, NULL);
+            LineTo(hdc, cur_poke_x, cur_poke_y);
+            SelectObject(hdc, oldP);
+            DeleteObject(pBeam);
+
+            float s = 1.0f - (0.85f * t);
+            int pw = (int)(g_ctx.enemy_sprite_w * s);
+            int ph = (int)(g_ctx.enemy_sprite_h * s);
+            if (pw > 4 && ph > 4 && g_ctx.enemy_sprite) {
+                draw_alpha_bitmap(hdc, cur_poke_x - (pw / 2), cur_poke_y - (ph / 2),
+                                  pw, ph, g_ctx.enemy_sprite,
+                                  g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h);
+            }
+
+            int ring_r = (int)(32 * s) + 4;
+            HPEN hRing = CreatePen(PS_SOLID, 2, RGB(120, 240, 255));
+            SelectObject(hdc, hRing);
+            SelectObject(hdc, GetStockObject(NULL_BRUSH));
+            Ellipse(hdc, cur_poke_x - ring_r, cur_poke_y - ring_r, cur_poke_x + ring_r, cur_poke_y + ring_r);
+            DeleteObject(hRing);
+            break;
+        }
+
+        case CAP_PHASE_CLOSE: {
+            draw_contact_shadow(hdc, target_x, target_y + 16, 22, 7, 120);
+
+            int box_size = 52;
+            if (g_ctx.capture_sprites[0]) {
+                draw_alpha_bitmap(hdc, target_x - (box_size / 2), target_y - (box_size / 2),
+                                  box_size, box_size, g_ctx.capture_sprites[0],
+                                  g_ctx.capture_w[0], g_ctx.capture_h[0]);
+            }
+
+            int r_pulse = g_ctx.capture_timer * 4;
+            HPEN pPulse = CreatePen(PS_SOLID, 2, RGB(80, 220, 255));
+            SelectObject(hdc, pPulse);
+            SelectObject(hdc, GetStockObject(NULL_BRUSH));
+            Ellipse(hdc, target_x - r_pulse, target_y - (r_pulse / 2),
+                         target_x + r_pulse, target_y + (r_pulse / 2));
+            DeleteObject(pPulse);
+            break;
+        }
+
+        case CAP_PHASE_WOBBLE: {
+            draw_contact_shadow(hdc, target_x, target_y + 16, 22, 7, 120);
+
+            int sub = g_ctx.capture_timer % 24;
+            HBITMAP hbm = g_ctx.capture_sprites[0];
+            int fw = g_ctx.capture_w[0];
+            int fh = g_ctx.capture_h[0];
+
+            if (sub < 6) {
+                hbm = g_ctx.capture_sprites[2];
+                fw = g_ctx.capture_w[2];
+                fh = g_ctx.capture_h[2];
+            } else if (sub >= 12 && sub < 18) {
+                hbm = g_ctx.capture_sprites[3];
+                fw = g_ctx.capture_w[3];
+                fh = g_ctx.capture_h[3];
+            }
+
+            int box_size = 52;
+            if (hbm) {
+                draw_alpha_bitmap(hdc, target_x - (box_size / 2), target_y - (box_size / 2),
+                                  box_size, box_size, hbm, fw, fh);
+            }
+
+            if (sub == 0 || sub == 12) {
+                HPEN hCl = CreatePen(PS_SOLID, 1, RGB(180, 220, 255));
+                SelectObject(hdc, hCl);
+                SelectObject(hdc, GetStockObject(NULL_BRUSH));
+                Ellipse(hdc, target_x - 28, target_y + 6, target_x + 28, target_y + 24);
+                DeleteObject(hCl);
+            }
+            break;
+        }
+
+        case CAP_PHASE_SUCCESS: {
+            draw_contact_shadow(hdc, target_x, target_y + 16, 22, 7, 120);
+
+            int box_size = 52;
+            if (g_ctx.capture_sprites[4]) {
+                draw_alpha_bitmap(hdc, target_x - (box_size / 2), target_y - (box_size / 2),
+                                  box_size, box_size, g_ctx.capture_sprites[4],
+                                  g_ctx.capture_w[4], g_ctx.capture_h[4]);
+            }
+
+            for (int s = 0; s < 8; s++) {
+                float ang = s * 0.785398f + (g_ctx.capture_timer * 0.08f);
+                float dist = 22.0f + (g_ctx.capture_timer * 1.6f);
+                int sx = target_x + (int)(cosf(ang) * dist);
+                int sy = target_y + (int)(sinf(ang) * (dist * 0.7f));
+
+                COLORREF col = (s % 2 == 0) ? RGB(255, 220, 50) : RGB(80, 235, 255);
+                HBRUSH sBr = CreateSolidBrush(col);
+                SelectObject(hdc, sBr);
+                SelectObject(hdc, GetStockObject(NULL_PEN));
+                int sz = (s % 2 == 0) ? 4 : 3;
+                Ellipse(hdc, sx - sz, sy - sz, sx + sz, sy + sz);
+                DeleteObject(sBr);
+            }
+            break;
+        }
+
+        case CAP_PHASE_FAIL_BURST: {
+            if (g_ctx.capture_timer < 10) {
+                int jx = (rand() % 7) - 3;
+                draw_contact_shadow(hdc, target_x, target_y + 16, 22, 7, 120);
+
+                int box_size = 52;
+                if (g_ctx.capture_sprites[0]) {
+                    draw_alpha_bitmap(hdc, target_x + jx - (box_size / 2), target_y - (box_size / 2),
+                                      box_size, box_size, g_ctx.capture_sprites[0],
+                                      g_ctx.capture_w[0], g_ctx.capture_h[0]);
+                }
+
+                for (int sp = 0; sp < 6; sp++) {
+                    int rx = target_x + (rand() % 36) - 18;
+                    int ry = target_y + (rand() % 28) - 14;
+                    HBRUSH rBr = CreateSolidBrush(RGB(255, 50, 50));
+                    SelectObject(hdc, rBr);
+                    SelectObject(hdc, GetStockObject(NULL_PEN));
+                    Ellipse(hdc, rx - 2, ry - 2, rx + 3, ry + 3);
+                    DeleteObject(rBr);
+                }
+            } else {
+                draw_contact_shadow(hdc, target_x, target_y + 16, 22, 7, 120);
+
+                int box_size = 52;
+                if (g_ctx.capture_sprites[1]) {
+                    draw_alpha_bitmap(hdc, target_x - (box_size / 2), target_y - (box_size / 2),
+                                      box_size, box_size, g_ctx.capture_sprites[1],
+                                      g_ctx.capture_w[1], g_ctx.capture_h[1]);
+                }
+
+                int emitter_x = target_x;
+                int emitter_y = target_y - 12;
+
+                float t = (float)(g_ctx.capture_timer - 10) / 16.0f;
+                if (t > 1.0f) t = 1.0f;
+
+                int cur_poke_x = emitter_x + (int)((enemy_cx - emitter_x) * t);
+                int cur_poke_y = emitter_y + (int)((enemy_cy - emitter_y) * t);
+
+                HPEN pBeam = CreatePen(PS_SOLID, 4, RGB(255, 120, 100));
+                HGDIOBJ oldP = SelectObject(hdc, pBeam);
+                MoveToEx(hdc, emitter_x, emitter_y, NULL);
+                LineTo(hdc, cur_poke_x, cur_poke_y);
+                SelectObject(hdc, oldP);
+                DeleteObject(pBeam);
+
+                float s = 0.2f + (0.8f * t);
+                int pw = (int)(g_ctx.enemy_sprite_w * s);
+                int ph = (int)(g_ctx.enemy_sprite_h * s);
+                if (pw > 4 && ph > 4 && g_ctx.enemy_sprite) {
+                    draw_alpha_bitmap(hdc, cur_poke_x - (pw / 2), cur_poke_y - (ph / 2),
+                                      pw, ph, g_ctx.enemy_sprite,
+                                      g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h);
+                }
+            }
+            break;
+        }
+
+        default:
+            break;
+    }
+}
+
+// Inicia a sequência de animação de captura com a cápsula futurista
+static void start_capture_sequence(void) {
+    g_ctx.capture_active = 1;
+    g_ctx.capture_phase = CAP_PHASE_THROW;
+    g_ctx.capture_timer = 0;
+    g_ctx.capture_wobble_count = 0;
+    g_ctx.capture_enemy_hidden = 0;
+    g_ctx.capture_box_x = 150.0f;
+    g_ctx.capture_box_y = 310.0f;
+
+    // Regra oficial de captura: (HP_atual * 4) < HP_max
+    g_ctx.capture_will_succeed = can_capture_wild(&g_ctx.enemy);
+
+    // Reação se a captura falhar:
+    // 0: Irritado (50%) -> contra-ataca furiosamente
+    // 1: Com Medo (25%) -> foge da batalha e encerra
+    // 2: Normal / Determinado (25%) -> assume postura de guarda
+    int r = rand() % 100;
+    if (r < 50) {
+        g_ctx.capture_fail_reaction = 0;
+    } else if (r < 75) {
+        g_ctx.capture_fail_reaction = 1;
+    } else {
+        g_ctx.capture_fail_reaction = 2;
+    }
+
+    g_ctx.state = GUI_STATE_MAIN_MENU;
+}
+
+// Atualização de frames da animação de captura
+static void update_capture_animation(void) {
+    if (!g_ctx.capture_active) return;
+
+    g_ctx.capture_timer++;
+
+    switch (g_ctx.capture_phase) {
+        case CAP_PHASE_THROW:
+            if (g_ctx.capture_timer >= 24) {
+                g_ctx.capture_phase = CAP_PHASE_BEAM;
+                g_ctx.capture_timer = 0;
+            }
+            break;
+
+        case CAP_PHASE_BEAM:
+            if (g_ctx.capture_timer >= 26) {
+                g_ctx.capture_phase = CAP_PHASE_ABSORB;
+                g_ctx.capture_timer = 0;
+            }
+            break;
+
+        case CAP_PHASE_ABSORB:
+            if (g_ctx.capture_timer >= 20) {
+                g_ctx.capture_enemy_hidden = 1;
+                g_ctx.capture_phase = CAP_PHASE_CLOSE;
+                g_ctx.capture_timer = 0;
+            }
+            break;
+
+        case CAP_PHASE_CLOSE:
+            if (g_ctx.capture_timer >= 14) {
+                g_ctx.capture_phase = CAP_PHASE_WOBBLE;
+                g_ctx.capture_timer = 0;
+                g_ctx.capture_wobble_count = 0;
+            }
+            break;
+
+        case CAP_PHASE_WOBBLE: {
+            int cycle = g_ctx.capture_timer / 24;
+            int max_wobbles = g_ctx.capture_will_succeed ? 3 : 2;
+            if (cycle >= max_wobbles) {
+                if (g_ctx.capture_will_succeed) {
+                    g_ctx.capture_phase = CAP_PHASE_SUCCESS;
+                    g_ctx.capture_timer = 0;
+                } else {
+                    g_ctx.capture_phase = CAP_PHASE_FAIL_BURST;
+                    g_ctx.capture_timer = 0;
+                }
+            }
+            break;
+        }
+
+        case CAP_PHASE_SUCCESS:
+            if (g_ctx.capture_timer >= 38) {
+                g_ctx.capture_active = 0;
+                g_ctx.capture_phase = CAP_PHASE_NONE;
+                g_ctx.capture_enemy_hidden = 1;
+
+                int added = 0;
+                if (g_ctx.player_state.team_count < MAX_TEAM) {
+                    g_ctx.player_state.team[g_ctx.player_state.team_count++] = g_ctx.enemy;
+                    added = 1;
+                }
+
+                g_ctx.captured = 1;
+                g_ctx.message_count = 0;
+                g_ctx.current_message_idx = 0;
+                char buf[128];
+                snprintf(buf, sizeof(buf), "PARABENS!\nVoce capturou o %s!", g_ctx.enemy.name);
+                enqueue_message(buf, 0, 0, 0);
+                if (added) {
+                    snprintf(buf, sizeof(buf), "%s foi adicionado\na sua equipe!", g_ctx.enemy.name);
+                    enqueue_message(buf, 0, 0, 0);
+                } else {
+                    enqueue_message("Sua equipe esta cheia (6/6)!\nEnviado para o PC do Lab!", 0, 0, 0);
+                }
+
+                g_ctx.state = GUI_STATE_MESSAGE;
+                if (g_ctx.message_count > 0) apply_message_effects(&g_ctx.messages[0]);
+            }
+            break;
+
+        case CAP_PHASE_FAIL_BURST:
+            if (g_ctx.capture_timer >= 32) {
+                g_ctx.capture_active = 0;
+                g_ctx.capture_phase = CAP_PHASE_NONE;
+                g_ctx.capture_enemy_hidden = 0;
+
+                g_ctx.message_count = 0;
+                g_ctx.current_message_idx = 0;
+                char buf[128];
+                snprintf(buf, sizeof(buf), "A capsula falhou!\n%s escapou pelo feixe!", g_ctx.enemy.name);
+                enqueue_message(buf, 0, 0, 0);
+
+                if (g_ctx.capture_fail_reaction == 0) {
+                    snprintf(buf, sizeof(buf), "%s ficou irritado\ne contra-atacou!", g_ctx.enemy.name);
+                    enqueue_message(buf, 0, 0, 0);
+                    process_enemy_turn();
+                } else if (g_ctx.capture_fail_reaction == 1) {
+                    snprintf(buf, sizeof(buf), "%s ficou assustado\ne fugiu da batalha!", g_ctx.enemy.name);
+                    enqueue_message(buf, 0, 0, 0);
+                    g_ctx.fled = 1;
+                } else {
+                    snprintf(buf, sizeof(buf), "%s assumiu postura\ndefensiva de combate!", g_ctx.enemy.name);
+                    enqueue_message(buf, 0, 0, 0);
+                }
+
+                g_ctx.state = GUI_STATE_MESSAGE;
+                if (g_ctx.message_count > 0) apply_message_effects(&g_ctx.messages[0]);
+            }
+            break;
+
+        default:
+            break;
+    }
+}
+
 // Execução unificada de ações da batalha (acionadas tanto por Botões GBA quanto por Clique)
 static void execute_battle_menu_action(void) {
     if (g_ctx.battle_menu_cursor == 0) {
@@ -1305,21 +1792,7 @@ static void execute_battle_bag_action(int idx) {
             apply_message_effects(&g_ctx.messages[0]);
         } else {
             itm->count--;
-            g_ctx.message_count = 0;
-            g_ctx.current_message_idx = 0;
-            enqueue_message("Voce arremessou\numa Pokebola!", 0, 0, 0);
-            if (can_capture_wild(&g_ctx.enemy)) {
-                enqueue_message("Gotcha! O Pokemon foi\ncapturado com sucesso!", 0, 0, 0);
-                if (g_ctx.player_state.team_count < MAX_TEAM) {
-                    g_ctx.player_state.team[g_ctx.player_state.team_count++] = g_ctx.enemy;
-                }
-                g_ctx.captured = 1;
-            } else {
-                enqueue_message("Oh nao! O Pokemon\nescapou da Pokebola!", 0, 0, 0);
-                process_enemy_turn();
-            }
-            g_ctx.state = GUI_STATE_MESSAGE;
-            if (g_ctx.message_count > 0) apply_message_effects(&g_ctx.messages[0]);
+            start_capture_sequence();
         }
     } else if (idx == ITEM_POCAO) {
         Item* itm = &g_ctx.player_state.bag[ITEM_POCAO];
@@ -1550,7 +2023,7 @@ static void render_scene(HDC hdc) {
     }
 
     // 4. Sprites
-    if (enemy_visible && !is_fainted(&g_ctx.enemy)) {
+    if (enemy_visible && !is_fainted(&g_ctx.enemy) && !g_ctx.capture_enemy_hidden) {
         draw_alpha_bitmap(hdc, enemy_x + enemy_shake_x, enemy_y, enemy_w, enemy_h, 
                           g_ctx.enemy_sprite, g_ctx.enemy_sprite_w, g_ctx.enemy_sprite_h);
     }
@@ -1562,6 +2035,9 @@ static void render_scene(HDC hdc) {
 
     // 5. Animações de golpe ativas
     render_attack_effect(hdc);
+    if (g_ctx.capture_active) {
+        render_capture_effect(hdc);
+    }
 
     // 6. Caixas de Status (HUD)
     draw_status_hud(hdc, &g_ctx.enemy, g_ctx.enemy_display_hp, 35, 30, 0);
@@ -1592,7 +2068,82 @@ static void render_scene(HDC hdc) {
     int btn_fugir_x = 605, btn_fugir_y = 514, btn_fugir_w = 164, btn_fugir_h = 61;
 
     // 8. Lógica e Renderização por Estado
-    if (g_ctx.state == GUI_STATE_INTRO) {
+    if (g_ctx.capture_active) {
+        SetBkMode(hdc, TRANSPARENT);
+
+        const char* cap_title = "CAPSULA DE CAPTURA";
+        const char* cap_sub = "...";
+
+        switch (g_ctx.capture_phase) {
+            case CAP_PHASE_THROW:
+                cap_sub = "Lancando capsula\nno centro da arena...";
+                break;
+            case CAP_PHASE_BEAM:
+                cap_sub = "Disparando feixe de energia\npara conter o alvo!";
+                break;
+            case CAP_PHASE_ABSORB:
+                cap_sub = "Digitalizando e puxando\no Pokemon pelo feixe...";
+                break;
+            case CAP_PHASE_CLOSE:
+                cap_sub = "Capsula selada!\nIniciando confinamento...";
+                break;
+            case CAP_PHASE_WOBBLE: {
+                int dots = (g_ctx.capture_timer / 8) % 4;
+                if (dots == 0) cap_sub = "Sincronizando capsula\nVerificando integridade.";
+                else if (dots == 1) cap_sub = "Sincronizando capsula\nVerificando integridade..";
+                else if (dots == 2) cap_sub = "Sincronizando capsula\nVerificando integridade...";
+                else cap_sub = "Sincronizando capsula\nVerificando integridade....";
+                break;
+            }
+            case CAP_PHASE_SUCCESS:
+                cap_title = "CAPTURADO!";
+                cap_sub = "Dispositivo travado!\nPokemon contido com sucesso!";
+                break;
+            case CAP_PHASE_FAIL_BURST:
+                cap_title = "FALHA NA CAPTURA!";
+                cap_sub = "Sobrecarga de energia!\nO Pokemon se libertou!";
+                break;
+            default:
+                break;
+        }
+
+        // Título estilizado dentro da caixa de diálogo
+        RECT rTitleShadow = { 54, 468, 380, 498 };
+        RECT rTitle       = { 53, 467, 379, 497 };
+
+        SelectObject(hdc, g_ctx.font_dialog);
+        SetTextColor(hdc, RGB(200, 200, 190));
+        DrawTextA(hdc, cap_title, -1, &rTitleShadow, DT_LEFT | DT_TOP | DT_SINGLELINE);
+
+        COLORREF titleColor = (g_ctx.capture_phase == CAP_PHASE_FAIL_BURST) ? RGB(210, 40, 40) :
+                              (g_ctx.capture_phase == CAP_PHASE_SUCCESS) ? RGB(25, 140, 60) : RGB(32, 32, 32);
+        SetTextColor(hdc, titleColor);
+        DrawTextA(hdc, cap_title, -1, &rTitle, DT_LEFT | DT_TOP | DT_SINGLELINE);
+
+        // Subtítulo descritivo com quebra automática perfeitamente contido na caixa bege
+        RECT rSubShadow = { 54, 503, 360, 559 };
+        RECT rSub       = { 53, 502, 359, 558 };
+
+        SelectObject(hdc, g_ctx.font_info);
+        SetTextColor(hdc, RGB(210, 210, 200));
+        DrawTextA(hdc, cap_sub, -1, &rSubShadow, DT_LEFT | DT_TOP | DT_WORDBREAK);
+
+        COLORREF subColor = (g_ctx.capture_phase == CAP_PHASE_FAIL_BURST) ? RGB(180, 30, 30) :
+                            (g_ctx.capture_phase == CAP_PHASE_SUCCESS) ? RGB(20, 120, 50) : RGB(40, 60, 90);
+        SetTextColor(hdc, subColor);
+        DrawTextA(hdc, cap_sub, -1, &rSub, DT_LEFT | DT_TOP | DT_WORDBREAK);
+
+        // Indicador de pulso de captura posicionado com segurança dentro da caixa bege (canto inferior direito)
+        if ((g_ctx.frame_count % 20) < 12) {
+            COLORREF dotColor = (g_ctx.capture_phase == CAP_PHASE_FAIL_BURST) ? RGB(220, 40, 40) :
+                                (g_ctx.capture_phase == CAP_PHASE_SUCCESS) ? RGB(40, 180, 80) : RGB(45, 180, 240);
+            HBRUSH dotB = CreateSolidBrush(dotColor);
+            SelectObject(hdc, dotB);
+            SelectObject(hdc, GetStockObject(NULL_PEN));
+            Ellipse(hdc, 362, 538, 374, 550);
+            DeleteObject(dotB);
+        }
+    } else if (g_ctx.state == GUI_STATE_INTRO) {
         char p1[64], p2[64];
         snprintf(p1, sizeof(p1), "Um %s", g_ctx.enemy.name);
         snprintf(p2, sizeof(p2), g_ctx.is_wild ? "selvagem apareceu!" : "do treinador surgiu!");
@@ -2026,65 +2577,61 @@ static void render_scene(HDC hdc) {
             g_ctx.mouse_clicked = 0;
         }
     } else if (g_ctx.state == GUI_STATE_BATTLE_OVER) {
-        SelectObject(hdc, g_ctx.font_title);
         SetBkMode(hdc, TRANSPARENT);
 
+        RECT rTitleShadow = { 54, 468, 380, 498 };
+        RECT rTitle       = { 53, 467, 379, 497 };
+        RECT rSubShadow   = { 54, 504, 380, 558 };
+        RECT rSub         = { 53, 503, 379, 557 };
+
         if (g_ctx.captured) {
+            SelectObject(hdc, g_ctx.font_title);
             SetTextColor(hdc, RGB(180, 240, 200));
-            TextOutA(hdc, 56, 474, "CAPTURADO!", 10);
-            SelectObject(hdc, g_ctx.font_dialog);
-            TextOutA(hdc, 56, 506, "Adicionado a sua", 16);
-            TextOutA(hdc, 56, 536, "equipe com sucesso!", 19);
-
-            SelectObject(hdc, g_ctx.font_title);
+            DrawTextA(hdc, "CAPTURADO!", -1, &rTitleShadow, DT_LEFT | DT_TOP | DT_SINGLELINE);
             SetTextColor(hdc, RGB(20, 150, 80));
-            TextOutA(hdc, 55, 473, "CAPTURADO!", 10);
+            DrawTextA(hdc, "CAPTURADO!", -1, &rTitle, DT_LEFT | DT_TOP | DT_SINGLELINE);
+
             SelectObject(hdc, g_ctx.font_dialog);
+            SetTextColor(hdc, RGB(200, 200, 190));
+            DrawTextA(hdc, "Pokemon capturado\ncom sucesso!", -1, &rSubShadow, DT_LEFT | DT_TOP);
             SetTextColor(hdc, RGB(32, 32, 32));
-            TextOutA(hdc, 55, 505, "Adicionado a sua", 16);
-            TextOutA(hdc, 55, 535, "equipe com sucesso!", 19);
+            DrawTextA(hdc, "Pokemon capturado\ncom sucesso!", -1, &rSub, DT_LEFT | DT_TOP);
         } else if (g_ctx.fled) {
+            SelectObject(hdc, g_ctx.font_title);
             SetTextColor(hdc, RGB(190, 210, 240));
-            TextOutA(hdc, 56, 474, "FUGA!", 5);
-            SelectObject(hdc, g_ctx.font_dialog);
-            TextOutA(hdc, 56, 506, "Voce escapou", 12);
-            TextOutA(hdc, 56, 536, "em seguranca!", 13);
-
-            SelectObject(hdc, g_ctx.font_title);
+            DrawTextA(hdc, "FUGA!", -1, &rTitleShadow, DT_LEFT | DT_TOP | DT_SINGLELINE);
             SetTextColor(hdc, RGB(40, 100, 180));
-            TextOutA(hdc, 55, 473, "FUGA!", 5);
+            DrawTextA(hdc, "FUGA!", -1, &rTitle, DT_LEFT | DT_TOP | DT_SINGLELINE);
+
             SelectObject(hdc, g_ctx.font_dialog);
+            SetTextColor(hdc, RGB(200, 200, 190));
+            DrawTextA(hdc, "Voce escapou\nem seguranca!", -1, &rSubShadow, DT_LEFT | DT_TOP);
             SetTextColor(hdc, RGB(32, 32, 32));
-            TextOutA(hdc, 55, 505, "Voce escapou", 12);
-            TextOutA(hdc, 55, 535, "em seguranca!", 13);
+            DrawTextA(hdc, "Voce escapou\nem seguranca!", -1, &rSub, DT_LEFT | DT_TOP);
         } else if (is_fainted(&g_ctx.enemy)) {
+            SelectObject(hdc, g_ctx.font_title);
             SetTextColor(hdc, RGB(180, 220, 180));
-            TextOutA(hdc, 56, 474, "VITORIA!", 8);
-            SelectObject(hdc, g_ctx.font_dialog);
-            TextOutA(hdc, 56, 506, "O oponente", 10);
-            TextOutA(hdc, 56, 536, "foi derrotado!", 14);
-
-            SelectObject(hdc, g_ctx.font_title);
+            DrawTextA(hdc, "VITORIA!", -1, &rTitleShadow, DT_LEFT | DT_TOP | DT_SINGLELINE);
             SetTextColor(hdc, RGB(30, 140, 60));
-            TextOutA(hdc, 55, 473, "VITORIA!", 8);
-            SelectObject(hdc, g_ctx.font_dialog);
-            SetTextColor(hdc, RGB(32, 32, 32));
-            TextOutA(hdc, 55, 505, "O oponente", 10);
-            TextOutA(hdc, 55, 535, "foi derrotado!", 14);
-        } else {
-            SetTextColor(hdc, RGB(240, 180, 180));
-            TextOutA(hdc, 56, 474, "DERROTA!", 8);
-            SelectObject(hdc, g_ctx.font_dialog);
-            TextOutA(hdc, 56, 506, "Seu time desmaiou,", 18);
-            TextOutA(hdc, 56, 536, "indo para a mae!", 16);
+            DrawTextA(hdc, "VITORIA!", -1, &rTitle, DT_LEFT | DT_TOP | DT_SINGLELINE);
 
-            SelectObject(hdc, g_ctx.font_title);
-            SetTextColor(hdc, RGB(200, 40, 40));
-            TextOutA(hdc, 55, 473, "DERROTA!", 8);
             SelectObject(hdc, g_ctx.font_dialog);
+            SetTextColor(hdc, RGB(200, 200, 190));
+            DrawTextA(hdc, "O oponente\nfoi derrotado!", -1, &rSubShadow, DT_LEFT | DT_TOP);
             SetTextColor(hdc, RGB(32, 32, 32));
-            TextOutA(hdc, 55, 505, "Seu time desmaiou,", 18);
-            TextOutA(hdc, 55, 535, "indo para a mae!", 16);
+            DrawTextA(hdc, "O oponente\nfoi derrotado!", -1, &rSub, DT_LEFT | DT_TOP);
+        } else {
+            SelectObject(hdc, g_ctx.font_title);
+            SetTextColor(hdc, RGB(240, 180, 180));
+            DrawTextA(hdc, "DERROTA!", -1, &rTitleShadow, DT_LEFT | DT_TOP | DT_SINGLELINE);
+            SetTextColor(hdc, RGB(200, 40, 40));
+            DrawTextA(hdc, "DERROTA!", -1, &rTitle, DT_LEFT | DT_TOP | DT_SINGLELINE);
+
+            SelectObject(hdc, g_ctx.font_dialog);
+            SetTextColor(hdc, RGB(200, 200, 190));
+            DrawTextA(hdc, "Seu time desmaiou,\nvoltando para a mae!", -1, &rSubShadow, DT_LEFT | DT_TOP);
+            SetTextColor(hdc, RGB(32, 32, 32));
+            DrawTextA(hdc, "Seu time desmaiou,\nvoltando para a mae!", -1, &rSub, DT_LEFT | DT_TOP);
         }
 
         if (g_ctx.mouse_clicked) {
@@ -2114,8 +2661,8 @@ static const char* get_map_title(OverworldMapId map_id) {
     }
 }
 
-// Inicia uma batalha a partir do Overworld preservando a janela e o PlayerState
-static void start_overworld_battle(Pokemon enemy1, const Pokemon* enemy2_opt, BattleBackground bg_type, int is_wild, int battle_tag) {
+// Executa a inicialização de combate e carrega recursos na transição (quando a tela estiver preta)
+static void execute_start_overworld_battle(Pokemon enemy1, const Pokemon* enemy2_opt, BattleBackground bg_type, int is_wild, int battle_tag) {
     // Seleciona a primeira criatura saudável da equipe caso a ativa esteja desmaiada
     if (is_fainted(&g_ctx.player_state.team[g_ctx.player_state.active_idx])) {
         for (int i = 0; i < g_ctx.player_state.team_count; i++) {
@@ -2152,9 +2699,15 @@ static void start_overworld_battle(Pokemon enemy1, const Pokemon* enemy2_opt, Ba
     g_ctx.anim_active = 0;
     g_ctx.shake_timer = 0;
     g_ctx.battle_over_timer = 0;
-    g_ctx.map_transition_active = 0;
-    g_ctx.map_transition_frame = 0;
-    g_ctx.map_transition_dir = 1;
+    g_ctx.capture_active = 0;
+    g_ctx.capture_phase = CAP_PHASE_NONE;
+    g_ctx.capture_timer = 0;
+    g_ctx.capture_enemy_hidden = 0;
+
+    // Transição de abertura das persianas sobre a arena de batalha (preto -> batalha)
+    g_ctx.map_transition_active = 1;
+    g_ctx.map_transition_frame = 20;
+    g_ctx.map_transition_dir = -1;
 
     const char* bg_path = "assets/backgrounds/field.png";
     switch (bg_type) {
@@ -2182,6 +2735,27 @@ static void start_overworld_battle(Pokemon enemy1, const Pokemon* enemy2_opt, Ba
     ReleaseDC(g_hwnd, hdcWin);
 
     g_ctx.app_mode = APP_MODE_BATTLE;
+}
+
+// Inicia uma batalha a partir do Overworld disparando a animação de entrada (persianas fechando)
+static void start_overworld_battle(Pokemon enemy1, const Pokemon* enemy2_opt, BattleBackground bg_type, int is_wild, int battle_tag) {
+    g_ctx.ovw_sub = OVW_SUB_NONE;
+    g_ctx.ovw_pending_battle = 0;
+    g_ctx.battle_transition_pending = 1;
+    g_ctx.pending_enemy1 = enemy1;
+    if (enemy2_opt) {
+        g_ctx.pending_enemy2 = *enemy2_opt;
+        g_ctx.pending_has_enemy2 = 1;
+    } else {
+        g_ctx.pending_has_enemy2 = 0;
+    }
+    g_ctx.pending_bg = bg_type;
+    g_ctx.pending_is_wild = is_wild;
+    g_ctx.pending_battle_tag = battle_tag;
+
+    g_ctx.map_transition_active = 1;
+    g_ctx.map_transition_frame = 0;
+    g_ctx.map_transition_dir = 1; // 1: fechando persianas no mapa (mapa -> preto)
 }
 
 // Sorteia criatura selvagem nos matos altos (Bosque)
@@ -4055,12 +4629,14 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             break;
 
         case WM_LBUTTONDOWN:
+            if (g_ctx.map_transition_active || g_ctx.capture_active) break;
             g_ctx.mouse_x = LOWORD(lParam);
             g_ctx.mouse_y = HIWORD(lParam);
             g_ctx.mouse_clicked = 1;
             break;
 
         case WM_RBUTTONUP:
+            if (g_ctx.map_transition_active || g_ctx.capture_active) break;
             if (g_ctx.app_mode == APP_MODE_BATTLE) {
                 if (g_ctx.state == GUI_STATE_MOVE_SELECT || g_ctx.state == GUI_STATE_BAG_MENU || g_ctx.state == GUI_STATE_TEAM_MENU) {
                     g_ctx.state = GUI_STATE_MAIN_MENU;
@@ -4081,6 +4657,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             break;
 
         case WM_KEYDOWN:
+            if (g_ctx.map_transition_active || g_ctx.capture_active) break;
             // 1. TELA INICIAL (Title Screen)
             if (g_ctx.app_mode == APP_MODE_TITLE) {
                 if (is_gba_up(wParam)) {
@@ -4465,6 +5042,11 @@ static void init_common_window_and_assets(BattleBackground initial_bg) {
     load_effect_anim(hdcWin, &g_ctx.fx_churrascada, "churrascada", 7);
     load_effect_anim(hdcWin, &g_ctx.fx_churrascada_rev, "churrascada_rev", 7);
 
+    for (int i = 0; i < 5; i++) {
+        snprintf(path_buf, sizeof(path_buf), "assets/effects/capture_%d.png", i);
+        g_ctx.capture_sprites[i] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.capture_w[i], &g_ctx.capture_h[i]);
+    }
+
     ReleaseDC(g_hwnd, hdcWin);
 }
 
@@ -4495,6 +5077,10 @@ static void run_main_window_loop(void) {
         g_ctx.frame_count++;
 
         if (g_ctx.app_mode == APP_MODE_BATTLE) {
+            if (g_ctx.capture_active) {
+                update_capture_animation();
+            }
+
             if (g_ctx.anim_active) {
                 g_ctx.anim_tick++;
                 if (g_ctx.anim_tick >= 4) {
@@ -4555,6 +5141,13 @@ static void run_main_window_loop(void) {
                         }
                     }
                 }
+            } else if (g_ctx.map_transition_active && g_ctx.map_transition_dir == -1) {
+                // Transição de entrada na batalha: abrindo persianas sobre o combate (preto -> batalha)
+                g_ctx.map_transition_frame--;
+                if (g_ctx.map_transition_frame <= 0) {
+                    g_ctx.map_transition_active = 0;
+                    g_ctx.map_transition_frame = 0;
+                }
             }
 
             render_scene(hdcMem);
@@ -4567,11 +5160,30 @@ static void run_main_window_loop(void) {
         } else if (g_ctx.app_mode == APP_MODE_STARTER_SELECT) {
             render_starter_select(hdcMem);
         } else if (g_ctx.app_mode == APP_MODE_OVERWORLD) {
-            if (g_ctx.map_transition_active && g_ctx.map_transition_dir == -1) {
-                g_ctx.map_transition_frame--;
-                if (g_ctx.map_transition_frame <= 0) {
-                    g_ctx.map_transition_active = 0;
-                    g_ctx.map_transition_frame = 0;
+            if (g_ctx.map_transition_active) {
+                if (g_ctx.map_transition_dir == -1) {
+                    // Retorno da batalha: abrindo persianas sobre o mapa (preto -> mapa)
+                    g_ctx.map_transition_frame--;
+                    if (g_ctx.map_transition_frame <= 0) {
+                        g_ctx.map_transition_active = 0;
+                        g_ctx.map_transition_frame = 0;
+                    }
+                } else if (g_ctx.map_transition_dir == 1 && g_ctx.battle_transition_pending) {
+                    // Entrada na batalha: fechando persianas sobre o mapa (mapa -> preto)
+                    g_ctx.map_transition_frame++;
+                    if (g_ctx.map_transition_frame >= 20) {
+                        execute_start_overworld_battle(
+                            g_ctx.pending_enemy1,
+                            g_ctx.pending_has_enemy2 ? &g_ctx.pending_enemy2 : NULL,
+                            g_ctx.pending_bg,
+                            g_ctx.pending_is_wild,
+                            g_ctx.pending_battle_tag
+                        );
+                        g_ctx.battle_transition_pending = 0;
+                        g_ctx.map_transition_active = 1;
+                        g_ctx.map_transition_dir = -1;
+                        g_ctx.map_transition_frame = 20;
+                    }
                 }
             }
 
@@ -4619,6 +5231,10 @@ static void run_main_window_loop(void) {
     free_effect_anim(&g_ctx.fx_churrascada);
     free_effect_anim(&g_ctx.fx_churrascada_rev);
 
+    for (int i = 0; i < 5; i++) {
+        if (g_ctx.capture_sprites[i]) DeleteObject(g_ctx.capture_sprites[i]);
+    }
+
     DeleteObject(g_ctx.font_title);
     DeleteObject(g_ctx.font_dialog);
     DeleteObject(g_ctx.font_move_name);
@@ -4657,6 +5273,10 @@ void run_gui_battle_wild(Pokemon player_mon, Pokemon enemy_mon, BattleBackground
     g_ctx.state = GUI_STATE_INTRO;
     g_ctx.bg_type = bg_type;
     g_ctx.hovered_move_idx = 0;
+
+    g_ctx.map_transition_active = 1;
+    g_ctx.map_transition_frame = 20;
+    g_ctx.map_transition_dir = -1;
 
     init_common_window_and_assets(bg_type);
     run_main_window_loop();
