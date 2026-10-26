@@ -1,0 +1,8 @@
+# Instruções para o GitHub Linguist detectar corretamente todo o projeto como C puro
+
+# Força todos os arquivos de cabeçalho (.h) a serem reconhecidos como Linguagem C
+*.h linguist-language=C
+
+# Marca a biblioteca externa stb_image.h como vendored para não inflar as estatísticas do seu código
+stb_image.h linguist-vendored
+
