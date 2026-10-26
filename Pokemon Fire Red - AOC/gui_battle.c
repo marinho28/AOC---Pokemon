@@ -188,10 +188,15 @@ typedef struct {
     int max_step_frames;        // Duração total do passo (10 frames andando, 5 correndo)
     int walk_anim_cycle;        // Alterna entre 0 (perna esquerda) e 1 (perna direita)
     int is_running;             // 1 se estiver correndo com tênis de corrida (Shift/X)
+    int player_bob_offset;      // Deslocamento vertical do passo (bobbing 1px/2px)
 
     // Sprites de Caminhada dos Protagonistas [Gênero 0..1][Direção 0..3][Frame 0..2]
     HBITMAP player_walk_sprites[2][4][3];
     int player_walk_w[2][4][3], player_walk_h[2][4][3];
+
+    // Sprites de Corrida dos Protagonistas [Gênero 0..1][Direção 0..3][Frame 0..1]
+    HBITMAP player_run_sprites[2][4][2];
+    int player_run_w[2][4][2], player_run_h[2][4][2];
 
     // Retratos de Apresentação dos Protagonistas [Gênero 0..1]
     HBITMAP portrait_gender[2];
@@ -3583,6 +3588,7 @@ static int is_tile_walkable(OverworldMapId map_id, int tx, int ty) {
 static void sync_player_screen_pos(void) {
     g_ctx.player_screen_x = (float)(g_ctx.player_tx * TILE_SIZE);
     g_ctx.player_screen_y = (float)(g_ctx.player_ty * TILE_SIZE - 16);
+    g_ctx.player_bob_offset = 0;
     g_ctx.player_moving = 0;
     g_ctx.move_step_frame = 0;
 }
@@ -3750,8 +3756,9 @@ static int start_player_step(int dx, int dy, PlayerDir new_dir) {
     int nty = g_ctx.player_ty + dy;
 
     if (!is_tile_walkable(g_ctx.current_map, ntx, nty)) {
-        // Colisão com obstáculo: apenas vira para a direção, sem andar
+        // Colisão com obstáculo: apenas vira para a direção mantendo pose estática
         g_ctx.player_walk_frame = 0;
+        g_ctx.player_bob_offset = 0;
         return 0;
     }
 
@@ -3768,12 +3775,13 @@ static int start_player_step(int dx, int dy, PlayerDir new_dir) {
                   (GetAsyncKeyState('X') & 0x8000) ||
                   (GetAsyncKeyState('K') & 0x8000);
     g_ctx.is_running = running ? 1 : 0;
-    // 10 frames andando (4.0 px/frame) ou 5 frames correndo (8.0 px/frame)
-    g_ctx.max_step_frames = g_ctx.is_running ? 5 : 10;
 
-    // Alterna a perna do passo atual (0 = perna esquerda/frame 1, 1 = perna direita/frame 2)
+    // Caminhada: 12 frames (2 passos naturais de 20px cada)
+    // Corrida: 8 frames (2 passadas rápidas de 20px cada com sprites dinâmicos)
+    g_ctx.max_step_frames = g_ctx.is_running ? 8 : 12;
+
+    // Alterna a perna líder para este tile
     g_ctx.walk_anim_cycle = 1 - g_ctx.walk_anim_cycle;
-    g_ctx.player_walk_frame = (g_ctx.walk_anim_cycle == 0) ? 1 : 2;
 
     return 1;
 }
@@ -3800,6 +3808,7 @@ static void update_overworld_movement(void) {
         if (g_ctx.player_moving) {
             sync_player_screen_pos();
             g_ctx.player_walk_frame = 0;
+            g_ctx.player_bob_offset = 0;
         }
         return;
     }
@@ -3817,28 +3826,53 @@ static void update_overworld_movement(void) {
         g_ctx.player_screen_x = start_px + (target_px - start_px) * t;
         g_ctx.player_screen_y = start_py + (target_py - start_py) * t;
 
-        // Animação das pernas estilo GBA:
-        // Primeiros 70% do deslocamento exibe o pé avançado (frame 1 ou 2)
-        // Últimos 30% volta para a pose neutra (frame 0) ao aterrissar no tile
-        if (t < 0.70f) {
-            g_ctx.player_walk_frame = (g_ctx.walk_anim_cycle == 0) ? 1 : 2;
+        if (g_ctx.is_running) {
+            // Corrida: 2 passadas enérgicas de 4 frames cada por tile
+            int mid = g_ctx.max_step_frames / 2;
+            if (g_ctx.move_step_frame <= mid) {
+                g_ctx.player_walk_frame = (g_ctx.walk_anim_cycle == 0) ? 1 : 2;
+                g_ctx.player_bob_offset = (g_ctx.move_step_frame == 1 || g_ctx.move_step_frame == 2) ? 2 : 0;
+            } else {
+                g_ctx.player_walk_frame = (g_ctx.walk_anim_cycle == 0) ? 2 : 1;
+                g_ctx.player_bob_offset = (g_ctx.move_step_frame == 5 || g_ctx.move_step_frame == 6) ? 2 : 0;
+            }
         } else {
-            g_ctx.player_walk_frame = 0;
+            // Caminhada: 2 passos fluidos de 6 frames cada por tile (20px por passo)
+            int mid = g_ctx.max_step_frames / 2;
+            if (g_ctx.move_step_frame <= mid) {
+                // Passo 1 (0..20px): pé 1 avança, apoia e passa
+                if (g_ctx.move_step_frame <= 4) {
+                    g_ctx.player_walk_frame = (g_ctx.walk_anim_cycle == 0) ? 1 : 2;
+                } else {
+                    g_ctx.player_walk_frame = 0;
+                }
+                g_ctx.player_bob_offset = (g_ctx.move_step_frame == 2) ? 1 : 0;
+            } else {
+                // Passo 2 (20..40px): pé 2 avança, apoia e pousa no tile
+                int rem = g_ctx.move_step_frame - mid;
+                if (rem <= 4) {
+                    g_ctx.player_walk_frame = (g_ctx.walk_anim_cycle == 0) ? 2 : 1;
+                } else {
+                    g_ctx.player_walk_frame = 0;
+                }
+                g_ctx.player_bob_offset = (rem == 2) ? 1 : 0;
+            }
         }
 
         if (g_ctx.move_step_frame >= g_ctx.max_step_frames) {
-            // Pousou exatamente no tile de destino
+            // Pouso final no centro do tile de destino
             g_ctx.player_tx = g_ctx.player_target_tx;
             g_ctx.player_ty = g_ctx.player_target_ty;
             sync_player_screen_pos();
             g_ctx.player_walk_frame = 0;
+            g_ctx.player_bob_offset = 0;
 
             int triggered = check_overworld_tile_triggers();
             if (triggered) {
                 return;
             }
 
-            // Se a tecla de direção continuar pressionada, emenda o próximo passo imediatamente!
+            // Encadeamento contínuo se a tecla continuar pressionada
             check_continuous_input();
         }
     } else {
@@ -4719,25 +4753,39 @@ static void render_overworld_scene(HDC hdc) {
         DeleteDC(hdcMemMap);
     }
 
-    // 2. Desenha o Sprite do Jogador com interpolação suave em pixels (player_screen_x, player_screen_y)
+    // 2. Desenha o Sprite do Jogador com interpolação suave em pixels (player_screen_x, player_screen_y) e bobbing
     int px = (int)g_ctx.player_screen_x;
-    int py = (int)g_ctx.player_screen_y;
+    int base_py = (int)g_ctx.player_screen_y;
+    int py = base_py + g_ctx.player_bob_offset;
     int g = (g_ctx.player_gender == GENDER_FEMALE) ? 1 : 0;
     int d = (int)g_ctx.player_dir;
     if (d < 0 || d > 3) d = 0;
     int f = g_ctx.player_walk_frame;
     if (f < 0 || f > 2) f = 0;
 
-    HBITMAP hPlayer = g_ctx.player_walk_sprites[g][d][f];
-    int sp_w = g_ctx.player_walk_w[g][d][f];
-    int sp_h = g_ctx.player_walk_h[g][d][f];
+    HBITMAP hPlayer = NULL;
+    int sp_w = 0, sp_h = 0;
+
+    // Se estiver correndo e em movimento, prioriza o sprite autêntico de corrida
+    if (g_ctx.player_moving && g_ctx.is_running && f > 0) {
+        int rf = (f == 2) ? 1 : 0;
+        hPlayer = g_ctx.player_run_sprites[g][d][rf];
+        sp_w = g_ctx.player_run_w[g][d][rf];
+        sp_h = g_ctx.player_run_h[g][d][rf];
+    }
+
+    if (!hPlayer) {
+        hPlayer = g_ctx.player_walk_sprites[g][d][f];
+        sp_w = g_ctx.player_walk_w[g][d][f];
+        sp_h = g_ctx.player_walk_h[g][d][f];
+    }
     if (!hPlayer) {
         hPlayer = g_ctx.player_dir_sprites[d];
         sp_w = g_ctx.player_dir_w[d];
         sp_h = g_ctx.player_dir_h[d];
     }
     if (hPlayer) {
-        draw_contact_shadow(hdc, px + 20, py + 54, 18, 6, 110);
+        draw_contact_shadow(hdc, px + 20, base_py + 54, 18, 6, 110);
         draw_alpha_bitmap(hdc, px, py, 40, 60, hPlayer, sp_w, sp_h);
     }
 
@@ -6134,6 +6182,11 @@ static void init_common_window_and_assets(BattleBackground initial_bg) {
                 g_ctx.player_walk_sprites[g][d][f] = load_png_to_hbitmap(hdcWin, path_buf,
                     &g_ctx.player_walk_w[g][d][f], &g_ctx.player_walk_h[g][d][f]);
             }
+            for (int f = 0; f < 2; f++) {
+                snprintf(path_buf, sizeof(path_buf), "assets/sprites/player_%s_run_%s_%d.png", genders[g], dir_names[d], f + 1);
+                g_ctx.player_run_sprites[g][d][f] = load_png_to_hbitmap(hdcWin, path_buf,
+                    &g_ctx.player_run_w[g][d][f], &g_ctx.player_run_h[g][d][f]);
+            }
         }
         snprintf(path_buf, sizeof(path_buf), "assets/sprites/portrait_%s.png", genders[g]);
         g_ctx.portrait_gender[g] = load_png_to_hbitmap(hdcWin, path_buf,
@@ -6345,6 +6398,9 @@ static void run_main_window_loop(void) {
         for (int d = 0; d < 4; d++) {
             for (int f = 0; f < 3; f++) {
                 if (g_ctx.player_walk_sprites[g][d][f]) DeleteObject(g_ctx.player_walk_sprites[g][d][f]);
+            }
+            for (int f = 0; f < 2; f++) {
+                if (g_ctx.player_run_sprites[g][d][f]) DeleteObject(g_ctx.player_run_sprites[g][d][f]);
             }
         }
         if (g_ctx.portrait_gender[g]) DeleteObject(g_ctx.portrait_gender[g]);
