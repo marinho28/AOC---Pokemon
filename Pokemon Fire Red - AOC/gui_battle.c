@@ -3776,12 +3776,14 @@ static int start_player_step(int dx, int dy, PlayerDir new_dir) {
                   (GetAsyncKeyState('K') & 0x8000);
     g_ctx.is_running = running ? 1 : 0;
 
-    // Caminhada: 12 frames (2 passos naturais de 20px cada)
-    // Corrida: 8 frames (2 passadas rápidas de 20px cada com sprites dinâmicos)
-    g_ctx.max_step_frames = g_ctx.is_running ? 8 : 12;
+    // Cadência autêntica de locomoção humana:
+    // Caminhada: 16 frames por tile (~266ms a 60 FPS, 1 passada completa de 40px por tile)
+    // Corrida: 10 frames por tile (~166ms a 60 FPS, 1 passada enérgica com sprites de corrida)
+    g_ctx.max_step_frames = g_ctx.is_running ? 10 : 16;
 
-    // Alterna a perna líder para este tile
-    g_ctx.walk_anim_cycle = 1 - g_ctx.walk_anim_cycle;
+    // Inicia a passada com o pé correspondente do ciclo (1 ou 2)
+    g_ctx.player_walk_frame = (g_ctx.walk_anim_cycle == 0) ? 1 : 2;
+    g_ctx.player_bob_offset = 0;
 
     return 1;
 }
@@ -3827,35 +3829,28 @@ static void update_overworld_movement(void) {
         g_ctx.player_screen_y = start_py + (target_py - start_py) * t;
 
         if (g_ctx.is_running) {
-            // Corrida: 2 passadas enérgicas de 4 frames cada por tile
-            int mid = g_ctx.max_step_frames / 2;
-            if (g_ctx.move_step_frame <= mid) {
+            // Corrida: 1 passada enérgica e fluida por tile com sprite autêntico de corrida
+            // Frames 0..6 (70% da distância): passada de corrida estendida com impulsão
+            // Frames 2..5: elevação corporal de corrida (bobbing de 2px)
+            // Frames 7..9: pouso/impulsão com pés juntos no centro do tile (frame 0)
+            if (g_ctx.move_step_frame < 7) {
                 g_ctx.player_walk_frame = (g_ctx.walk_anim_cycle == 0) ? 1 : 2;
-                g_ctx.player_bob_offset = (g_ctx.move_step_frame == 1 || g_ctx.move_step_frame == 2) ? 2 : 0;
+                g_ctx.player_bob_offset = (g_ctx.move_step_frame >= 2 && g_ctx.move_step_frame <= 5) ? 2 : 0;
             } else {
-                g_ctx.player_walk_frame = (g_ctx.walk_anim_cycle == 0) ? 2 : 1;
-                g_ctx.player_bob_offset = (g_ctx.move_step_frame == 5 || g_ctx.move_step_frame == 6) ? 2 : 0;
+                g_ctx.player_walk_frame = 0;
+                g_ctx.player_bob_offset = 0;
             }
         } else {
-            // Caminhada: 2 passos fluidos de 6 frames cada por tile (20px por passo)
-            int mid = g_ctx.max_step_frames / 2;
-            if (g_ctx.move_step_frame <= mid) {
-                // Passo 1 (0..20px): pé 1 avança, apoia e passa
-                if (g_ctx.move_step_frame <= 4) {
-                    g_ctx.player_walk_frame = (g_ctx.walk_anim_cycle == 0) ? 1 : 2;
-                } else {
-                    g_ctx.player_walk_frame = 0;
-                }
-                g_ctx.player_bob_offset = (g_ctx.move_step_frame == 2) ? 1 : 0;
+            // Caminhada humana natural: 1 passada fluida por tile (sem trepidação de pernas)
+            // Frames 0..11 (0%..75% da distância): perna avança em passada fluida (frame 1 ou 2)
+            // Frames 4..8: leve elevação natural do tronco no ápice da passada (bobbing 1px)
+            // Frames 12..15 (75%..100%): pé pousa com firmeza no centro do tile de destino (frame 0)
+            if (g_ctx.move_step_frame < 12) {
+                g_ctx.player_walk_frame = (g_ctx.walk_anim_cycle == 0) ? 1 : 2;
+                g_ctx.player_bob_offset = (g_ctx.move_step_frame >= 4 && g_ctx.move_step_frame <= 8) ? 1 : 0;
             } else {
-                // Passo 2 (20..40px): pé 2 avança, apoia e pousa no tile
-                int rem = g_ctx.move_step_frame - mid;
-                if (rem <= 4) {
-                    g_ctx.player_walk_frame = (g_ctx.walk_anim_cycle == 0) ? 2 : 1;
-                } else {
-                    g_ctx.player_walk_frame = 0;
-                }
-                g_ctx.player_bob_offset = (rem == 2) ? 1 : 0;
+                g_ctx.player_walk_frame = 0;
+                g_ctx.player_bob_offset = 0;
             }
         }
 
@@ -3866,6 +3861,10 @@ static void update_overworld_movement(void) {
             sync_player_screen_pos();
             g_ctx.player_walk_frame = 0;
             g_ctx.player_bob_offset = 0;
+            g_ctx.player_moving = 0;
+
+            // Alterna o pé de apoio para o próximo passo (ciclo natural: esquerdo -> direito -> esquerdo)
+            g_ctx.walk_anim_cycle = 1 - g_ctx.walk_anim_cycle;
 
             int triggered = check_overworld_tile_triggers();
             if (triggered) {
