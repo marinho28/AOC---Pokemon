@@ -189,6 +189,8 @@ typedef struct {
     int walk_anim_cycle;        // Alterna entre 0 (perna esquerda) e 1 (perna direita)
     int is_running;             // 1 se estiver correndo com tênis de corrida (Shift/X)
     int player_bob_offset;      // Deslocamento vertical do passo (bobbing 1px/2px)
+    float cam_x;                // Câmera do mundo X (em pixels para interpolação suave)
+    float cam_y;                // Câmera do mundo Y (em pixels para interpolação suave)
 
     // Sprites de Caminhada dos Protagonistas [Gênero 0..1][Direção 0..3][Frame 0..7]
     #define PLAYER_WALK_FRAMES 8
@@ -3476,35 +3478,124 @@ static int is_tall_grass_tile(OverworldMapId map_id, int tx, int ty) {
     return 0;
 }
 
-// Verifica colisão de tiles para cada um dos 6 mapas oficiais (grid 20x15)
+// Obtém o número de colunas do mapa atual (Vila Inicial expandida para 32 colunas)
+static int get_map_cols(OverworldMapId map_id) {
+    if (map_id == MAP_VILA) return 32;
+    return MAP_COLS;
+}
+
+// Obtém o número de linhas do mapa atual (Vila Inicial expandida para 24 linhas)
+static int get_map_rows(OverworldMapId map_id) {
+    if (map_id == MAP_VILA) return 24;
+    return MAP_ROWS;
+}
+
+// Obtém a largura total do mundo em pixels para o mapa
+static int get_map_world_w(OverworldMapId map_id) {
+    return get_map_cols(map_id) * TILE_SIZE;
+}
+
+// Obtém a altura total do mundo em pixels para o mapa
+static int get_map_world_h(OverworldMapId map_id) {
+    return get_map_rows(map_id) * TILE_SIZE;
+}
+
+// Atualiza a posição da câmera para acompanhar o jogador suavemente
+static void update_camera(void) {
+    int world_w = get_map_world_w(g_ctx.current_map);
+    int world_h = get_map_world_h(g_ctx.current_map);
+    if (world_w > WINDOW_WIDTH || world_h > WINDOW_HEIGHT) {
+        float max_cx = (float)(world_w - WINDOW_WIDTH);
+        float max_cy = (float)(world_h - WINDOW_HEIGHT);
+        // Centraliza a visão no jogador com rolagem contínua e suave
+        float target_cx = g_ctx.player_screen_x + 20.0f - ((float)WINDOW_WIDTH / 2.0f);
+        float target_cy = g_ctx.player_screen_y + 30.0f - ((float)WINDOW_HEIGHT / 2.0f);
+        if (target_cx < 0.0f) target_cx = 0.0f;
+        if (target_cx > max_cx) target_cx = max_cx;
+        if (target_cy < 0.0f) target_cy = 0.0f;
+        if (target_cy > max_cy) target_cy = max_cy;
+        g_ctx.cam_x = target_cx;
+        g_ctx.cam_y = target_cy;
+    } else {
+        g_ctx.cam_x = 0.0f;
+        g_ctx.cam_y = 0.0f;
+    }
+}
+
+// Verifica colisão de tiles para cada um dos 6 mapas oficiais
 static int is_tile_walkable(OverworldMapId map_id, int tx, int ty) {
-    if (tx < 0 || tx >= MAP_COLS || ty < 0 || ty >= MAP_ROWS) return 0;
+    int max_cols = get_map_cols(map_id);
+    int max_rows = get_map_rows(map_id);
+    if (tx < 0 || tx >= max_cols || ty < 0 || ty >= max_rows) return 0;
 
     switch (map_id) {
         case MAP_VILA:
-            if (tx == 0 || tx == 19) return 0;
-            if (ty <= 1) return 0;
-            if (ty >= 13 && !(tx == 9 || tx == 10)) return 0;
-            // Casa da Mãe (porta em 5,5)
-            if (tx >= 3 && tx <= 7 && ty >= 3 && ty <= 5) {
-                return (tx == 5 && ty == 5);
+            // 1. Estrada do NORTE (rua de cima): tiles tx 15 e 16 levam ao Bosque Viridian
+            if (ty <= 2) {
+                return (tx == 15 || tx == 16);
             }
-            // Cercas e placa da Casa da Mãe
-            if ((tx == 3 || tx == 4 || tx == 6 || tx == 7 || tx == 8) && ty == 6) return 0;
-            // Laboratório do Professor (porta em 13,5)
-            if (tx >= 11 && tx <= 16 && ty >= 2 && ty <= 5) {
-                return (tx == 13 && ty == 5);
+
+            // 2. Bordas da Floresta (Laterais esquerda e direita)
+            if (tx <= 2)  return 0; // Floresta densa a oeste
+            if (tx >= 29) return 0; // Floresta densa a leste
+
+            // 3. Vegetação e árvores no quadrante norte
+            // Arbusto ao lado da Casa da Mãe:
+            if (tx == 3 && (ty == 7 || ty == 8)) return 0;
+            // Árvore entre a Casa da Mãe e a Estrada Central:
+            if (tx >= 12 && tx <= 14 && ty >= 5 && ty <= 8) return 0;
+            // Árvore e arbustos acima e à esquerda do Laboratório:
+            if (tx == 18 && (ty == 3 || ty == 4)) return 0;
+            if (tx == 19 && ty >= 3 && ty <= 8) return 0;
+
+            // 4. Casa da Mãe (tx 5..11, ty 4..8)
+            if (tx >= 5 && tx <= 11 && ty >= 4 && ty <= 8) {
+                // Porta da Casa da Mãe (tx 8, ty 7..8)
+                return (tx == 8 && (ty == 7 || ty == 8));
             }
-            // Cercas e placa do Laboratório
-            if ((tx == 12 || tx == 15 || tx == 16) && ty == 6) return 0;
-            // Postes, NPC, pedras, arbustos e lago
-            if ((tx == 8 || tx == 11) && ty == 8) return 0;
-            if (tx == 12 && ty == 9) return 0; // NPC
-            if (tx == 2 && ty == 9) return 0;  // Pedra
-            if (tx == 12 && ty == 12) return 0;// Pedra
-            if ((tx == 3 || tx == 4) && ty == 10) return 0; // Arbustos
-            if (tx >= 14 && tx <= 17 && (ty == 10 || ty == 11)) return 0; // Lago
-            if ((tx == 15 || tx == 16) && ty == 12) return 0; // Lago
+            // Cercas da Casa da Mãe na linha 9 (tx 5..7 e tx 9..11)
+            // tx == 8 é a passagem aberta do portão para a estrada
+            if (ty == 9 && ((tx >= 5 && tx <= 7) || (tx >= 9 && tx <= 11))) {
+                return 0;
+            }
+
+            // 5. Laboratório do Prof. Carvalho (tx 20..28, ty 3..8)
+            if (tx >= 20 && tx <= 28 && ty >= 3 && ty <= 8) {
+                // Portas duplas de vidro do Laboratório (tx 23..24, ty 7..8)
+                return ((tx == 23 || tx == 24) && (ty == 7 || ty == 8));
+            }
+            // Cercas do Laboratório na linha 9 (tx 21..22 e tx 26..27)
+            // tx == 23 e 24 é o caminho aberto e direto até as portas de vidro!
+            if (ty == 9 && ((tx >= 21 && tx <= 22) || (tx >= 26 && tx <= 27))) {
+                return 0;
+            }
+
+            // NOTA: As linhas 10 e 11 são a grande estrada horizontal livre!
+            // Conecta a Casa da Mãe, a Estrada do Norte e o Laboratório sem nenhuma barreira invisível.
+
+            // 6. Área do Lago, Píer e Floresta Sul (ty >= 12)
+            // Na linha 12: margem de grama do lago e entrada do píer
+            if (ty == 12) {
+                if (tx <= 3 || tx >= 28) return 0; // Árvores laterais
+                if (tx == 14 || tx == 17) return 0; // Postes de iluminação nas laterais da entrada do píer
+                return 1; // Gramado da margem e entrada do píer (tx 15 e 16)
+            }
+
+            // Da linha 13 em diante (ty >= 13):
+            // O píer de madeira é estritamente nas colunas 15 e 16, seguro do início ao fim (ty 13 até 15)
+            if ((tx == 15 || tx == 16) && (ty >= 13 && ty <= 15)) {
+                return 1; // Deque de madeira do píer sobre a água
+            }
+
+            // TODO o restante a partir da linha 13 é BLOQUEADO:
+            // - Água do lago (impede andar sobre a água)
+            // - Postes e laterais do píer (colunas 14 e 17)
+            // - Rochas grandes e arbustos nas margens
+            // - Floresta densa ao redor e ao sul do lago (impede andar em volta do lago e em cima das árvores)
+            if (ty >= 13) {
+                return 0;
+            }
+
             return 1;
 
         case MAP_CASA:
@@ -3593,6 +3684,7 @@ static void sync_player_screen_pos(void) {
     g_ctx.player_bob_offset = 0;
     g_ctx.player_moving = 0;
     g_ctx.move_step_frame = 0;
+    update_camera();
 }
 
 static int start_player_step(int dx, int dy, PlayerDir new_dir);
@@ -3605,14 +3697,16 @@ static int check_overworld_tile_triggers(void) {
     int nty = g_ctx.player_ty;
 
     if (g_ctx.current_map == MAP_VILA) {
-        if (ntx == 5 && nty == 5) {
+        if (ntx == 8 && (nty == 7 || nty == 8)) {
+            // Porta da Casa da Mãe
             g_ctx.current_map = MAP_CASA;
             g_ctx.player_tx = 9;
             g_ctx.player_ty = 12;
             g_ctx.player_dir = DIR_UP;
             sync_player_screen_pos();
             return 1;
-        } else if (ntx == 13 && nty == 5) {
+        } else if ((ntx == 23 || ntx == 24) && (nty == 7 || nty == 8)) {
+            // Portas duplas de vidro do Laboratório do Prof. Carvalho
             g_ctx.current_map = MAP_LABORATORIO;
             g_ctx.player_tx = 9;
             g_ctx.player_ty = 12;
@@ -3624,17 +3718,18 @@ static int check_overworld_tile_triggers(void) {
                 g_ctx.ovw_sub = OVW_SUB_DIALOG;
             }
             return 1;
-        } else if (nty == 14 && (ntx == 9 || ntx == 10)) {
+        } else if (nty == 0 && (ntx == 15 || ntx == 16)) {
+            // Estrada do NORTE (rua de cima) para o Bosque!
             if (g_ctx.player_state.team_count == 0) {
                 snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
                          "PROF. CARVALHO: Espere! E muito perigoso entrar na grama alta sem um Pokemon! Va ao Laboratorio ao lado e escolha seu primeiro parceiro!");
                 g_ctx.ovw_sub = OVW_SUB_DIALOG;
-                g_ctx.player_ty = 13;
+                g_ctx.player_ty = 1;
                 sync_player_screen_pos();
                 return 1;
             }
             g_ctx.current_map = MAP_BOSQUE;
-            g_ctx.player_tx = ntx;
+            g_ctx.player_tx = 9;
             g_ctx.player_ty = 13;
             g_ctx.player_dir = DIR_UP;
             sync_player_screen_pos();
@@ -3642,18 +3737,20 @@ static int check_overworld_tile_triggers(void) {
         }
     } else if (g_ctx.current_map == MAP_CASA) {
         if (nty == 13 && (ntx == 9 || ntx == 10)) {
+            // Saindo da Casa da Mãe -> surge em frente à porta na Vila
             g_ctx.current_map = MAP_VILA;
-            g_ctx.player_tx = 5;
-            g_ctx.player_ty = 6;
+            g_ctx.player_tx = 8;
+            g_ctx.player_ty = 9;
             g_ctx.player_dir = DIR_DOWN;
             sync_player_screen_pos();
             return 1;
         }
     } else if (g_ctx.current_map == MAP_LABORATORIO) {
         if (nty == 13 && ntx == 9) {
+            // Saindo do Laboratório -> surge em frente às portas de vidro na Vila
             g_ctx.current_map = MAP_VILA;
-            g_ctx.player_tx = 13;
-            g_ctx.player_ty = 6;
+            g_ctx.player_tx = 24;
+            g_ctx.player_ty = 9;
             g_ctx.player_dir = DIR_DOWN;
             sync_player_screen_pos();
             return 1;
@@ -3667,10 +3764,11 @@ static int check_overworld_tile_triggers(void) {
             sync_player_screen_pos();
             return 1;
         } else if (nty == 14 && (ntx == 9 || ntx == 10)) {
+            // Saindo do Bosque pelo Sul -> entra na Vila Inicial pelo Norte (estrada de cima)
             g_ctx.current_map = MAP_VILA;
-            g_ctx.player_tx = ntx;
-            g_ctx.player_ty = 12;
-            g_ctx.player_dir = DIR_UP;
+            g_ctx.player_tx = 15;
+            g_ctx.player_ty = 1;
+            g_ctx.player_dir = DIR_DOWN;
             sync_player_screen_pos();
             return 1;
         }
@@ -3779,9 +3877,9 @@ static int start_player_step(int dx, int dy, PlayerDir new_dir) {
     g_ctx.is_running = running ? 1 : 0;
 
     // Cadência autêntica de locomoção humana com ciclo de 8 poses (4 poses por passo/tile):
-    // Caminhada: 16 frames por tile (~266ms a 60 FPS -> 4 frames por pose)
+    // Caminhada: 12 frames por tile (~200ms a 60 FPS -> 3 frames por pose, ágil e fluida)
     // Corrida: 8 frames por tile (~133ms a 60 FPS -> 2 frames por pose)
-    g_ctx.max_step_frames = g_ctx.is_running ? 8 : 16;
+    g_ctx.max_step_frames = g_ctx.is_running ? 8 : 12;
 
     // Inicia a passada no início do meio-ciclo correspondente (0 para perna esquerda, 4 para perna direita)
     g_ctx.player_walk_frame = (g_ctx.walk_anim_cycle == 0) ? 0 : 4;
@@ -3829,6 +3927,7 @@ static void update_overworld_movement(void) {
 
         g_ctx.player_screen_x = start_px + (target_px - start_px) * t;
         g_ctx.player_screen_y = start_py + (target_py - start_py) * t;
+        update_camera();
 
         // Mapeia o progresso do passo (0..max_step_frames-1) para as 4 poses do meio-ciclo atual:
         // walk_anim_cycle == 0 (passo esquerdo): poses 0, 1, 2, 3
@@ -3893,17 +3992,52 @@ static void trigger_overworld_interaction(void) {
     if (g_ctx.player_dir == DIR_RIGHT) ftx++;
 
     if (g_ctx.current_map == MAP_VILA) {
-        if (ftx == 6 && fty == 6) {
+        if (ftx == 8 && (fty == 7 || fty == 8)) {
+            // Entrar na Casa da Mãe ao interagir com a porta
+            g_ctx.current_map = MAP_CASA;
+            g_ctx.player_tx = 9;
+            g_ctx.player_ty = 12;
+            g_ctx.player_dir = DIR_UP;
+            sync_player_screen_pos();
+            return;
+        } else if ((ftx == 23 || ftx == 24) && (fty == 7 || fty == 8)) {
+            // Entrar no Laboratório ao interagir com as portas de vidro
+            g_ctx.current_map = MAP_LABORATORIO;
+            g_ctx.player_tx = 9;
+            g_ctx.player_ty = 12;
+            g_ctx.player_dir = DIR_UP;
+            sync_player_screen_pos();
+            if (g_ctx.player_state.team_count == 0) {
+                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                         "PROF. CARVALHO: Ah, bem-vindo ao Laboratorio! Venha ate a bancada e fale comigo para escolher seu primeiro Pokemon!");
+                g_ctx.ovw_sub = OVW_SUB_DIALOG;
+            }
+            return;
+        } else if ((ftx == 7 || ftx == 8) && fty == 9) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
                      "PLACA: Casa da Mae - Entre pela porta para descansar e recuperar o HP e PP do seu time!");
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
-        } else if (ftx == 12 && fty == 6) {
+        } else if ((ftx == 22 || ftx == 23) && fty == 9) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
                      "PLACA: Laboratorio Pokemon do Prof. Carvalho - Pesquisa das 10 Criaturas Oficiais AOC.");
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
-        } else if (abs(g_ctx.player_tx - 12) + abs(g_ctx.player_ty - 9) <= 1) {
+        } else if (abs(g_ctx.player_tx - 17) + abs(g_ctx.player_ty - 10) <= 1) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "MORADOR: Siga pela estrada ao SUL para entrar no Bosque! La voce encontra criaturas selvagens e chega na Cidade!");
+                     "MORADOR: Siga pela estrada ao NORTE para entrar no Bosque! La voce encontra criaturas selvagens e chega na Cidade!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if ((g_ctx.player_ty == 12 && fty >= 13 && ftx >= 4 && ftx <= 27) ||
+                   (g_ctx.player_ty >= 12 && g_ctx.player_ty <= 15 && (g_ctx.player_tx == 15 || g_ctx.player_tx == 16) &&
+                    (fty >= 16 || ftx <= 14 || ftx >= 17))) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "LAGO DA VILA: As aguas calmas e cristalinas refletem o ceu azul. Pequenas criaturas aquaticas descansam sobre as vitorias-regias.");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (ftx == 21 && (fty == 7 || fty == 8)) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "JANELA DO LABORATORIO: Da para ver os computadores e instrumentos de analise do Prof. Carvalho!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (ftx == 26 && (fty == 7 || fty == 8)) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "JANELA DO LABORATORIO: Diversas pocoes, antidotos e livros de biologia estao organizados nas prateleiras.");
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
         }
     } else if (g_ctx.current_map == MAP_CASA) {
@@ -4724,21 +4858,23 @@ static void render_starter_select(HDC hdc) {
 
 // Renderiza o Mapa 2D (Overworld), Jogador, Barra Superior e Modais (Centro Pokémon / Equipe / Diálogo)
 static void render_overworld_scene(HDC hdc) {
-    // 1. Desenha o mapa atual (escalado para 800x600 -> 20x15 tiles de 40x40)
+    // 1. Desenha o mapa atual (com suporte a câmera de rolagem quando o mapa for maior que a tela)
     HBITMAP hMap = g_ctx.map_bitmaps[g_ctx.current_map];
     if (hMap) {
+        int world_w = get_map_world_w(g_ctx.current_map);
+        int world_h = get_map_world_h(g_ctx.current_map);
         HDC hdcMemMap = CreateCompatibleDC(hdc);
         HGDIOBJ oldBmp = SelectObject(hdcMemMap, hMap);
         SetStretchBltMode(hdc, COLORONCOLOR);
-        StretchBlt(hdc, 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT,
+        StretchBlt(hdc, -(int)g_ctx.cam_x, -(int)g_ctx.cam_y, world_w, world_h,
                    hdcMemMap, 0, 0, g_ctx.map_w[g_ctx.current_map], g_ctx.map_h[g_ctx.current_map], SRCCOPY);
         SelectObject(hdcMemMap, oldBmp);
         DeleteDC(hdcMemMap);
     }
 
-    // 2. Desenha o Sprite do Jogador com interpolação suave em pixels (player_screen_x, player_screen_y) e bobbing
-    int px = (int)g_ctx.player_screen_x;
-    int base_py = (int)g_ctx.player_screen_y;
+    // 2. Desenha o Sprite do Jogador com interpolação suave em pixels (player_screen_x, player_screen_y), bobbing e câmera
+    int px = (int)(g_ctx.player_screen_x - g_ctx.cam_x);
+    int base_py = (int)(g_ctx.player_screen_y - g_ctx.cam_y);
     int py = base_py + g_ctx.player_bob_offset;
     int g = (g_ctx.player_gender == GENDER_FEMALE) ? 1 : 0;
     int d = (int)g_ctx.player_dir;
@@ -6477,7 +6613,7 @@ void run_gui_game(void) {
     g_ctx.standalone_battle = 0;
     g_ctx.game_started = 0;
     g_ctx.current_map = MAP_VILA;
-    g_ctx.player_tx = 10;
+    g_ctx.player_tx = 15;
     g_ctx.player_ty = 10;
     g_ctx.player_dir = DIR_DOWN;
     sync_player_screen_pos();

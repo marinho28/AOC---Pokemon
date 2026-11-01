@@ -114,10 +114,11 @@ function frameDiffRatio(imgA, imgB) {
     return union > 0 ? diff / union : 0;
 }
 
-function verifyDirection(dir) {
+function verifyDirection(dir, genderFilter = null) {
     const errors = [];
     const loaded = {};
-    for (const g of ['m', 'f']) {
+    const genders = genderFilter ? [genderFilter] : ['m', 'f'];
+    for (const g of genders) {
         for (const mode of ['walk', 'run']) {
             const seq = [];
             for (let f = 0; f < 8; f++) {
@@ -230,11 +231,12 @@ function verifyDirection(dir) {
 
 if (require.main === module) {
     const dir = process.argv[2];
+    const gender = process.argv[3];
     if (!dir) {
-        console.error('Usage: node verify_dir.js <up|down|left|right>');
+        console.error('Usage: node verify_dir.js <up|down|left|right> [m|f]');
         process.exit(1);
     }
-    verifyDirection(dir);
+    verifyDirection(dir, gender);
 }
 
 module.exports = { verifyDirection };

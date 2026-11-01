@@ -1,27 +1,23 @@
-// Generate South (down — Sul / Frente) 8-Pose Walk & 8-Pose Run Sprites for Bruno (m) and Bianca (f)
-const path = require('path');
+// South (down — Eixo S / Frente) 8-Pose Walk & 8-Pose Run Sprite Generator for Bruno (m) and Bianca (f)
 const {
-    OUT_DIR,
     createEmpty,
     cleanConnectedComponents,
     reinforceOutline,
     loadCleanRef,
     warpRegion,
-    save
+    saveBoth
 } = require('./shared_rig');
 
 function isHead(x, y) {
     return y <= 118;
 }
 
-// Left Arm & Hand: includes hand inner outline at y=214..250 (x < 61) and sleeve at y=140..214 (x < 57)
 function isLeftArm(x, y) {
     if (y < 138 || y > 252) return false;
     const xBound = (y >= 214) ? 61 : 57;
     return x < xBound;
 }
 
-// Right Arm & Hand: includes hand inner outline at y=214..250 (x > 140) and sleeve at y=140..214 (x > 144)
 function isRightArm(x, y) {
     if (y < 138 || y > 252) return false;
     const xBound = (y >= 214) ? 140 : 144;
@@ -133,7 +129,6 @@ function renderPose(base, pose) {
         );
     };
 
-    // Draw Torso first so arms & hands stay cleanly whole on the sides without torso corner clipping
     warpRegion(
         base, dst,
         (x, y) => isTorso(x, y),
@@ -149,7 +144,6 @@ function renderPose(base, pose) {
     drawLeftArm();
     drawRightArm();
 
-    // Draw Head, Hair & Face on top
     warpRegion(
         base, dst,
         (x, y) => isHead(x, y),
@@ -163,29 +157,33 @@ function renderPose(base, pose) {
     return dst;
 }
 
+// 8 Walk Poses (walk_down_0..7): Both legs actively alternate forward/down (+3px) and backward/up (-11px)
 const WALK_POSES = [
-    // Half-cycle 1 (0..3 — Left leg stepping forward/down, Right leg lifting/receding):
+    // Pose 0: Passing / Neutral 1
     {
         bobY: 0,
         leftLeg:  { scaleY: 1.00, dy: 0,   dx: 0, shade: 1.00 },
-        rightLeg: { scaleY: 0.94, dy: -4,  dx: 0, shade: 0.94 },
+        rightLeg: { scaleY: 0.93, dy: -5,  dx: 0, shade: 0.93 },
         leftArm:  { scaleY: 0.96, dy: -3,  dx: 0, shade: 0.95 },
         rightArm: { scaleY: 1.03, dy: +3,  dx: 0, shade: 1.02 }
     },
+    // Pose 1: Contact / Stride 1 (Left leg advances forward/down, Right leg recedes up/back)
     {
         bobY: +2,
-        leftLeg:  { scaleY: 1.01, dy: +1,  dx: 0, shade: 1.02 },
-        rightLeg: { scaleY: 0.86, dy: -10, dx: 0, shade: 0.88 },
-        leftArm:  { scaleY: 0.92, dy: -6,  dx: 0, shade: 0.92 },
-        rightArm: { scaleY: 1.05, dy: +5,  dx: 0, shade: 1.04 }
+        leftLeg:  { scaleY: 1.03, dy: +2,  dx: 0, shade: 1.04 },
+        rightLeg: { scaleY: 0.85, dy: -11, dx: 0, shade: 0.86 },
+        leftArm:  { scaleY: 0.91, dy: -7,  dx: 0, shade: 0.91 },
+        rightArm: { scaleY: 1.06, dy: +6,  dx: 0, shade: 1.04 }
     },
+    // Pose 2: Peak Stride 1
     {
         bobY: +1,
-        leftLeg:  { scaleY: 1.00, dy: 0,   dx: 0, shade: 1.00 },
-        rightLeg: { scaleY: 0.90, dy: -7,  dx: 0, shade: 0.91 },
-        leftArm:  { scaleY: 0.95, dy: -4,  dx: 0, shade: 0.95 },
-        rightArm: { scaleY: 1.03, dy: +3,  dx: 0, shade: 1.02 }
+        leftLeg:  { scaleY: 1.01, dy: +1,  dx: 0, shade: 1.02 },
+        rightLeg: { scaleY: 0.89, dy: -8,  dx: 0, shade: 0.90 },
+        leftArm:  { scaleY: 0.94, dy: -4,  dx: 0, shade: 0.94 },
+        rightArm: { scaleY: 1.04, dy: +4,  dx: 0, shade: 1.02 }
     },
+    // Pose 3: High Point / Transition 1
     {
         bobY: -2,
         leftLeg:  { scaleY: 0.96, dy: -3,  dx: 0, shade: 0.96 },
@@ -193,28 +191,31 @@ const WALK_POSES = [
         leftArm:  { scaleY: 0.98, dy: -1,  dx: 0, shade: 0.99 },
         rightArm: { scaleY: 1.01, dy: +1,  dx: 0, shade: 1.01 }
     },
-    // Half-cycle 2 (4..7 — Right leg stepping forward/down, Left leg lifting/receding):
+    // Pose 4: Passing / Neutral 2
     {
         bobY: 0,
-        leftLeg:  { scaleY: 0.94, dy: -4,  dx: 0, shade: 0.94 },
+        leftLeg:  { scaleY: 0.93, dy: -5,  dx: 0, shade: 0.93 },
         rightLeg: { scaleY: 1.00, dy: 0,   dx: 0, shade: 1.00 },
         leftArm:  { scaleY: 1.03, dy: +3,  dx: 0, shade: 1.02 },
         rightArm: { scaleY: 0.96, dy: -3,  dx: 0, shade: 0.95 }
     },
+    // Pose 5: Contact / Stride 2 (Right leg advances forward/down, Left leg recedes up/back)
     {
         bobY: +2,
-        leftLeg:  { scaleY: 0.86, dy: -10, dx: 0, shade: 0.88 },
-        rightLeg: { scaleY: 1.01, dy: +1,  dx: 0, shade: 1.02 },
-        leftArm:  { scaleY: 1.05, dy: +5,  dx: 0, shade: 1.04 },
-        rightArm: { scaleY: 0.92, dy: -6,  dx: 0, shade: 0.92 }
+        leftLeg:  { scaleY: 0.85, dy: -11, dx: 0, shade: 0.86 },
+        rightLeg: { scaleY: 1.03, dy: +2,  dx: 0, shade: 1.04 },
+        leftArm:  { scaleY: 1.06, dy: +6,  dx: 0, shade: 1.04 },
+        rightArm: { scaleY: 0.91, dy: -7,  dx: 0, shade: 0.91 }
     },
+    // Pose 6: Peak Stride 2
     {
         bobY: +1,
-        leftLeg:  { scaleY: 0.90, dy: -7,  dx: 0, shade: 0.91 },
-        rightLeg: { scaleY: 1.00, dy: 0,   dx: 0, shade: 1.00 },
-        leftArm:  { scaleY: 1.03, dy: +3,  dx: 0, shade: 1.02 },
-        rightArm: { scaleY: 0.95, dy: -4,  dx: 0, shade: 0.95 }
+        leftLeg:  { scaleY: 0.89, dy: -8,  dx: 0, shade: 0.90 },
+        rightLeg: { scaleY: 1.01, dy: +1,  dx: 0, shade: 1.02 },
+        leftArm:  { scaleY: 1.04, dy: +4,  dx: 0, shade: 1.02 },
+        rightArm: { scaleY: 0.94, dy: -4,  dx: 0, shade: 0.94 }
     },
+    // Pose 7: High Point / Transition 2
     {
         bobY: -2,
         leftLeg:  { scaleY: 0.98, dy: -1,  dx: 0, shade: 0.98 },
@@ -224,63 +225,69 @@ const WALK_POSES = [
     }
 ];
 
-// 8 Run Poses (run_down_0..7) with smooth temporal transitions (<50% pixel diff between adjacent poses)
+// 8 Run Poses (run_down_0..7): Dynamic forward lean, pumping arms, high knee lift & aerial flight at 3 & 7
 const RUN_POSES = [
-    // Half-cycle 1 (0..3 — Left leg planted, Right leg high knee lift)
+    // Pose 0: Left Drive Entry
     {
         bobY: 0, headDy: +3, headDx: 0, torsoScaleY: 0.97, torsoDx: 0,
-        leftLeg:  { scaleY: 1.01, dy: 0,   dx: -1, shade: 1.02 },
-        rightLeg: { scaleY: 0.84, dy: -11, dx: +2, shade: 0.88 },
+        leftLeg:  { scaleY: 1.02, dy: +1,  dx: -1, shade: 1.02 },
+        rightLeg: { scaleY: 0.83, dy: -11, dx: +2, shade: 0.86 },
         leftArm:  { scaleY: 0.90, dy: -8,  dx: -2, shade: 0.92 },
         rightArm: { scaleY: 1.05, dy: +5,  dx: +2, shade: 1.04 }
     },
+    // Pose 1: Left Full Drive / Right High Knee Peak
     {
         bobY: +1, headDy: +3, headDx: 0, torsoScaleY: 0.97, torsoDx: 0,
-        leftLeg:  { scaleY: 1.02, dy: +1,  dx: -1, shade: 1.04 },
-        rightLeg: { scaleY: 0.76, dy: -15, dx: +2, shade: 0.84 },
+        leftLeg:  { scaleY: 1.03, dy: +2,  dx: -1, shade: 1.04 },
+        rightLeg: { scaleY: 0.75, dy: -16, dx: +2, shade: 0.82 },
         leftArm:  { scaleY: 0.86, dy: -11, dx: -3, shade: 0.88 },
         rightArm: { scaleY: 1.07, dy: +7,  dx: +3, shade: 1.06 }
     },
+    // Pose 2: Left Push-Off
     {
         bobY: 0, headDy: +3, headDx: 0, torsoScaleY: 0.97, torsoDx: 0,
         leftLeg:  { scaleY: 1.00, dy: 0,   dx: 0,  shade: 1.01 },
-        rightLeg: { scaleY: 0.82, dy: -12, dx: +2, shade: 0.88 },
+        rightLeg: { scaleY: 0.81, dy: -12, dx: +2, shade: 0.87 },
         leftArm:  { scaleY: 0.91, dy: -7,  dx: -2, shade: 0.93 },
         rightArm: { scaleY: 1.04, dy: +4,  dx: +2, shade: 1.03 }
     },
+    // Pose 3: Aerial Flight Phase 1 (both feet off ground)
     {
         bobY: -1, headDy: +3, headDx: 0, torsoScaleY: 0.97, torsoDx: 0,
-        leftLeg:  { scaleY: 0.93, dy: -5,  dx: 0,  shade: 0.95 },
-        rightLeg: { scaleY: 0.95, dy: -3,  dx: +1, shade: 0.97 },
+        leftLeg:  { scaleY: 0.90, dy: -7,  dx: 0,  shade: 0.94 },
+        rightLeg: { scaleY: 0.93, dy: -5,  dx: +1, shade: 0.96 },
         leftArm:  { scaleY: 0.97, dy: -2,  dx: -1, shade: 0.97 },
         rightArm: { scaleY: 1.01, dy: +1,  dx: +1, shade: 1.00 }
     },
-    // Half-cycle 2 (4..7 — Right leg planted, Left leg high knee lift)
+    // Pose 4: Right Drive Entry
     {
         bobY: 0, headDy: +3, headDx: 0, torsoScaleY: 0.97, torsoDx: 0,
-        leftLeg:  { scaleY: 0.84, dy: -11, dx: -2, shade: 0.88 },
-        rightLeg: { scaleY: 1.01, dy: 0,   dx: +1, shade: 1.02 },
+        leftLeg:  { scaleY: 0.83, dy: -11, dx: -2, shade: 0.86 },
+        rightLeg: { scaleY: 1.02, dy: +1,  dx: +1, shade: 1.02 },
         leftArm:  { scaleY: 1.05, dy: +5,  dx: -2, shade: 1.04 },
         rightArm: { scaleY: 0.90, dy: -8,  dx: +2, shade: 0.92 }
     },
+    // Pose 5: Right Full Drive / Left High Knee Peak
     {
         bobY: +1, headDy: +3, headDx: 0, torsoScaleY: 0.97, torsoDx: 0,
-        leftLeg:  { scaleY: 0.76, dy: -15, dx: -2, shade: 0.84 },
-        rightLeg: { scaleY: 1.02, dy: +1,  dx: +1, shade: 1.04 },
+        leftLeg:  { scaleY: 0.75, dy: -16, dx: -2, shade: 0.82 },
+        rightLeg: { scaleY: 1.03, dy: +2,  dx: +1, shade: 1.04 },
         leftArm:  { scaleY: 1.07, dy: +7,  dx: -3, shade: 1.06 },
         rightArm: { scaleY: 0.86, dy: -11, dx: +3, shade: 0.88 }
     },
+    // Pose 6: Right Push-Off
     {
         bobY: 0, headDy: +3, headDx: 0, torsoScaleY: 0.97, torsoDx: 0,
-        leftLeg:  { scaleY: 0.82, dy: -12, dx: -2, shade: 0.88 },
+        leftLeg:  { scaleY: 0.81, dy: -12, dx: -2, shade: 0.87 },
         rightLeg: { scaleY: 1.00, dy: 0,   dx: 0,  shade: 1.01 },
         leftArm:  { scaleY: 1.04, dy: +4,  dx: -2, shade: 1.03 },
         rightArm: { scaleY: 0.91, dy: -7,  dx: +2, shade: 0.93 }
     },
+    // Pose 7: Aerial Flight Phase 2 (both feet off ground)
     {
         bobY: -1, headDy: +3, headDx: 0, torsoScaleY: 0.97, torsoDx: 0,
-        leftLeg:  { scaleY: 0.95, dy: -3,  dx: -1, shade: 0.97 },
-        rightLeg: { scaleY: 0.93, dy: -5,  dx: 0,  shade: 0.95 },
+        leftLeg:  { scaleY: 0.93, dy: -5,  dx: -1, shade: 0.96 },
+        rightLeg: { scaleY: 0.90, dy: -7,  dx: 0,  shade: 0.94 },
         leftArm:  { scaleY: 1.01, dy: +1,  dx: -1, shade: 1.00 },
         rightArm: { scaleY: 0.97, dy: -2,  dx: +1, shade: 0.97 }
     }
@@ -293,23 +300,22 @@ function generateDownAll() {
         const walkFrames = [];
         for (let i = 0; i < 8; i++) {
             const img = renderPose(base, WALK_POSES[i]);
-            const fname = `player_${gender}_walk_down_${i}.png`;
-            save(path.join(OUT_DIR, fname), img);
+            saveBoth(`player_${gender}_walk_down_${i}.png`, img);
             walkFrames.push(img);
         }
 
         const runFrames = [];
         for (let i = 0; i < 8; i++) {
             const img = renderPose(base, RUN_POSES[i]);
-            const fname = `player_${gender}_run_down_${i}.png`;
-            save(path.join(OUT_DIR, fname), img);
+            saveBoth(`player_${gender}_run_down_${i}.png`, img);
             runFrames.push(img);
         }
 
-        // Legacy compatibility files in out/:
-        save(path.join(OUT_DIR, `player_${gender}_down_0.png`), walkFrames[0]);
-        save(path.join(OUT_DIR, `player_${gender}_down_1.png`), walkFrames[1]);
-        save(path.join(OUT_DIR, `player_${gender}_down_2.png`), walkFrames[5]);
+        saveBoth(`player_${gender}_down_0.png`, walkFrames[0]);
+        saveBoth(`player_${gender}_down_1.png`, walkFrames[1]);
+        saveBoth(`player_${gender}_down_2.png`, walkFrames[5]);
+        saveBoth(`player_${gender}_run_down_1.png`, runFrames[1]);
+        saveBoth(`player_${gender}_run_down_2.png`, runFrames[5]);
     }
     console.log('[GEN_DOWN] Generated 32 8-pose walk/run down sprites + legacy down sprites for m and f.');
 }

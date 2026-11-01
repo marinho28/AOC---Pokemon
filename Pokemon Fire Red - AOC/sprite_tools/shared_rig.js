@@ -5,7 +5,9 @@ const { decodePng, save } = require('./png');
 
 const REF_DIR = path.join(__dirname, 'ref');
 const OUT_DIR = path.join(__dirname, 'out');
+const ASSETS_DIR = path.join(__dirname, '..', 'assets', 'sprites');
 if (!fs.existsSync(OUT_DIR)) fs.mkdirSync(OUT_DIR, { recursive: true });
+if (!fs.existsSync(ASSETS_DIR)) fs.mkdirSync(ASSETS_DIR, { recursive: true });
 
 function cloneImg(img) {
     return { w: img.w, h: img.h, data: Buffer.from(img.data) };
@@ -41,7 +43,6 @@ function blendPx(dst, x, y, r, g, b, a = 255, shade = 1.0) {
     setPx(dst, x, y, sr, sg, sb, 255);
 }
 
-// Mirror an image horizontally
 function flipHorizontal(img) {
     const out = createEmpty(img.w, img.h);
     for (let y = 0; y < img.h; y++) {
@@ -57,8 +58,6 @@ function flipHorizontal(img) {
     return out;
 }
 
-// Clean up any isolated floating speckle pixels (< minSize connected pixels)
-// and connect 1-2px gaps if needed so the sprite is a single solid component
 function cleanConnectedComponents(img, minSize = 25) {
     const w = img.w, h = img.h;
     const vis = new Int32Array(w * h);
@@ -97,17 +96,14 @@ function cleanConnectedComponents(img, minSize = 25) {
     if (comps.length <= 1) return img;
     comps.sort((a, b) => b.pixels.length - a.pixels.length);
     const mainComp = comps[0];
-    const mainSet = new Set(mainComp.pixels.map(([x, y]) => y * w + x));
 
     for (let i = 1; i < comps.length; i++) {
         const c = comps[i];
         if (c.pixels.length < minSize) {
-            // Remove tiny floating speckle
             for (const [x, y] of c.pixels) {
                 img.data[(y * w + x) * 4 + 3] = 0;
             }
         } else {
-            // Bridge larger component (e.g. a hand or shoe close to body) to nearest pixel of mainComp
             let bestDist = Infinity, bestA = null, bestB = null;
             for (const [ax, ay] of c.pixels) {
                 for (const [bx, by] of mainComp.pixels) {
@@ -135,7 +131,6 @@ function cleanConnectedComponents(img, minSize = 25) {
                     }
                 }
             } else {
-                // Far floating artifact -> remove
                 for (const [x, y] of c.pixels) {
                     img.data[(y * w + x) * 4 + 3] = 0;
                 }
@@ -145,7 +140,6 @@ function cleanConnectedComponents(img, minSize = 25) {
     return img;
 }
 
-// Ensure 1px dark outline around any exposed interior pixels created during warping
 function reinforceOutline(img) {
     const w = img.w, h = img.h;
     const toOutline = [];
@@ -153,7 +147,6 @@ function reinforceOutline(img) {
         for (let x = 1; x < w - 1; x++) {
             const idx = (y * w + x) * 4;
             if (img.data[idx + 3] >= 128) continue;
-            // Check if adjacent to a non-outline opaque pixel
             let touchesInterior = false;
             const dirs = [[-1,0],[1,0],[0,-1],[0,1]];
             for (const [dx, dy] of dirs) {
@@ -175,19 +168,16 @@ function reinforceOutline(img) {
     return img;
 }
 
-// Load and clean base reference sprites for m and f
 function loadCleanRef(gender, dir) {
     if (dir === 'up') {
         const raw = decodePng(path.join(REF_DIR, `player_${gender}_up_0.png`));
         const fClean = decodePng(path.join(REF_DIR, `player_f_up_0.png`));
         const out = createEmpty(raw.w, raw.h);
-        // Shift down by +46px so feet sit at y ~ 306 (matching down/left/right!)
         const yShift = 46;
         for (let y = 0; y < raw.h; y++) {
             for (let x = 0; x < raw.w; x++) {
                 const i = (y * raw.w + x) * 4;
                 if (raw.data[i + 3] < 128) continue;
-                // For m_up_0, use f_up_0's clean mask below y=188 to strip the unremoved dark background/shadow
                 if (gender === 'm' && y >= 188 && fClean.data[i + 3] < 128) continue;
                 const ny = y + yShift;
                 if (ny < out.h) {
@@ -202,21 +192,17 @@ function loadCleanRef(gender, dir) {
         return cleanConnectedComponents(cloneImg(raw));
     }
     if (dir === 'left') {
-        // Use left_1 because left_0 has the broken horizontal seam at y=200!
         const raw = decodePng(path.join(REF_DIR, `player_${gender}_left_1.png`));
         return cleanConnectedComponents(cloneImg(raw));
     }
     if (dir === 'right') {
-        // Use right_1 (or flipped left_1) because right_0 has the broken horizontal seam at y=200!
         const raw = decodePng(path.join(REF_DIR, `player_${gender}_right_1.png`));
         return cleanConnectedComponents(cloneImg(raw));
     }
     throw new Error('Unknown dir: ' + dir);
 }
 
-// Blit a rectangular/masked region with smooth vertical & horizontal scaling/displacement
 function warpRegion(src, dst, filterFn, mapFn, shade = 1.0) {
-    // Inverse mapping or dense forward splatting (2x2 supersampled to avoid holes)
     const w = src.w, h = src.h;
     for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
@@ -226,16 +212,21 @@ function warpRegion(src, dst, filterFn, mapFn, shade = 1.0) {
             const [nx, ny] = mapFn(x, y);
             const r = src.data[i], g = src.data[i+1], b = src.data[i+2];
             blendPx(dst, Math.round(nx), Math.round(ny), r, g, b, 255, shade);
-            // Fill subpixel neighbors if stretched to prevent 1px gaps
             blendPx(dst, Math.floor(nx), Math.round(ny), r, g, b, 255, shade);
             blendPx(dst, Math.round(nx), Math.floor(ny), r, g, b, 255, shade);
         }
     }
 }
 
+function saveBoth(fname, img) {
+    save(path.join(OUT_DIR, fname), img);
+    save(path.join(ASSETS_DIR, fname), img);
+}
+
 module.exports = {
     REF_DIR,
     OUT_DIR,
+    ASSETS_DIR,
     cloneImg,
     createEmpty,
     getPx,
@@ -247,5 +238,6 @@ module.exports = {
     loadCleanRef,
     warpRegion,
     save,
+    saveBoth,
     decodePng
 };
