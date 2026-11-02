@@ -192,6 +192,10 @@ typedef struct {
     float cam_x;                // Câmera do mundo X (em pixels para interpolação suave)
     float cam_y;                // Câmera do mundo Y (em pixels para interpolação suave)
 
+    // Sprites de Parado (Idle) dos Protagonistas [Gênero 0..1][Direção 0..3]
+    HBITMAP player_idle_sprites[2][4];
+    int player_idle_w[2][4], player_idle_h[2][4];
+
     // Sprites de Caminhada dos Protagonistas [Gênero 0..1][Direção 0..3][Frame 0..7]
     #define PLAYER_WALK_FRAMES 8
     #define PLAYER_RUN_FRAMES  8
@@ -441,7 +445,30 @@ static HBITMAP load_png_to_hbitmap(HDC hdc, const char* filepath, int* out_w, in
 
 static void draw_alpha_bitmap(HDC hdcDest, int destX, int destY, int destW, int destH, 
                               HBITMAP hbmSrc, int srcW, int srcH) {
-    if (!hbmSrc) return;
+    if (!hbmSrc || destW <= 0 || destH <= 0 || srcW <= 0 || srcH <= 0) return;
+
+    int srcX = 0;
+    int srcY = 0;
+
+    if (destX < 0) {
+        int clip = -destX;
+        if (clip >= destW) return;
+        int srcClip = (int)((long long)clip * srcW / destW);
+        srcX += srcClip;
+        srcW -= srcClip;
+        destW -= clip;
+        destX = 0;
+    }
+    if (destY < 0) {
+        int clip = -destY;
+        if (clip >= destH) return;
+        int srcClip = (int)((long long)clip * srcH / destH);
+        srcY += srcClip;
+        srcH -= srcClip;
+        destH -= clip;
+        destY = 0;
+    }
+    if (destW <= 0 || destH <= 0 || srcW <= 0 || srcH <= 0) return;
 
     HDC hdcMem = CreateCompatibleDC(hdcDest);
     HGDIOBJ oldBmp = SelectObject(hdcMem, hbmSrc);
@@ -452,7 +479,7 @@ static void draw_alpha_bitmap(HDC hdcDest, int destX, int destY, int destW, int 
     bf.SourceConstantAlpha = 255;
     bf.AlphaFormat = AC_SRC_ALPHA;
 
-    AlphaBlend(hdcDest, destX, destY, destW, destH, hdcMem, 0, 0, srcW, srcH, bf);
+    AlphaBlend(hdcDest, destX, destY, destW, destH, hdcMem, srcX, srcY, srcW, srcH, bf);
 
     SelectObject(hdcMem, oldBmp);
     DeleteDC(hdcMem);
@@ -461,8 +488,31 @@ static void draw_alpha_bitmap(HDC hdcDest, int destX, int destY, int destW, int 
 // Renderiza bitmap 32-bit com controle fino de opacidade global
 static void draw_alpha_bitmap_with_opacity(HDC hdcDest, int destX, int destY, int destW, int destH, 
                                           HBITMAP hbmSrc, int srcW, int srcH, int alpha) {
-    if (!hbmSrc || alpha <= 0 || destW <= 0 || destH <= 0) return;
+    if (!hbmSrc || alpha <= 0 || destW <= 0 || destH <= 0 || srcW <= 0 || srcH <= 0) return;
     if (alpha > 255) alpha = 255;
+
+    int srcX = 0;
+    int srcY = 0;
+
+    if (destX < 0) {
+        int clip = -destX;
+        if (clip >= destW) return;
+        int srcClip = (int)((long long)clip * srcW / destW);
+        srcX += srcClip;
+        srcW -= srcClip;
+        destW -= clip;
+        destX = 0;
+    }
+    if (destY < 0) {
+        int clip = -destY;
+        if (clip >= destH) return;
+        int srcClip = (int)((long long)clip * srcH / destH);
+        srcY += srcClip;
+        srcH -= srcClip;
+        destH -= clip;
+        destY = 0;
+    }
+    if (destW <= 0 || destH <= 0 || srcW <= 0 || srcH <= 0) return;
 
     HDC hdcMem = CreateCompatibleDC(hdcDest);
     HGDIOBJ oldBmp = SelectObject(hdcMem, hbmSrc);
@@ -473,7 +523,7 @@ static void draw_alpha_bitmap_with_opacity(HDC hdcDest, int destX, int destY, in
     bf.SourceConstantAlpha = (BYTE)alpha;
     bf.AlphaFormat = AC_SRC_ALPHA;
 
-    AlphaBlend(hdcDest, destX, destY, destW, destH, hdcMem, 0, 0, srcW, srcH, bf);
+    AlphaBlend(hdcDest, destX, destY, destW, destH, hdcMem, srcX, srcY, srcW, srcH, bf);
 
     SelectObject(hdcMem, oldBmp);
     DeleteDC(hdcMem);
@@ -3500,10 +3550,17 @@ static int get_map_world_h(OverworldMapId map_id) {
     return get_map_rows(map_id) * TILE_SIZE;
 }
 
-// Atualiza a posição da câmera para acompanhar o jogador suavemente
+// Atualiza a posição da câmera para acompanhar o jogador suavemente com margem de segurança no topo
 static void update_camera(void) {
     int world_w = get_map_world_w(g_ctx.current_map);
     int world_h = get_map_world_h(g_ctx.current_map);
+
+    // Margem superior dinâmica para acomodar a cabeça do personagem (altura 68px)
+    // na linha 0 sem que destY fique negativo em draw_alpha_bitmap.
+    // O topo do sprite fica em player_screen_y - cam_y - 8.
+    // Quando ty = 0, player_screen_y = -16px. Com min_cy = -32.0f, draw_y >= 8px sempre.
+    float min_cy = -32.0f;
+
     if (world_w > WINDOW_WIDTH || world_h > WINDOW_HEIGHT) {
         float max_cx = (float)(world_w - WINDOW_WIDTH);
         float max_cy = (float)(world_h - WINDOW_HEIGHT);
@@ -3512,13 +3569,30 @@ static void update_camera(void) {
         float target_cy = g_ctx.player_screen_y + 30.0f - ((float)WINDOW_HEIGHT / 2.0f);
         if (target_cx < 0.0f) target_cx = 0.0f;
         if (target_cx > max_cx) target_cx = max_cx;
-        if (target_cy < 0.0f) target_cy = 0.0f;
+        if (target_cy < min_cy) target_cy = min_cy;
         if (target_cy > max_cy) target_cy = max_cy;
         g_ctx.cam_x = target_cx;
         g_ctx.cam_y = target_cy;
     } else {
         g_ctx.cam_x = 0.0f;
-        g_ctx.cam_y = 0.0f;
+        // Para mapas que cabem na tela (600px de altura), caso o jogador suba para a linha 0,
+        // ajusta a câmera suavemente até min_cy para que a cabeça nunca seja fatiada
+        if (g_ctx.player_screen_y < 16.0f) {
+            float offset = g_ctx.player_screen_y - 16.0f;
+            if (offset < min_cy) offset = min_cy;
+            g_ctx.cam_y = offset;
+        } else {
+            g_ctx.cam_y = 0.0f;
+        }
+    }
+
+    // Margem superior dinâmica absoluta: garante que draw_y seja sempre >= 8px
+    // em qualquer mapa e sob qualquer offset de movimento/bobbing.
+    // draw_y = player_screen_y - cam_y + player_bob_offset - 8
+    // Para que draw_y >= 8, cam_y deve ser <= player_screen_y + player_bob_offset - 16
+    float max_allowed_cam_y = g_ctx.player_screen_y + (float)g_ctx.player_bob_offset - 16.0f;
+    if (g_ctx.cam_y > max_allowed_cam_y) {
+        g_ctx.cam_y = max_allowed_cam_y;
     }
 }
 
@@ -3531,7 +3605,8 @@ static int is_tile_walkable(OverworldMapId map_id, int tx, int ty) {
     switch (map_id) {
         case MAP_VILA:
             // 1. Estrada do NORTE (rua de cima): tiles tx 15 e 16 levam ao Bosque Viridian
-            if (ty <= 2) {
+            // Permite caminhar até a linha 0 de forma natural e sem cortes
+            if (ty <= 1) {
                 return (tx == 15 || tx == 16);
             }
 
@@ -3625,7 +3700,8 @@ static int is_tile_walkable(OverworldMapId map_id, int tx, int ty) {
 
         case MAP_BOSQUE:
             if (tx == 0 || tx == 19) return 0;
-            if (ty <= 1 && !(tx == 9 || tx == 10)) return 0;
+            // Estrada do NORTE para a Cidade
+            if (ty <= 1) return (tx == 9 || tx == 10);
             if (ty >= 13 && !(tx == 9 || tx == 10)) return 0;
             // Árvores internas
             if (tx == 1 && (ty == 5 || ty == 6)) return 0;
@@ -3718,13 +3794,13 @@ static int check_overworld_tile_triggers(void) {
                 g_ctx.ovw_sub = OVW_SUB_DIALOG;
             }
             return 1;
-        } else if (nty == 0 && (ntx == 15 || ntx == 16)) {
+        } else if (nty <= 1 && (ntx == 15 || ntx == 16)) {
             // Estrada do NORTE (rua de cima) para o Bosque!
             if (g_ctx.player_state.team_count == 0) {
                 snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
                          "PROF. CARVALHO: Espere! E muito perigoso entrar na grama alta sem um Pokemon! Va ao Laboratorio ao lado e escolha seu primeiro parceiro!");
                 g_ctx.ovw_sub = OVW_SUB_DIALOG;
-                g_ctx.player_ty = 1;
+                g_ctx.player_ty = 2;
                 sync_player_screen_pos();
                 return 1;
             }
@@ -3756,7 +3832,7 @@ static int check_overworld_tile_triggers(void) {
             return 1;
         }
     } else if (g_ctx.current_map == MAP_BOSQUE) {
-        if (nty == 0 && (ntx == 9 || ntx == 10)) {
+        if (nty <= 1 && (ntx == 9 || ntx == 10)) {
             g_ctx.current_map = MAP_CIDADE;
             g_ctx.player_tx = ntx;
             g_ctx.player_ty = 13;
@@ -3767,7 +3843,7 @@ static int check_overworld_tile_triggers(void) {
             // Saindo do Bosque pelo Sul -> entra na Vila Inicial pelo Norte (estrada de cima)
             g_ctx.current_map = MAP_VILA;
             g_ctx.player_tx = 15;
-            g_ctx.player_ty = 1;
+            g_ctx.player_ty = 2;
             g_ctx.player_dir = DIR_DOWN;
             sync_player_screen_pos();
             return 1;
@@ -3826,7 +3902,7 @@ static int check_overworld_tile_triggers(void) {
         } else if (nty == 14 && (ntx == 9 || ntx == 10)) {
             g_ctx.current_map = MAP_BOSQUE;
             g_ctx.player_tx = ntx;
-            g_ctx.player_ty = 1;
+            g_ctx.player_ty = 2;
             g_ctx.player_dir = DIR_DOWN;
             sync_player_screen_pos();
             return 1;
@@ -3876,13 +3952,13 @@ static int start_player_step(int dx, int dy, PlayerDir new_dir) {
                   (GetAsyncKeyState('K') & 0x8000);
     g_ctx.is_running = running ? 1 : 0;
 
-    // Cadência autêntica de locomoção humana com ciclo de 8 poses (4 poses por passo/tile):
-    // Caminhada: 12 frames por tile (~200ms a 60 FPS -> 3 frames por pose, ágil e fluida)
-    // Corrida: 8 frames por tile (~133ms a 60 FPS -> 2 frames por pose)
-    g_ctx.max_step_frames = g_ctx.is_running ? 8 : 12;
+    // Locomoção humana bilateral autêntica com ciclo de 8 poses:
+    // Caminhada: 20 frames por tile (2.0 pixels/frame exatos -> 2 passadas naturais de 20px por tile)
+    // Corrida: 10 frames por tile (4.0 pixels/frame exatos -> passada atlética veloz com fases aéreas)
+    g_ctx.max_step_frames = g_ctx.is_running ? 10 : 20;
 
-    // Inicia a passada no início do meio-ciclo correspondente (0 para perna esquerda, 4 para perna direita)
-    g_ctx.player_walk_frame = (g_ctx.walk_anim_cycle == 0) ? 0 : 4;
+    // Inicia no início do ciclo (Pose 0)
+    g_ctx.player_walk_frame = 0;
     g_ctx.player_bob_offset = 0;
 
     return 1;
@@ -3929,13 +4005,12 @@ static void update_overworld_movement(void) {
         g_ctx.player_screen_y = start_py + (target_py - start_py) * t;
         update_camera();
 
-        // Mapeia o progresso do passo (0..max_step_frames-1) para as 4 poses do meio-ciclo atual:
-        // walk_anim_cycle == 0 (passo esquerdo): poses 0, 1, 2, 3
-        // walk_anim_cycle == 1 (passo direito):  poses 4, 5, 6, 7
-        int sub_pose = (g_ctx.move_step_frame * 4) / g_ctx.max_step_frames;
-        if (sub_pose < 0) sub_pose = 0;
-        if (sub_pose > 3) sub_pose = 3;
-        g_ctx.player_walk_frame = (g_ctx.walk_anim_cycle ? 4 : 0) + sub_pose;
+        // Ciclo biomecânico contínuo e dinâmico de 8 frames (0..7) durante a passada:
+        // Ambos os pés e braços alternam dinamicamente a cada passo (passada esquerda -> passada direita)
+        int anim_f = (int)(t * 8.0f);
+        if (anim_f < 0) anim_f = 0;
+        if (anim_f > 7) anim_f = 7;
+        g_ctx.player_walk_frame = anim_f;
         g_ctx.player_bob_offset = 0;
 
         if (g_ctx.move_step_frame >= g_ctx.max_step_frames) {
@@ -3943,12 +4018,10 @@ static void update_overworld_movement(void) {
             g_ctx.player_tx = g_ctx.player_target_tx;
             g_ctx.player_ty = g_ctx.player_target_ty;
             sync_player_screen_pos();
+            g_ctx.walk_anim_cycle++; // Alterna perna na passada seguinte
             g_ctx.player_walk_frame = 0;
             g_ctx.player_bob_offset = 0;
             g_ctx.player_moving = 0;
-
-            // Alterna o pé de apoio para o próximo passo (ciclo completo de 8 poses em 2 tiles)
-            g_ctx.walk_anim_cycle = 1 - g_ctx.walk_anim_cycle;
 
             int triggered = check_overworld_tile_triggers();
             if (triggered) {
@@ -4689,12 +4762,13 @@ static void render_character_select(HDC hdc) {
         RECT rTag = { cx[i], cy + 38, cx[i] + cw, cy + 56 };
         DrawTextA(hdc, titles[i], -1, &rTag, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-        // Retrato grande do protagonista
+        // Retrato grande do protagonista com proporção anatômica preservada (184x316)
         if (g_ctx.portrait_gender[i]) {
-            int port_w = 170, port_h = 170;
+            int port_h = 170;
+            int port_w = (g_ctx.portrait_h[i] > 0) ? (int)((float)port_h * ((float)g_ctx.portrait_w[i] / (float)g_ctx.portrait_h[i]) + 0.5f) : 100;
             int port_x = cx[i] + (cw - port_w) / 2;
             int port_y = cy + 58;
-            draw_contact_shadow(hdc, port_x + port_w / 2, port_y + port_h - 4, port_w / 2 - 10, 10, 90);
+            draw_contact_shadow(hdc, port_x + port_w / 2, port_y + port_h - 4, port_w / 2 - 6, 8, 90);
             draw_alpha_bitmap(hdc, port_x, port_y, port_w, port_h,
                               g_ctx.portrait_gender[i], g_ctx.portrait_w[i], g_ctx.portrait_h[i]);
         }
@@ -4702,13 +4776,17 @@ static void render_character_select(HDC hdc) {
         // Preview animado do sprite andando no mapa (ciclo completo de 8 poses)
         int sp_x = cx[i] + 24;
         int sp_y = cy + 242;
-        draw_contact_shadow(hdc, sp_x + 20, sp_y + 55, 18, 6, 110);
         int walk_frame = (g_ctx.frame_count / 6) % PLAYER_WALK_FRAMES;
         HBITMAP hPrev = g_ctx.player_walk_sprites[i][DIR_DOWN][walk_frame];
         if (hPrev) {
-            draw_alpha_bitmap(hdc, sp_x, sp_y, 40, 60,
-                              hPrev, g_ctx.player_walk_w[i][DIR_DOWN][walk_frame],
-                              g_ctx.player_walk_h[i][DIR_DOWN][walk_frame]);
+            int pw = g_ctx.player_walk_w[i][DIR_DOWN][walk_frame];
+            int ph = g_ctx.player_walk_h[i][DIR_DOWN][walk_frame];
+            int prev_h = 68;
+            int prev_w = (ph > 0) ? (int)((float)prev_h * ((float)pw / (float)ph) + 0.5f) : 40;
+            int prev_x = sp_x + (40 - prev_w) / 2;
+            int prev_y = sp_y + 60 - prev_h;
+            draw_contact_shadow(hdc, sp_x + 20, sp_y + 55, 18, 6, 110);
+            draw_alpha_bitmap(hdc, prev_x, prev_y, prev_w, prev_h, hPrev, pw, ph);
         }
 
         // Texto explicativo ao lado do sprite
@@ -4858,6 +4936,12 @@ static void render_starter_select(HDC hdc) {
 
 // Renderiza o Mapa 2D (Overworld), Jogador, Barra Superior e Modais (Centro Pokémon / Equipe / Diálogo)
 static void render_overworld_scene(HDC hdc) {
+    // 0. Limpa a tela com fundo escuro elegante para que margens de câmera suave e headroom fiquem perfeitas
+    RECT rBg = { 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT };
+    HBRUSH bgBrush = CreateSolidBrush(RGB(15, 20, 30));
+    FillRect(hdc, &rBg, bgBrush);
+    DeleteObject(bgBrush);
+
     // 1. Desenha o mapa atual (com suporte a câmera de rolagem quando o mapa for maior que a tela)
     HBITMAP hMap = g_ctx.map_bitmaps[g_ctx.current_map];
     if (hMap) {
@@ -4868,6 +4952,12 @@ static void render_overworld_scene(HDC hdc) {
         SetStretchBltMode(hdc, COLORONCOLOR);
         StretchBlt(hdc, -(int)g_ctx.cam_x, -(int)g_ctx.cam_y, world_w, world_h,
                    hdcMemMap, 0, 0, g_ctx.map_w[g_ctx.current_map], g_ctx.map_h[g_ctx.current_map], SRCCOPY);
+        if (g_ctx.cam_y < 0.0f) {
+            // Extende suavemente a borda superior do mapa (árvores/cenário) para preencher a margem do topo
+            int top_gap = -(int)g_ctx.cam_y;
+            StretchBlt(hdc, -(int)g_ctx.cam_x, 0, world_w, top_gap,
+                       hdcMemMap, 0, 0, g_ctx.map_w[g_ctx.current_map], 2, SRCCOPY);
+        }
         SelectObject(hdcMemMap, oldBmp);
         DeleteDC(hdcMemMap);
     }
@@ -4885,17 +4975,28 @@ static void render_overworld_scene(HDC hdc) {
     HBITMAP hPlayer = NULL;
     int sp_w = 0, sp_h = 0;
 
-    // Se estiver correndo e em movimento, utiliza o ciclo de 8 poses de corrida
-    if (g_ctx.player_moving && g_ctx.is_running) {
-        hPlayer = g_ctx.player_run_sprites[g][d][f];
-        sp_w = g_ctx.player_run_w[g][d][f];
-        sp_h = g_ctx.player_run_h[g][d][f];
-    }
-
-    if (!hPlayer) {
-        hPlayer = g_ctx.player_walk_sprites[g][d][f];
-        sp_w = g_ctx.player_walk_w[g][d][f];
-        sp_h = g_ctx.player_walk_h[g][d][f];
+    if (g_ctx.player_moving) {
+        // Se estiver correndo e em movimento, utiliza o ciclo de 8 poses de corrida
+        if (g_ctx.is_running) {
+            hPlayer = g_ctx.player_run_sprites[g][d][f];
+            sp_w = g_ctx.player_run_w[g][d][f];
+            sp_h = g_ctx.player_run_h[g][d][f];
+        }
+        if (!hPlayer) {
+            hPlayer = g_ctx.player_walk_sprites[g][d][f];
+            sp_w = g_ctx.player_walk_w[g][d][f];
+            sp_h = g_ctx.player_walk_h[g][d][f];
+        }
+    } else {
+        // Personagem parado: exibe o sprite de repouso (idle) autêntico da direção (pés juntos no chão)
+        hPlayer = g_ctx.player_idle_sprites[g][d];
+        sp_w = g_ctx.player_idle_w[g][d];
+        sp_h = g_ctx.player_idle_h[g][d];
+        if (!hPlayer) {
+            hPlayer = g_ctx.player_walk_sprites[g][d][0];
+            sp_w = g_ctx.player_walk_w[g][d][0];
+            sp_h = g_ctx.player_walk_h[g][d][0];
+        }
     }
     if (!hPlayer) {
         hPlayer = g_ctx.player_dir_sprites[d];
@@ -4903,8 +5004,14 @@ static void render_overworld_scene(HDC hdc) {
         sp_h = g_ctx.player_dir_h[d];
     }
     if (hPlayer) {
+        // Escala proporcional perfeita: 184x316 mapeado para largura 40px e altura 68px (sem distorcao)
+        int draw_h = 68;
+        int draw_w = (sp_h > 0) ? (int)((float)draw_h * ((float)sp_w / (float)sp_h) + 0.5f) : 40;
+        int draw_x = px + (TILE_SIZE - draw_w) / 2;
+        int draw_y = py + 60 - draw_h;
+        if (draw_y < 0) draw_y = 0; // Garantia absoluta contra fatiamento no topo da cabeça
         draw_contact_shadow(hdc, px + 20, base_py + 54, 18, 6, 110);
-        draw_alpha_bitmap(hdc, px, py, 40, 60, hPlayer, sp_w, sp_h);
+        draw_alpha_bitmap(hdc, draw_x, draw_y, draw_w, draw_h, hPlayer, sp_w, sp_h);
     }
 
     // 3. Botao Flutuante de START / MENU (Discreto e limpo, sem barra superior cobrindo o mapa)
@@ -5613,7 +5720,12 @@ static void render_overworld_scene(HDC hdc) {
 
         int p_gend = (g_ctx.player_gender == GENDER_FEMALE) ? 1 : 0;
         if (g_ctx.portrait_gender[p_gend]) {
-            draw_alpha_bitmap(hdc, tBoxX + tBoxW - 110, tBoxY + 14, 96, 96,
+            int port_h = 120;
+            int port_w = (g_ctx.portrait_h[p_gend] > 0) ? (int)((float)port_h * ((float)g_ctx.portrait_w[p_gend] / (float)g_ctx.portrait_h[p_gend]) + 0.5f) : 70;
+            int port_x = tBoxX + tBoxW - port_w - 24;
+            int port_y = tBoxY + (tBoxH - port_h) / 2;
+            draw_contact_shadow(hdc, port_x + port_w / 2, port_y + port_h - 2, port_w / 2 - 4, 6, 80);
+            draw_alpha_bitmap(hdc, port_x, port_y, port_w, port_h,
                               g_ctx.portrait_gender[p_gend], g_ctx.portrait_w[p_gend], g_ctx.portrait_h[p_gend]);
         }
 
@@ -6295,6 +6407,14 @@ static void init_common_window_and_assets(BattleBackground initial_bg) {
     const char* dir_names[4] = { "down", "up", "left", "right" };
     for (int g = 0; g < 2; g++) {
         for (int d = 0; d < 4; d++) {
+            snprintf(path_buf, sizeof(path_buf), "assets/sprites/player_%s_idle_%s.png", genders[g], dir_names[d]);
+            g_ctx.player_idle_sprites[g][d] = load_png_to_hbitmap(hdcWin, path_buf,
+                &g_ctx.player_idle_w[g][d], &g_ctx.player_idle_h[g][d]);
+            if (!g_ctx.player_idle_sprites[g][d]) {
+                snprintf(path_buf, sizeof(path_buf), "assets/sprites/player_%s_%s_0.png", genders[g], dir_names[d]);
+                g_ctx.player_idle_sprites[g][d] = load_png_to_hbitmap(hdcWin, path_buf,
+                    &g_ctx.player_idle_w[g][d], &g_ctx.player_idle_h[g][d]);
+            }
             for (int f = 0; f < PLAYER_WALK_FRAMES; f++) {
                 snprintf(path_buf, sizeof(path_buf), "assets/sprites/player_%s_walk_%s_%d.png", genders[g], dir_names[d], f);
                 g_ctx.player_walk_sprites[g][d][f] = load_png_to_hbitmap(hdcWin, path_buf,
@@ -6526,6 +6646,7 @@ static void run_main_window_loop(void) {
     }
     for (int g = 0; g < 2; g++) {
         for (int d = 0; d < 4; d++) {
+            if (g_ctx.player_idle_sprites[g][d]) DeleteObject(g_ctx.player_idle_sprites[g][d]);
             for (int f = 0; f < PLAYER_WALK_FRAMES; f++) {
                 if (g_ctx.player_walk_sprites[g][d][f]) DeleteObject(g_ctx.player_walk_sprites[g][d][f]);
             }
