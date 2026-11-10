@@ -169,6 +169,44 @@ typedef struct {
     HBITMAP player_dir_sprites[4];
     int player_dir_w[4], player_dir_h[4];
 
+    // Sprites e Objetos do Bosque Selvagem (MAP_BOSQUE)
+    HBITMAP bosque_tree_hbm;
+    int bosque_tree_w, bosque_tree_h;
+    HBITMAP bosque_border_trees_hbm;
+    int bosque_border_trees_w, bosque_border_trees_h;
+    HBITMAP bosque_rock_hbm;
+    int bosque_rock_w, bosque_rock_h;
+    HBITMAP bosque_water_rock_hbm;
+    int bosque_water_rock_w, bosque_water_rock_h;
+    HBITMAP bosque_log_hbm;
+    int bosque_log_w, bosque_log_h;
+    HBITMAP bosque_fence_hbm;
+    int bosque_fence_w, bosque_fence_h;
+    HBITMAP bosque_pier_hbm;
+    int bosque_pier_w, bosque_pier_h;
+
+    // Gramas Altas Animadas (4 patches, 4 frames pelo vento)
+    HBITMAP bosque_grass_patch_hbm[4][4];
+    int bosque_grass_patch_w[4], bosque_grass_patch_h[4];
+
+    // Dinâmica de Imersão na Grama Alta (Foreground, Grama Amassada e Splash de Folhas)
+    HBITMAP bosque_grass_fg_hbm[4];
+    int bosque_grass_fg_w, bosque_grass_fg_h;
+    HBITMAP bosque_grass_stepped_hbm[4];
+    int bosque_grass_stepped_w, bosque_grass_stepped_h;
+    HBITMAP bosque_grass_rustle_hbm[4];
+    int bosque_grass_rustle_w, bosque_grass_rustle_h;
+
+    // Efeito Ambiental de Vento e Folhas Voando
+    HBITMAP bosque_wind_leaf_hbm[4];
+    int bosque_wind_leaf_w, bosque_wind_leaf_h;
+
+    // Superfícies de Água Animadas (2 lagos, 4 frames pelo vento)
+    HBITMAP bosque_water_lake1_hbm[4];
+    int bosque_water_lake1_w, bosque_water_lake1_h;
+    HBITMAP bosque_water_lake2_hbm[4];
+    int bosque_water_lake2_w, bosque_water_lake2_h;
+
     // Seleção de Personagem e Animação de Caminhada Dinâmica
     PlayerGender player_gender; // GENDER_MALE (0) ou GENDER_FEMALE (1)
     int player_walk_frame;      // 0: parado, 1: pé esquerdo, 2: pé direito
@@ -3521,24 +3559,63 @@ static void launch_pending_overworld_battle(int pending_type) {
 // Verifica se um tile (tx, ty) no Bosque é grama alta
 static int is_tall_grass_tile(OverworldMapId map_id, int tx, int ty) {
     if (map_id != MAP_BOSQUE) return 0;
-    if (tx >= 2 && tx <= 7 && ty >= 3 && ty <= 6) return 1;
-    if (tx >= 12 && tx <= 15 && ty >= 3 && ty <= 4) return 1;
-    if (tx >= 12 && tx <= 17 && ty >= 8 && ty <= 11) return 1;
-    if (tx >= 3 && tx <= 6 && ty >= 11 && ty <= 12) return 1;
+    // Os 4 gramados do novo Bosque (mapa 24x32 tiles)
+    if (tx >= 11 && tx <= 12 && ty >= 5  && ty <= 6)  return 1; // Gramado norte (perto da trilha)
+    if (tx >= 7  && tx <= 9  && ty >= 13 && ty <= 15) return 1; // Gramado oeste (abaixo do lago)
+    if (tx >= 16 && tx <= 19 && ty >= 18 && ty <= 19) return 1; // Gramado leste
+    if (tx >= 14 && tx <= 19 && ty >= 24 && ty <= 25) return 1; // Gramado sul (grande)
     return 0;
 }
 
-// Obtém o número de colunas do mapa atual (Vila Inicial expandida para 32 colunas)
+// Obtém o número de colunas do mapa atual (Vila Inicial 32 colunas, Bosque 24 colunas)
 static int get_map_cols(OverworldMapId map_id) {
     if (map_id == MAP_VILA) return 32;
+    if (map_id == MAP_BOSQUE) return 24;
     return MAP_COLS;
 }
 
-// Obtém o número de linhas do mapa atual (Vila Inicial expandida para 24 linhas)
+// Obtém o número de linhas do mapa atual (Vila Inicial 24 linhas, Bosque 32 linhas)
 static int get_map_rows(OverworldMapId map_id) {
     if (map_id == MAP_VILA) return 24;
+    if (map_id == MAP_BOSQUE) return 32;
     return MAP_ROWS;
 }
+
+// Grade de colisão do Bosque (24 colunas x 32 linhas): '#' bloqueado, '.' livre, 'g' mato alto (livre)
+static const char BOSQUE_GRID[32][25] = {
+    "###########..###########", // 00
+    "###########..###########", // 01
+    "#########.......#.....##", // 02
+    "###########...........##", // 03
+    "#############..#########", // 04
+    "###########gg.........##", // 05
+    "###########gg.......####", // 06
+    "##################..####", // 07
+    "###########.....##....##", // 08
+    "############....##....##", // 09
+    "############........####", // 10
+    "#########...........####", // 11
+    "############........####", // 12
+    "####...ggg.......##.####", // 13
+    "#######ggg.......##...##", // 14
+    "#######ggg.....###....##", // 15
+    "######.........##...####", // 16
+    "##.##........###########", // 17
+    "#####........##.gggg####", // 18
+    "######..........gggg####", // 19
+    "######..............####", // 20
+    "###....##...##........##", // 21
+    "##.....##...##........##", // 22
+    "####....#...######....##", // 23
+    "##############gggggg..##", // 24
+    "###########...gggggg..##", // 25
+    "###########...........##", // 26
+    "###########....##...####", // 27
+    "###########....##...####", // 28
+    "############...##...####", // 29
+    "####.########..#########", // 30
+    "#############..#########"  // 31
+};
 
 // Obtém a largura total do mundo em pixels para o mapa
 static int get_map_world_w(OverworldMapId map_id) {
@@ -3699,22 +3776,8 @@ static int is_tile_walkable(OverworldMapId map_id, int tx, int ty) {
             return 1;
 
         case MAP_BOSQUE:
-            if (tx == 0 || tx == 19) return 0;
-            // Estrada do NORTE para a Cidade
-            if (ty <= 1) return (tx == 9 || tx == 10);
-            if (ty >= 13 && !(tx == 9 || tx == 10)) return 0;
-            // Árvores internas
-            if (tx == 1 && (ty == 5 || ty == 6)) return 0;
-            if ((tx == 2 || tx == 4) && (ty == 8 || ty == 9)) return 0;
-            if (tx == 7 && (ty == 7 || ty == 8)) return 0;
-            if (tx == 12 && (ty == 5 || ty == 6)) return 0;
-            if ((tx == 14 || tx == 17) && (ty == 6 || ty == 7)) return 0;
-            // Arbustos, pedra e NPC do Bosque
-            if (tx == 8 && ty == 3) return 0;
-            if ((tx == 7 || tx == 11) && ty == 12) return 0;
-            if (tx == 11 && ty == 10) return 0;
-            if (tx == 13 && ty == 6) return 0; // NPC
-            return 1;
+            // Colisão guiada pela grade BOSQUE_GRID (lago, penhascos, árvores, pedras, toras e cercas bloqueados)
+            return BOSQUE_GRID[ty][tx] != '#';
 
         case MAP_CIDADE:
             if (tx == 0 || tx == 19) return 0;
@@ -3805,8 +3868,9 @@ static int check_overworld_tile_triggers(void) {
                 return 1;
             }
             g_ctx.current_map = MAP_BOSQUE;
-            g_ctx.player_tx = 9;
-            g_ctx.player_ty = 13;
+            // Entra no Bosque pela trilha do sul (portão entre as cercas), virado para o norte
+            g_ctx.player_tx = (ntx == 15) ? 13 : 14;
+            g_ctx.player_ty = 29;
             g_ctx.player_dir = DIR_UP;
             sync_player_screen_pos();
             return 1;
@@ -3832,29 +3896,21 @@ static int check_overworld_tile_triggers(void) {
             return 1;
         }
     } else if (g_ctx.current_map == MAP_BOSQUE) {
-        if (nty <= 1 && (ntx == 9 || ntx == 10)) {
+        if (nty <= 1 && (ntx == 11 || ntx == 12)) {
+            // Trilha do norte do Bosque -> Cidade Principal
             g_ctx.current_map = MAP_CIDADE;
-            g_ctx.player_tx = ntx;
+            g_ctx.player_tx = (ntx == 11) ? 9 : 10;
             g_ctx.player_ty = 13;
             g_ctx.player_dir = DIR_UP;
             sync_player_screen_pos();
             return 1;
-        } else if (nty == 14 && (ntx == 9 || ntx == 10)) {
+        } else if (nty >= 30 && (ntx == 13 || ntx == 14)) {
             // Saindo do Bosque pelo Sul -> entra na Vila Inicial pelo Norte (estrada de cima)
             g_ctx.current_map = MAP_VILA;
-            g_ctx.player_tx = 15;
+            g_ctx.player_tx = (ntx == 13) ? 15 : 16;
             g_ctx.player_ty = 2;
             g_ctx.player_dir = DIR_DOWN;
             sync_player_screen_pos();
-            return 1;
-        }
-
-        // Desafio do Treinador do Campo no Bosque ao cruzar a trilha pela primeira vez
-        if (!g_ctx.fixed_bosque_done && nty == 6 && (ntx >= 9 && ntx <= 11)) {
-            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "TREINADOR DO CAMPO: Ei! Nao passe por aqui sem batalhar! Prepare seus Pokemons para o duelo!");
-            g_ctx.ovw_pending_battle = 2;
-            g_ctx.ovw_sub = OVW_SUB_DIALOG;
             return 1;
         }
 
@@ -3901,7 +3957,7 @@ static int check_overworld_tile_triggers(void) {
             return 1;
         } else if (nty == 14 && (ntx == 9 || ntx == 10)) {
             g_ctx.current_map = MAP_BOSQUE;
-            g_ctx.player_tx = ntx;
+            g_ctx.player_tx = (ntx == 9) ? 11 : 12;
             g_ctx.player_ty = 2;
             g_ctx.player_dir = DIR_DOWN;
             sync_player_screen_pos();
@@ -4139,20 +4195,6 @@ static void trigger_overworld_interaction(void) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
                      "BANCADA: As outras capsulas estao reservadas para novos pesquisadores e treinadores.");
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
-        }
-    } else if (g_ctx.current_map == MAP_BOSQUE) {
-        if (abs(g_ctx.player_tx - 13) + abs(g_ctx.player_ty - 6) <= 1) {
-            if (!g_ctx.fixed_bosque_done) {
-                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                         "TREINADOR DO CAMPO: Eu treino minhas criaturas aqui no Bosque! Vamos duelar para testar suas habilidades!");
-                g_ctx.ovw_pending_battle = 2;
-                g_ctx.ovw_sub = OVW_SUB_DIALOG;
-            } else {
-                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                         "TREINADOR DO CAMPO: Quer outra batalha de treino? Minhas criaturas estao prontas para o combate!");
-                g_ctx.ovw_pending_battle = 2;
-                g_ctx.ovw_sub = OVW_SUB_DIALOG;
-            }
         }
     } else if (g_ctx.current_map == MAP_CIDADE) {
         if (ftx == 8 && fty == 5) {
@@ -4934,35 +4976,83 @@ static void render_starter_select(HDC hdc) {
     DrawTextA(hdc, "GBA: [D-Pad/Setas Esquerda/Direita] Navegar | [A/Z/Espaco/Enter] Escolher | [B/X/Esc] Voltar", -1, &rFoot, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 
-// Renderiza o Mapa 2D (Overworld), Jogador, Barra Superior e Modais (Centro Pokémon / Equipe / Diálogo)
-static void render_overworld_scene(HDC hdc) {
-    // 0. Limpa a tela com fundo escuro elegante para que margens de câmera suave e headroom fiquem perfeitas
-    RECT rBg = { 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT };
-    HBRUSH bgBrush = CreateSolidBrush(RGB(15, 20, 30));
-    FillRect(hdc, &rBg, bgBrush);
-    DeleteObject(bgBrush);
+typedef struct {
+    int world_x;
+    int world_y;
+} BosqueTreePos;
 
-    // 1. Desenha o mapa atual (com suporte a câmera de rolagem quando o mapa for maior que a tela)
-    HBITMAP hMap = g_ctx.map_bitmaps[g_ctx.current_map];
-    if (hMap) {
-        int world_w = get_map_world_w(g_ctx.current_map);
-        int world_h = get_map_world_h(g_ctx.current_map);
-        HDC hdcMemMap = CreateCompatibleDC(hdc);
-        HGDIOBJ oldBmp = SelectObject(hdcMemMap, hMap);
-        SetStretchBltMode(hdc, COLORONCOLOR);
-        StretchBlt(hdc, -(int)g_ctx.cam_x, -(int)g_ctx.cam_y, world_w, world_h,
-                   hdcMemMap, 0, 0, g_ctx.map_w[g_ctx.current_map], g_ctx.map_h[g_ctx.current_map], SRCCOPY);
-        if (g_ctx.cam_y < 0.0f) {
-            // Extende suavemente a borda superior do mapa (árvores/cenário) para preencher a margem do topo
-            int top_gap = -(int)g_ctx.cam_y;
-            StretchBlt(hdc, -(int)g_ctx.cam_x, 0, world_w, top_gap,
-                       hdcMemMap, 0, 0, g_ctx.map_w[g_ctx.current_map], 2, SRCCOPY);
+static const BosqueTreePos BOSQUE_INTERIOR_TREES[] = {
+    { 352,  104 },  // Norte - esquerda do mato alto 1 (topo)
+    { 352,  204 },  // Norte - esquerda do mato alto 1 (base)
+    { 800,  208 },  // Nordeste - abaixo do barranco superior
+    { 644,  276 },  // Nordeste - curva interna da trilha
+    { 228,  304 },  // Ilha do Lago Norte (árvore esquerda)
+    { 400,  340 },  // Norte - abaixo do mato alto 1
+    { 296,  376 },  // Ilha do Lago Norte (árvore direita)
+    { 808,  404 },  // Leste - acima do tronco caído
+    { 660,  508 },  // Centro-Leste (árvore superior)
+    { 596,  576 },  // Centro-Leste (árvore inferior)
+    { 784,  612 },  // Leste - abaixo do tronco caído
+    { 516,  644 },  // Centro - curva da trilha
+    { 280,  836 },  // Centro-Oeste - acima do barranco sul (esquerda)
+    { 456,  832 },  // Centro-Oeste - acima do barranco sul (direita)
+    { 360,  980 },  // Sul - ao lado da cachoeira/lago sul
+    { 604, 1088 },  // Sudeste - abaixo do mato alto 4 (esquerda)
+    { 804, 1096 }   // Sudeste - abaixo do mato alto 4 (direita)
+};
+#define BOSQUE_INTERIOR_TREES_COUNT (sizeof(BOSQUE_INTERIOR_TREES) / sizeof(BOSQUE_INTERIOR_TREES[0]))
+
+// Desenha um rastro translúcido sutil de brisa (vento) usando AlphaBlend 32bpp sem obstruir a gameplay
+static void draw_subtle_wind_streak(HDC hdc, int x, int y, int w, int h, unsigned char max_alpha) {
+    if (w <= 0 || h <= 0) return;
+    if (x + w < 0 || x >= WINDOW_WIDTH || y + h < 0 || y >= WINDOW_HEIGHT) return;
+
+    BITMAPINFO bmi;
+    ZeroMemory(&bmi, sizeof(bmi));
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = w;
+    bmi.bmiHeader.biHeight = -h;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    void* pvBits = NULL;
+    HDC hdcMem = CreateCompatibleDC(hdc);
+    HBITMAP hbm = CreateDIBSection(hdcMem, &bmi, DIB_RGB_COLORS, &pvBits, NULL, 0);
+    if (hbm && pvBits) {
+        unsigned int* px = (unsigned int*)pvBits;
+        float half_w = (float)w * 0.5f;
+        for (int py = 0; py < h; py++) {
+            // Deslocamento diagonal suave de brisa
+            int row_shift = (h - 1 - py) * 3;
+            for (int ix = 0; ix < w; ix++) {
+                float dist = (float)(ix - row_shift) - half_w;
+                if (dist < 0.0f) dist = -dist;
+                float norm = 1.0f - (dist / half_w);
+                if (norm > 0.0f) {
+                    unsigned int a = (unsigned int)((float)max_alpha * norm * norm);
+                    if (a > 255) a = 255;
+                    // Cor branco-esverdeada suave pré-multiplicada (R=220, G=255, B=230)
+                    unsigned int r = (220 * a) / 255;
+                    unsigned int g = (255 * a) / 255;
+                    unsigned int b = (230 * a) / 255;
+                    px[py * w + ix] = (a << 24) | (r << 16) | (g << 8) | b;
+                } else {
+                    px[py * w + ix] = 0;
+                }
+            }
         }
-        SelectObject(hdcMemMap, oldBmp);
-        DeleteDC(hdcMemMap);
+        HGDIOBJ old = SelectObject(hdcMem, hbm);
+        BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+        AlphaBlend(hdc, x, y, w, h, hdcMem, 0, 0, w, h, bf);
+        SelectObject(hdcMem, old);
+        DeleteObject(hbm);
     }
+    DeleteDC(hdcMem);
+}
 
-    // 2. Desenha o Sprite do Jogador com interpolação suave em pixels (player_screen_x, player_screen_y), bobbing e câmera
+// Desenha o Sprite do Jogador com interpolação suave em pixels (player_screen_x, player_screen_y), bobbing e câmera
+static void draw_player_sprite(HDC hdc) {
     int px = (int)(g_ctx.player_screen_x - g_ctx.cam_x);
     int base_py = (int)(g_ctx.player_screen_y - g_ctx.cam_y);
     int py = base_py + g_ctx.player_bob_offset;
@@ -5008,10 +5098,252 @@ static void render_overworld_scene(HDC hdc) {
         int draw_h = 68;
         int draw_w = (sp_h > 0) ? (int)((float)draw_h * ((float)sp_w / (float)sp_h) + 0.5f) : 40;
         int draw_x = px + (TILE_SIZE - draw_w) / 2;
-        int draw_y = py + 60 - draw_h;
+        int draw_y = py + 55 - draw_h;
         if (draw_y < 0) draw_y = 0; // Garantia absoluta contra fatiamento no topo da cabeça
         draw_contact_shadow(hdc, px + 20, base_py + 54, 18, 6, 110);
         draw_alpha_bitmap(hdc, draw_x, draw_y, draw_w, draw_h, hPlayer, sp_w, sp_h);
+    }
+}
+
+// Renderiza o Mapa 2D (Overworld), Jogador, Barra Superior e Modais (Centro Pokémon / Equipe / Diálogo)
+static void render_overworld_scene(HDC hdc) {
+    // 0. Limpa a tela com fundo escuro elegante para que margens de câmera suave e headroom fiquem perfeitas
+    RECT rBg = { 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT };
+    HBRUSH bgBrush = CreateSolidBrush(RGB(15, 20, 30));
+    FillRect(hdc, &rBg, bgBrush);
+    DeleteObject(bgBrush);
+
+    // 1. Desenha o mapa atual (com suporte a câmera de rolagem quando o mapa for maior que a tela)
+    HBITMAP hMap = g_ctx.map_bitmaps[g_ctx.current_map];
+    if (hMap) {
+        int world_w = get_map_world_w(g_ctx.current_map);
+        int world_h = get_map_world_h(g_ctx.current_map);
+        HDC hdcMemMap = CreateCompatibleDC(hdc);
+        HGDIOBJ oldBmp = SelectObject(hdcMemMap, hMap);
+        SetStretchBltMode(hdc, COLORONCOLOR);
+        StretchBlt(hdc, -(int)g_ctx.cam_x, -(int)g_ctx.cam_y, world_w, world_h,
+                   hdcMemMap, 0, 0, g_ctx.map_w[g_ctx.current_map], g_ctx.map_h[g_ctx.current_map], SRCCOPY);
+        if (g_ctx.cam_y < 0.0f) {
+            // Extende suavemente a borda superior do mapa (árvores/cenário) para preencher a margem do topo
+            int top_gap = -(int)g_ctx.cam_y;
+            StretchBlt(hdc, -(int)g_ctx.cam_x, 0, world_w, top_gap,
+                       hdcMemMap, 0, 0, g_ctx.map_w[g_ctx.current_map], 2, SRCCOPY);
+        }
+        SelectObject(hdcMemMap, oldBmp);
+        DeleteDC(hdcMemMap);
+    }
+
+    // 2. Camadas dinâmicas do Bosque Selvagem (Água animada, Grama ondulante, Obstáculos e Y-Sorting)
+    if (g_ctx.current_map == MAP_BOSQUE) {
+        int cam_ix = (int)g_ctx.cam_x;
+        int cam_iy = (int)g_ctx.cam_y;
+
+        // Camada A: Água animada com reflexos e ondulação pelo vento
+        int water_f = (g_ctx.frame_count / 15) % 4;
+        if (g_ctx.bosque_water_lake1_hbm[water_f]) {
+            draw_alpha_bitmap(hdc, 80 - cam_ix, 80 - cam_iy, 320, 480,
+                              g_ctx.bosque_water_lake1_hbm[water_f],
+                              g_ctx.bosque_water_lake1_w, g_ctx.bosque_water_lake1_h);
+        }
+        if (g_ctx.bosque_water_lake2_hbm[water_f]) {
+            draw_alpha_bitmap(hdc, 80 - cam_ix, 960 - cam_iy, 360, 280,
+                              g_ctx.bosque_water_lake2_hbm[water_f],
+                              g_ctx.bosque_water_lake2_w, g_ctx.bosque_water_lake2_h);
+        }
+
+        // Camada B.1: Grama alta animada ondulando suavemente com o vento
+        int grass_f = (g_ctx.frame_count / 12) % 4;
+        const int patch_coords[4][2] = {
+            { 440, 200 }, // Patch 1 (Norte)
+            { 280, 520 }, // Patch 2 (Oeste)
+            { 640, 720 }, // Patch 3 (Leste)
+            { 560, 960 }  // Patch 4 (Sul)
+        };
+        for (int p = 0; p < 4; p++) {
+            if (g_ctx.bosque_grass_patch_hbm[p][grass_f]) {
+                draw_alpha_bitmap(hdc, patch_coords[p][0] - cam_ix, patch_coords[p][1] - cam_iy,
+                                  g_ctx.bosque_grass_patch_w[p], g_ctx.bosque_grass_patch_h[p],
+                                  g_ctx.bosque_grass_patch_hbm[p][grass_f],
+                                  g_ctx.bosque_grass_patch_w[p], g_ctx.bosque_grass_patch_h[p]);
+            }
+        }
+
+        // Camada B.2: Grama alta aberta/amassada nos tiles onde o jogador está pisando
+        if (g_ctx.bosque_grass_stepped_hbm[grass_f]) {
+            if (g_ctx.player_moving) {
+                float step_prog = (g_ctx.max_step_frames > 0)
+                    ? ((float)g_ctx.move_step_frame / (float)g_ctx.max_step_frames) : 0.0f;
+                if (step_prog < 0.75f && is_tall_grass_tile(MAP_BOSQUE, g_ctx.player_start_tx, g_ctx.player_start_ty)) {
+                    draw_alpha_bitmap(hdc,
+                        g_ctx.player_start_tx * TILE_SIZE - cam_ix,
+                        g_ctx.player_start_ty * TILE_SIZE - cam_iy,
+                        40, 40, g_ctx.bosque_grass_stepped_hbm[grass_f],
+                        g_ctx.bosque_grass_stepped_w, g_ctx.bosque_grass_stepped_h);
+                }
+                if (step_prog >= 0.25f && is_tall_grass_tile(MAP_BOSQUE, g_ctx.player_target_tx, g_ctx.player_target_ty)) {
+                    draw_alpha_bitmap(hdc,
+                        g_ctx.player_target_tx * TILE_SIZE - cam_ix,
+                        g_ctx.player_target_ty * TILE_SIZE - cam_iy,
+                        40, 40, g_ctx.bosque_grass_stepped_hbm[grass_f],
+                        g_ctx.bosque_grass_stepped_w, g_ctx.bosque_grass_stepped_h);
+                }
+            } else if (is_tall_grass_tile(MAP_BOSQUE, g_ctx.player_tx, g_ctx.player_ty)) {
+                draw_alpha_bitmap(hdc,
+                    g_ctx.player_tx * TILE_SIZE - cam_ix,
+                    g_ctx.player_ty * TILE_SIZE - cam_iy,
+                    40, 40, g_ctx.bosque_grass_stepped_hbm[grass_f],
+                    g_ctx.bosque_grass_stepped_w, g_ctx.bosque_grass_stepped_h);
+            }
+        }
+
+        // Camada C: Obstáculos do chão (Píer do Lago Norte, Pedra na Água, Pedra Terrestre, Tronco caído e Cercados)
+        if (g_ctx.bosque_pier_hbm) {
+            draw_alpha_bitmap(hdc, 76 - cam_ix, 246 - cam_iy, 80, 96,
+                              g_ctx.bosque_pier_hbm, g_ctx.bosque_pier_w, g_ctx.bosque_pier_h);
+        }
+        if (g_ctx.bosque_water_rock_hbm) {
+            draw_alpha_bitmap(hdc, 124 - cam_ix, 1112 - cam_iy, 48, 48,
+                              g_ctx.bosque_water_rock_hbm, g_ctx.bosque_water_rock_w, g_ctx.bosque_water_rock_h);
+        } else if (g_ctx.bosque_rock_hbm) {
+            draw_alpha_bitmap(hdc, 124 - cam_ix, 1112 - cam_iy, 48, 48,
+                              g_ctx.bosque_rock_hbm, g_ctx.bosque_rock_w, g_ctx.bosque_rock_h);
+        }
+        if (g_ctx.bosque_rock_hbm) {
+            draw_alpha_bitmap(hdc, 806 - cam_ix, 776 - cam_iy, 48, 48,
+                              g_ctx.bosque_rock_hbm, g_ctx.bosque_rock_w, g_ctx.bosque_rock_h);
+        }
+        if (g_ctx.bosque_log_hbm) {
+            draw_alpha_bitmap(hdc, 796 - cam_ix, 514 - cam_iy, 80, 42,
+                              g_ctx.bosque_log_hbm, g_ctx.bosque_log_w, g_ctx.bosque_log_h);
+        }
+        if (g_ctx.bosque_fence_hbm) {
+            draw_alpha_bitmap(hdc, 432 - cam_ix, 1200 - cam_iy, 80, 40,
+                              g_ctx.bosque_fence_hbm, g_ctx.bosque_fence_w, g_ctx.bosque_fence_h);
+            draw_alpha_bitmap(hdc, 564 - cam_ix, 1200 - cam_iy, 80, 40,
+                              g_ctx.bosque_fence_hbm, g_ctx.bosque_fence_w, g_ctx.bosque_fence_h);
+        }
+
+        // Camada D: Bordas da Floresta, Y-Sorting de Árvores Internas, Jogador e Imersão na Grama Alta
+        if (g_ctx.bosque_border_trees_hbm) {
+            draw_alpha_bitmap(hdc, -cam_ix, -cam_iy, 960, 1280,
+                              g_ctx.bosque_border_trees_hbm,
+                              g_ctx.bosque_border_trees_w, g_ctx.bosque_border_trees_h);
+        }
+
+        // Base de contato dos pés do jogador no mundo
+        int player_base_world_y = (int)g_ctx.player_screen_y + 54;
+
+        // 1. Árvores cujo tronco fica no fundo (atrás do jogador)
+        if (g_ctx.bosque_tree_hbm) {
+            for (size_t t = 0; t < BOSQUE_INTERIOR_TREES_COUNT; t++) {
+                int tree_base_y = BOSQUE_INTERIOR_TREES[t].world_y + 110;
+                if (tree_base_y <= player_base_world_y) {
+                    draw_alpha_bitmap(hdc, BOSQUE_INTERIOR_TREES[t].world_x - cam_ix,
+                                      BOSQUE_INTERIOR_TREES[t].world_y - cam_iy,
+                                      80, 120, g_ctx.bosque_tree_hbm,
+                                      g_ctx.bosque_tree_w, g_ctx.bosque_tree_h);
+                }
+            }
+        }
+
+        // 2. Renderiza o Jogador
+        draw_player_sprite(hdc);
+
+        // 2.5. Dinâmica de Imersão na Grama Alta (cobre metade inferior das pernas + splash de folhas ao caminhar)
+        if (g_ctx.bosque_grass_fg_hbm[grass_f]) {
+            if (g_ctx.player_moving) {
+                float step_prog = (g_ctx.max_step_frames > 0)
+                    ? ((float)g_ctx.move_step_frame / (float)g_ctx.max_step_frames) : 0.0f;
+                int in_start_grass  = is_tall_grass_tile(MAP_BOSQUE, g_ctx.player_start_tx, g_ctx.player_start_ty);
+                int in_target_grass = is_tall_grass_tile(MAP_BOSQUE, g_ctx.player_target_tx, g_ctx.player_target_ty);
+
+                int draw_start_fg = 0;
+                int draw_target_fg = 0;
+                if (in_start_grass) {
+                    if (g_ctx.player_dir == DIR_DOWN)    draw_start_fg = (step_prog < 0.45f);
+                    else if (g_ctx.player_dir == DIR_UP) draw_start_fg = (step_prog < 0.75f);
+                    else                                 draw_start_fg = (step_prog < 0.85f);
+                }
+                if (in_target_grass) {
+                    if (g_ctx.player_dir == DIR_DOWN)    draw_target_fg = (step_prog >= 0.15f);
+                    else if (g_ctx.player_dir == DIR_UP) draw_target_fg = (step_prog >= 0.35f);
+                    else                                 draw_target_fg = (step_prog >= 0.15f);
+                }
+
+                if (draw_start_fg) {
+                    draw_alpha_bitmap(hdc,
+                        g_ctx.player_start_tx * TILE_SIZE - cam_ix,
+                        g_ctx.player_start_ty * TILE_SIZE - cam_iy,
+                        40, 40, g_ctx.bosque_grass_fg_hbm[grass_f],
+                        g_ctx.bosque_grass_fg_w, g_ctx.bosque_grass_fg_h);
+                }
+                if (draw_target_fg) {
+                    draw_alpha_bitmap(hdc,
+                        g_ctx.player_target_tx * TILE_SIZE - cam_ix,
+                        g_ctx.player_target_ty * TILE_SIZE - cam_iy,
+                        40, 40, g_ctx.bosque_grass_fg_hbm[grass_f],
+                        g_ctx.bosque_grass_fg_w, g_ctx.bosque_grass_fg_h);
+                }
+
+                // Splash dinâmico de folhas saltando ao redor dos pés durante a passada na grama
+                if (in_start_grass || in_target_grass) {
+                    int rustle_f = (int)(step_prog * 4.0f);
+                    if (rustle_f < 0) rustle_f = 0;
+                    if (rustle_f > 3) rustle_f = 3;
+                    if (g_ctx.bosque_grass_rustle_hbm[rustle_f]) {
+                        int r_dx = (int)(g_ctx.player_screen_x - g_ctx.cam_x) - 4;
+                        int r_dy = (int)(g_ctx.player_screen_y - g_ctx.cam_y) + 18;
+                        draw_alpha_bitmap(hdc, r_dx, r_dy, 48, 48,
+                                          g_ctx.bosque_grass_rustle_hbm[rustle_f],
+                                          g_ctx.bosque_grass_rustle_w, g_ctx.bosque_grass_rustle_h);
+                    }
+                }
+            } else if (is_tall_grass_tile(MAP_BOSQUE, g_ctx.player_tx, g_ctx.player_ty)) {
+                draw_alpha_bitmap(hdc,
+                    g_ctx.player_tx * TILE_SIZE - cam_ix,
+                    g_ctx.player_ty * TILE_SIZE - cam_iy,
+                    40, 40, g_ctx.bosque_grass_fg_hbm[grass_f],
+                    g_ctx.bosque_grass_fg_w, g_ctx.bosque_grass_fg_h);
+            }
+        }
+
+        // 3. Árvores cujo tronco fica na frente (a copa cobre o jogador!)
+        if (g_ctx.bosque_tree_hbm) {
+            for (size_t t = 0; t < BOSQUE_INTERIOR_TREES_COUNT; t++) {
+                int tree_base_y = BOSQUE_INTERIOR_TREES[t].world_y + 110;
+                if (tree_base_y > player_base_world_y) {
+                    draw_alpha_bitmap(hdc, BOSQUE_INTERIOR_TREES[t].world_x - cam_ix,
+                                      BOSQUE_INTERIOR_TREES[t].world_y - cam_iy,
+                                      80, 120, g_ctx.bosque_tree_hbm,
+                                      g_ctx.bosque_tree_w, g_ctx.bosque_tree_h);
+                }
+            }
+        }
+
+        // Camada E: Efeito Ambiental Sutil de Vento e Folhas Voando pelo Bosque (não atrapalha a gameplay)
+        for (int w = 0; w < 5; w++) {
+            int period = 980;
+            int speed = 3 + (w % 2);
+            int wx = ((g_ctx.frame_count * speed + w * 215) % period) - 120;
+            int wy = ((w * 118 + (g_ctx.frame_count / 3) + (int)(cam_iy * 0.25f)) % 560) + 16;
+            int ww = 72 + (w % 3) * 18;
+            draw_subtle_wind_streak(hdc, wx, wy, ww, 3, 30);
+        }
+        for (int lf = 0; lf < 6; lf++) {
+            int leaf_f = ((g_ctx.frame_count / 10) + lf) % 4;
+            if (g_ctx.bosque_wind_leaf_hbm[leaf_f]) {
+                int period_x = 920;
+                int lx = ((g_ctx.frame_count * (2 + (lf % 2)) + lf * 165) % period_x) - 60;
+                int wave_y = ((g_ctx.frame_count / 8 + lf * 3) % 8) - 4;
+                int ly = ((lf * 96 + (g_ctx.frame_count / 2) - (int)(cam_iy * 0.35f) + 1200) % 580) + wave_y;
+                draw_alpha_bitmap(hdc, lx, ly, 16, 16,
+                                  g_ctx.bosque_wind_leaf_hbm[leaf_f],
+                                  g_ctx.bosque_wind_leaf_w, g_ctx.bosque_wind_leaf_h);
+            }
+        }
+    } else {
+        // Demais mapas: renderiza o jogador normalmente
+        draw_player_sprite(hdc);
     }
 
     // 3. Botao Flutuante de START / MENU (Discreto e limpo, sem barra superior cobrindo o mapa)
@@ -6460,6 +6792,47 @@ static void init_common_window_and_assets(BattleBackground initial_bg) {
         g_ctx.capture_sprites[i] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.capture_w[i], &g_ctx.capture_h[i]);
     }
 
+    // Carrega Sprites e Objetos do Bosque Selvagem
+    g_ctx.bosque_tree_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/bosque/tree_standard.png", &g_ctx.bosque_tree_w, &g_ctx.bosque_tree_h);
+    g_ctx.bosque_border_trees_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/bosque/border_trees_overlay.png", &g_ctx.bosque_border_trees_w, &g_ctx.bosque_border_trees_h);
+    g_ctx.bosque_rock_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/bosque/rock.png", &g_ctx.bosque_rock_w, &g_ctx.bosque_rock_h);
+    g_ctx.bosque_water_rock_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/bosque/water_rock.png", &g_ctx.bosque_water_rock_w, &g_ctx.bosque_water_rock_h);
+    g_ctx.bosque_log_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/bosque/log.png", &g_ctx.bosque_log_w, &g_ctx.bosque_log_h);
+    g_ctx.bosque_fence_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/bosque/fence.png", &g_ctx.bosque_fence_w, &g_ctx.bosque_fence_h);
+    g_ctx.bosque_pier_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/bosque/pier.png", &g_ctx.bosque_pier_w, &g_ctx.bosque_pier_h);
+
+    for (int p = 0; p < 4; p++) {
+        for (int f = 0; f < 4; f++) {
+            snprintf(path_buf, sizeof(path_buf), "assets/sprites/bosque/tall_grass_patch%d_%d.png", p + 1, f);
+            g_ctx.bosque_grass_patch_hbm[p][f] = load_png_to_hbitmap(hdcWin, path_buf,
+                &g_ctx.bosque_grass_patch_w[p], &g_ctx.bosque_grass_patch_h[p]);
+        }
+    }
+
+    for (int f = 0; f < 4; f++) {
+        snprintf(path_buf, sizeof(path_buf), "assets/sprites/bosque/tall_grass_fg_%d.png", f);
+        g_ctx.bosque_grass_fg_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
+            &g_ctx.bosque_grass_fg_w, &g_ctx.bosque_grass_fg_h);
+        snprintf(path_buf, sizeof(path_buf), "assets/sprites/bosque/tall_grass_stepped_%d.png", f);
+        g_ctx.bosque_grass_stepped_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
+            &g_ctx.bosque_grass_stepped_w, &g_ctx.bosque_grass_stepped_h);
+        snprintf(path_buf, sizeof(path_buf), "assets/sprites/bosque/grass_rustle_%d.png", f);
+        g_ctx.bosque_grass_rustle_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
+            &g_ctx.bosque_grass_rustle_w, &g_ctx.bosque_grass_rustle_h);
+        snprintf(path_buf, sizeof(path_buf), "assets/sprites/bosque/wind_leaf_%d.png", f);
+        g_ctx.bosque_wind_leaf_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
+            &g_ctx.bosque_wind_leaf_w, &g_ctx.bosque_wind_leaf_h);
+    }
+
+    for (int f = 0; f < 4; f++) {
+        snprintf(path_buf, sizeof(path_buf), "assets/sprites/bosque/water_lake1_%d.png", f);
+        g_ctx.bosque_water_lake1_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
+            &g_ctx.bosque_water_lake1_w, &g_ctx.bosque_water_lake1_h);
+        snprintf(path_buf, sizeof(path_buf), "assets/sprites/bosque/water_lake2_%d.png", f);
+        g_ctx.bosque_water_lake2_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
+            &g_ctx.bosque_water_lake2_w, &g_ctx.bosque_water_lake2_h);
+    }
+
     ReleaseDC(g_hwnd, hdcWin);
 }
 
@@ -6670,6 +7043,28 @@ static void run_main_window_loop(void) {
 
     for (int i = 0; i < 5; i++) {
         if (g_ctx.capture_sprites[i]) DeleteObject(g_ctx.capture_sprites[i]);
+    }
+
+    if (g_ctx.bosque_tree_hbm)         DeleteObject(g_ctx.bosque_tree_hbm);
+    if (g_ctx.bosque_border_trees_hbm) DeleteObject(g_ctx.bosque_border_trees_hbm);
+    if (g_ctx.bosque_rock_hbm)         DeleteObject(g_ctx.bosque_rock_hbm);
+    if (g_ctx.bosque_water_rock_hbm)   DeleteObject(g_ctx.bosque_water_rock_hbm);
+    if (g_ctx.bosque_log_hbm)          DeleteObject(g_ctx.bosque_log_hbm);
+    if (g_ctx.bosque_fence_hbm)        DeleteObject(g_ctx.bosque_fence_hbm);
+    if (g_ctx.bosque_pier_hbm)         DeleteObject(g_ctx.bosque_pier_hbm);
+
+    for (int p = 0; p < 4; p++) {
+        for (int f = 0; f < 4; f++) {
+            if (g_ctx.bosque_grass_patch_hbm[p][f]) DeleteObject(g_ctx.bosque_grass_patch_hbm[p][f]);
+        }
+    }
+    for (int f = 0; f < 4; f++) {
+        if (g_ctx.bosque_grass_fg_hbm[f])      DeleteObject(g_ctx.bosque_grass_fg_hbm[f]);
+        if (g_ctx.bosque_grass_stepped_hbm[f]) DeleteObject(g_ctx.bosque_grass_stepped_hbm[f]);
+        if (g_ctx.bosque_grass_rustle_hbm[f])  DeleteObject(g_ctx.bosque_grass_rustle_hbm[f]);
+        if (g_ctx.bosque_wind_leaf_hbm[f])     DeleteObject(g_ctx.bosque_wind_leaf_hbm[f]);
+        if (g_ctx.bosque_water_lake1_hbm[f])   DeleteObject(g_ctx.bosque_water_lake1_hbm[f]);
+        if (g_ctx.bosque_water_lake2_hbm[f])   DeleteObject(g_ctx.bosque_water_lake2_hbm[f]);
     }
 
     if (g_ctx.enemy_silhouette_black) DeleteObject(g_ctx.enemy_silhouette_black);
