@@ -145,6 +145,14 @@ typedef enum {
     DOOR_PHASE_EXIT_CLOSING
 } VilaDoorPhase;
 
+typedef enum {
+    LAB_INTRO_NONE = 0,
+    LAB_INTRO_WAIT_FADE,
+    LAB_INTRO_EXCLAMATION,
+    LAB_INTRO_WALK_TO_PROF,
+    LAB_INTRO_CHATTING
+} LabIntroPhase;
+
 // Contexto Global do Jogo e Batalha
 typedef struct {
     AppMode app_mode;
@@ -246,6 +254,33 @@ typedef struct {
     int player_render_alpha;    // opacidade do sprite do jogador durante entrada/saída pela porta
     int vila_door_entry_tx;     // coluna tx usada ao iniciar entrada/saída
     int vila_door_target_map;   // MAP_CASA ou MAP_LABORATORIO
+
+    // Novo Laboratório do Prof. Carvalho (Cutscene, Chat, Y-Sorting e Cápsula Vazia)
+    HBITMAP lab_prof_hbm;
+    int lab_prof_w, lab_prof_h;
+    HBITMAP lab_prof_portrait_hbm;
+    int lab_prof_portrait_w, lab_prof_portrait_h;
+    HBITMAP lab_tree_hbm;
+    int lab_tree_w, lab_tree_h;
+    HBITMAP lab_capsule_empty_hbm[3];
+    int lab_capsule_empty_w[3], lab_capsule_empty_h[3];
+    HBITMAP starter_bg_hbm[3];
+    int starter_bg_w[3], starter_bg_h[3];
+
+    int lab_prof_chat_done;
+    int lab_chosen_starter;         // -1: nenhum, 0: Bearso (Planta), 1: Lavitite (Fogo), 2: Tubarina (Agua)
+    LabIntroPhase lab_intro_phase;
+    int lab_intro_timer;
+    int lab_intro_walk_steps_left;
+
+    int starter_inspect_idx;        // 0: Planta/Bearso, 1: Fogo/Lavitite, 2: Agua/Tubarina
+    int starter_btn_cursor;         // 0: Escolher, 1: Voltar a Bancada
+
+    char ovw_dialog_queue[8][256];
+    int ovw_dialog_speaker[8];      // 0: padrao, 1: Prof. Carvalho, 2: Protagonista (Bruno/Bianca)
+    int ovw_dialog_queue_count;
+    int ovw_dialog_queue_idx;
+    int ovw_dialog_on_complete;     // 1: conclui chat inicial do laboratorio
 
     // Seleção de Personagem e Animação de Caminhada Dinâmica
     PlayerGender player_gender; // GENDER_MALE (0) ou GENDER_FEMALE (1)
@@ -521,12 +556,9 @@ static HBITMAP load_png_to_hbitmap(HDC hdc, const char* filepath, int* out_w, in
     return hbm;
 }
 
-static void draw_alpha_bitmap(HDC hdcDest, int destX, int destY, int destW, int destH, 
-                              HBITMAP hbmSrc, int srcW, int srcH) {
+static void draw_alpha_bitmap_rect(HDC hdcDest, int destX, int destY, int destW, int destH,
+                                   HBITMAP hbmSrc, int srcX, int srcY, int srcW, int srcH) {
     if (!hbmSrc || destW <= 0 || destH <= 0 || srcW <= 0 || srcH <= 0) return;
-
-    int srcX = 0;
-    int srcY = 0;
 
     if (destX < 0) {
         int clip = -destX;
@@ -561,6 +593,11 @@ static void draw_alpha_bitmap(HDC hdcDest, int destX, int destY, int destW, int 
 
     SelectObject(hdcMem, oldBmp);
     DeleteDC(hdcMem);
+}
+
+static void draw_alpha_bitmap(HDC hdcDest, int destX, int destY, int destW, int destH, 
+                              HBITMAP hbmSrc, int srcW, int srcH) {
+    draw_alpha_bitmap_rect(hdcDest, destX, destY, destW, destH, hbmSrc, 0, 0, srcW, srcH);
 }
 
 // Renderiza bitmap 32-bit com controle fino de opacidade global
@@ -3803,14 +3840,21 @@ static int is_tile_walkable(OverworldMapId map_id, int tx, int ty) {
             return 1;
 
         case MAP_LABORATORIO:
-            if (tx <= 1 || tx >= 17 || ty <= 2) return 0;
-            if (ty >= 13) return (tx == 9 && ty == 13);
-            if (tx >= 2 && tx <= 4 && (ty == 3 || ty == 4)) return 0;   // Estantes
-            if (tx >= 7 && tx <= 11 && ty == 3) return 0;               // Bancada dos Iniciais
-            if (tx >= 14 && tx <= 16 && (ty == 3 || ty == 4)) return 0; // Computador
-            if (tx == 9 && ty == 5) return 0;                           // Prof. Carvalho
-            if ((tx >= 2 && tx <= 4 && ty == 8) || (tx >= 14 && tx <= 16 && ty == 8)) return 0;
-            if ((tx == 2 || tx == 16) && ty == 11) return 0;
+            if (tx <= 0 || tx >= 19 || ty <= 3) return 0; // Paredes e moldura superior
+            if (ty >= 13) return ((tx == 9 || tx == 10) && ty == 13); // Porta dupla de vidro + tapete WELCOME
+            if (tx >= 1 && tx <= 4 && ty == 4) return 0;   // Estantes superiores esquerdas
+            if (tx >= 7 && tx <= 12 && (ty == 4 || ty == 5)) return 0; // Bancada das capsulas (PLANTA | FOGO | AGUA)
+            if (tx >= 14 && tx <= 18 && ty == 4) return 0; // Servidor, computador principal e bebedouro
+            if (tx >= 1 && tx <= 4 && (ty >= 7 && ty <= 9)) return 0;  // Bancada lateral esquerda + microscopio
+            if ((tx == 2 || tx == 3) && ty == 10) return 0;            // Banco giratorio esquerdo
+            if (tx >= 15 && tx <= 18 && (ty >= 7 && ty <= 9)) return 0;// Bancada lateral direita + microscopio
+            if (tx == 17 && ty == 10) return 0;                        // Banco giratorio direito
+            if (tx >= 1 && tx <= 2 && ty >= 11) return 0;              // Tubo biologico verde gigante
+            if (tx == 3 && ty == 12) return 0;                         // Lixeira ao lado do tubo verde
+            if ((tx == 5 || tx == 6) && ty == 12) return 0;            // Base do vaso de planta esquerdo
+            if ((tx == 13 || tx == 14) && ty == 12) return 0;          // Base do vaso de planta direito
+            if ((tx == 17 || tx == 18) && ty >= 11) return 0;          // Maquina de bebidas
+            if ((tx == 9 || tx == 10) && ty == 9) return 0;            // Prof. Carvalho centralizado em frente a escolha
             return 1;
 
         case MAP_BOSQUE:
@@ -3934,7 +3978,7 @@ static int check_overworld_tile_triggers(void) {
             return 1;
         }
     } else if (g_ctx.current_map == MAP_LABORATORIO) {
-        if (nty == 13 && ntx == 9) {
+        if (nty == 13 && (ntx == 9 || ntx == 10)) {
             // Saindo do Laboratório -> surge no vão central das portas abertas, sai e fecha suavemente!
             g_ctx.current_map = MAP_VILA;
             g_ctx.player_tx = 24;
@@ -4038,10 +4082,52 @@ static int check_overworld_tile_triggers(void) {
     return 0;
 }
 
+static int is_lab_cutscene_locking_input(void) {
+    return (g_ctx.app_mode == APP_MODE_OVERWORLD &&
+            g_ctx.current_map == MAP_LABORATORIO &&
+            (g_ctx.lab_intro_phase == LAB_INTRO_WAIT_FADE ||
+             g_ctx.lab_intro_phase == LAB_INTRO_EXCLAMATION ||
+             g_ctx.lab_intro_phase == LAB_INTRO_WALK_TO_PROF));
+}
+
+static void start_lab_intro_chat(void) {
+    const char* p_name = (g_ctx.player_gender == GENDER_MALE) ? "Bruno" : "Bianca";
+    memset(g_ctx.ovw_dialog_speaker, 0, sizeof(g_ctx.ovw_dialog_speaker));
+
+    snprintf(g_ctx.ovw_dialog_queue[0], sizeof(g_ctx.ovw_dialog_queue[0]),
+             "Ola, %s! Que alegria receber voce no meu Laboratorio! Hoje finalmente comeca a sua jornada pelo mundo dos Pokemons!",
+             p_name);
+    g_ctx.ovw_dialog_speaker[0] = 1;
+
+    snprintf(g_ctx.ovw_dialog_queue[1], sizeof(g_ctx.ovw_dialog_queue[1]),
+             "Oi, Prof. Carvalho! Eu esperei muito por esse dia! Quais Pokemons o senhor trouxe para a escolha?");
+    g_ctx.ovw_dialog_speaker[1] = 2;
+
+    snprintf(g_ctx.ovw_dialog_queue[2], sizeof(g_ctx.ovw_dialog_queue[2]),
+             "Logo atras de mim estao tres especies raras em estase: PLANTA (esquerda), FOGO (centro) e AGUA (direita).");
+    g_ctx.ovw_dialog_speaker[2] = 1;
+
+    snprintf(g_ctx.ovw_dialog_queue[3], sizeof(g_ctx.ovw_dialog_queue[3]),
+             "Incrivel! Posso passar ai pelo lado e observar cada capsula de perto antes de decidir qual levar?");
+    g_ctx.ovw_dialog_speaker[3] = 2;
+
+    snprintf(g_ctx.ovw_dialog_queue[4], sizeof(g_ctx.ovw_dialog_queue[4]),
+             "Claro! Contorne aqui, chegue em PLANTA, FOGO ou AGUA na bancada e aperte [ESPACO/ENTER] para analisar um por um!");
+    g_ctx.ovw_dialog_speaker[4] = 1;
+
+    g_ctx.ovw_dialog_queue_count = 5;
+    g_ctx.ovw_dialog_queue_idx = 0;
+    g_ctx.ovw_dialog_on_complete = 1;
+    g_ctx.ovw_pending_battle = 0;
+    snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog), "%s", g_ctx.ovw_dialog_queue[0]);
+    g_ctx.ovw_sub = OVW_SUB_DIALOG;
+}
+
 // Inicia um passo suave de 1 tile na direção (dx, dy)
 static int start_player_step(int dx, int dy, PlayerDir new_dir) {
     if (g_ctx.ovw_sub != OVW_SUB_NONE || g_ctx.map_transition_active || g_ctx.battle_transition_pending) return 0;
     if (g_ctx.vila_door_anim_active > 0 || g_ctx.overworld_fade_in_alpha > 120) return 0;
+    if (is_lab_cutscene_locking_input()) return 0;
     if (g_ctx.player_moving) return 0;
 
     g_ctx.player_dir = new_dir;
@@ -4098,6 +4184,7 @@ static int start_player_step(int dx, int dy, PlayerDir new_dir) {
 static void check_continuous_input(void) {
     if (g_ctx.ovw_sub != OVW_SUB_NONE || g_ctx.map_transition_active || g_ctx.battle_transition_pending) return;
     if (g_ctx.vila_door_anim_active > 0 || g_ctx.overworld_fade_in_alpha > 120) return;
+    if (is_lab_cutscene_locking_input()) return;
     if (g_ctx.player_moving) return;
 
     if ((GetAsyncKeyState(VK_UP) & 0x8000) || (GetAsyncKeyState('W') & 0x8000)) {
@@ -4203,10 +4290,17 @@ static void update_overworld_movement(void) {
                     g_ctx.player_ty = 12;
                     g_ctx.player_dir = DIR_UP;
                     sync_player_screen_pos();
-                    if (g_ctx.player_state.team_count == 0) {
-                        snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                                 "PROF. CARVALHO: Ah, bem-vindo ao Laboratorio! Venha ate a bancada e fale comigo para escolher seu primeiro Pokemon!");
-                        g_ctx.ovw_sub = OVW_SUB_DIALOG;
+                    g_ctx.ovw_dialog_queue_count = 0;
+                    g_ctx.ovw_dialog_queue_idx = 0;
+                    g_ctx.ovw_dialog_on_complete = 0;
+                    memset(g_ctx.ovw_dialog_speaker, 0, sizeof(g_ctx.ovw_dialog_speaker));
+                    g_ctx.ovw_sub = OVW_SUB_NONE;
+                    if (g_ctx.player_state.team_count == 0 && !g_ctx.lab_prof_chat_done) {
+                        g_ctx.lab_intro_phase = LAB_INTRO_WAIT_FADE;
+                        g_ctx.lab_intro_timer = 0;
+                        g_ctx.lab_intro_walk_steps_left = 0;
+                    } else {
+                        g_ctx.lab_intro_phase = LAB_INTRO_NONE;
                     }
                 }
             }
@@ -4261,6 +4355,80 @@ static void update_overworld_movement(void) {
                     g_ctx.vila_door_anim_active = 0;
                     g_ctx.vila_door_phase = DOOR_PHASE_NONE;
                     g_ctx.vila_door_frame = 0;
+                }
+            }
+        }
+        return;
+    }
+
+    // Cutscene inicial automática no Laboratório: (!) no Prof. Carvalho -> caminha até ele -> chat
+    if (g_ctx.current_map == MAP_LABORATORIO &&
+        (g_ctx.lab_intro_phase == LAB_INTRO_WAIT_FADE ||
+         g_ctx.lab_intro_phase == LAB_INTRO_EXCLAMATION ||
+         g_ctx.lab_intro_phase == LAB_INTRO_WALK_TO_PROF)) {
+        if (g_ctx.lab_intro_phase == LAB_INTRO_WAIT_FADE) {
+            g_ctx.player_moving = 0;
+            g_ctx.player_walk_frame = 0;
+            if (g_ctx.overworld_fade_in_alpha <= 60) {
+                g_ctx.lab_intro_phase = LAB_INTRO_EXCLAMATION;
+                g_ctx.lab_intro_timer = 0;
+            }
+        } else if (g_ctx.lab_intro_phase == LAB_INTRO_EXCLAMATION) {
+            g_ctx.player_moving = 0;
+            g_ctx.player_walk_frame = 0;
+            g_ctx.lab_intro_timer++;
+            if (g_ctx.lab_intro_timer >= 34) {
+                g_ctx.lab_intro_phase = LAB_INTRO_WALK_TO_PROF;
+                g_ctx.lab_intro_walk_steps_left = 2;
+                g_ctx.player_moving = 1;
+                g_ctx.player_dir = DIR_UP;
+                g_ctx.is_running = 0;
+                g_ctx.player_start_tx = g_ctx.player_tx;
+                g_ctx.player_start_ty = g_ctx.player_ty;
+                g_ctx.player_target_tx = g_ctx.player_tx;
+                g_ctx.player_target_ty = g_ctx.player_ty - 1;
+                g_ctx.move_step_frame = 0;
+                g_ctx.max_step_frames = 14;
+                g_ctx.player_walk_frame = 0;
+            }
+        } else if (g_ctx.lab_intro_phase == LAB_INTRO_WALK_TO_PROF) {
+            g_ctx.move_step_frame++;
+            float t = (float)g_ctx.move_step_frame / (float)g_ctx.max_step_frames;
+            if (t > 1.0f) t = 1.0f;
+
+            float start_px = (float)(g_ctx.player_start_tx * TILE_SIZE);
+            float start_py = (float)(g_ctx.player_start_ty * TILE_SIZE - 16);
+            float target_px = (float)(g_ctx.player_target_tx * TILE_SIZE);
+            float target_py = (float)(g_ctx.player_target_ty * TILE_SIZE - 16);
+            g_ctx.player_screen_x = start_px + (target_px - start_px) * t;
+            g_ctx.player_screen_y = start_py + (target_py - start_py) * t;
+            update_camera();
+
+            int anim_f = (int)(t * 8.0f);
+            if (anim_f < 0) anim_f = 0;
+            if (anim_f > 7) anim_f = 7;
+            g_ctx.player_walk_frame = anim_f;
+
+            if (g_ctx.move_step_frame >= g_ctx.max_step_frames) {
+                g_ctx.player_tx = g_ctx.player_target_tx;
+                g_ctx.player_ty = g_ctx.player_target_ty;
+                sync_player_screen_pos();
+                g_ctx.walk_anim_cycle++;
+                g_ctx.lab_intro_walk_steps_left--;
+                if (g_ctx.lab_intro_walk_steps_left > 0) {
+                    g_ctx.player_moving = 1;
+                    g_ctx.player_start_tx = g_ctx.player_tx;
+                    g_ctx.player_start_ty = g_ctx.player_ty;
+                    g_ctx.player_target_tx = g_ctx.player_tx;
+                    g_ctx.player_target_ty = g_ctx.player_ty - 1;
+                    g_ctx.move_step_frame = 0;
+                    g_ctx.player_walk_frame = 0;
+                } else {
+                    g_ctx.player_moving = 0;
+                    g_ctx.player_walk_frame = 0;
+                    g_ctx.player_dir = DIR_UP;
+                    g_ctx.lab_intro_phase = LAB_INTRO_CHATTING;
+                    start_lab_intro_chat();
                 }
             }
         }
@@ -4332,7 +4500,23 @@ static void move_overworld_player(int dx, int dy, PlayerDir new_dir) {
 // Interação com o tile à frente (ou adjacente) usando ESPAÇO / ENTER / E
 static void trigger_overworld_interaction(void) {
     if (g_ctx.map_transition_active || g_ctx.player_moving || g_ctx.vila_door_anim_active > 0 || g_ctx.overworld_fade_in_alpha > 120) return;
+    if (is_lab_cutscene_locking_input()) return;
     if (g_ctx.ovw_sub == OVW_SUB_DIALOG) {
+        if (g_ctx.ovw_dialog_queue_count > 0 && (g_ctx.ovw_dialog_queue_idx + 1) < g_ctx.ovw_dialog_queue_count) {
+            g_ctx.ovw_dialog_queue_idx++;
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog), "%s",
+                     g_ctx.ovw_dialog_queue[g_ctx.ovw_dialog_queue_idx]);
+            return;
+        }
+        int on_done = g_ctx.ovw_dialog_on_complete;
+        g_ctx.ovw_dialog_queue_count = 0;
+        g_ctx.ovw_dialog_queue_idx = 0;
+        g_ctx.ovw_dialog_on_complete = 0;
+        memset(g_ctx.ovw_dialog_speaker, 0, sizeof(g_ctx.ovw_dialog_speaker));
+        if (on_done == 1) {
+            g_ctx.lab_prof_chat_done = 1;
+            g_ctx.lab_intro_phase = LAB_INTRO_NONE;
+        }
         if (g_ctx.ovw_pending_battle > 0) {
             launch_pending_overworld_battle(g_ctx.ovw_pending_battle);
         } else {
@@ -4398,18 +4582,88 @@ static void trigger_overworld_interaction(void) {
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
         }
     } else if (g_ctx.current_map == MAP_LABORATORIO) {
-        if (g_ctx.player_state.team_count == 0) {
-            g_ctx.starter_cursor = 0;
-            g_ctx.app_mode = APP_MODE_STARTER_SELECT;
+        int is_starter_table =
+            (fty == 5 && ftx >= 7 && ftx <= 12) ||
+            (ftx == 7 && (fty == 4 || fty == 5) && g_ctx.player_dir == DIR_RIGHT) ||
+            (ftx == 12 && (fty == 4 || fty == 5) && g_ctx.player_dir == DIR_LEFT);
+
+        if (is_starter_table) {
+            int cap_idx = (ftx <= 8) ? 0 : (ftx <= 10 ? 1 : 2);
+            const char* cap_labels[3] = { "PLANTA", "FOGO", "AGUA" };
+            const char* mon_names[3]  = { "Bearso", "Lavitite", "Tubarina" };
+            if (g_ctx.player_state.team_count == 0) {
+                if (!g_ctx.lab_prof_chat_done) {
+                    snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                             "Venha conversar comigo aqui na frente antes de abrir as capsulas da bancada!");
+                    g_ctx.ovw_dialog_queue_count = 1;
+                    g_ctx.ovw_dialog_queue_idx = 0;
+                    g_ctx.ovw_dialog_speaker[0] = 1;
+                    g_ctx.ovw_dialog_on_complete = 0;
+                    g_ctx.ovw_sub = OVW_SUB_DIALOG;
+                } else {
+                    g_ctx.starter_inspect_idx = cap_idx;
+                    g_ctx.starter_btn_cursor = 0;
+                    g_ctx.starter_cursor = cap_idx;
+                    g_ctx.app_mode = APP_MODE_STARTER_SELECT;
+                }
+            } else {
+                if (cap_idx == g_ctx.lab_chosen_starter) {
+                    snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                             "CAPSULA %s (VAZIA): %s ja esta na sua equipe pronto para a aventura!",
+                             cap_labels[cap_idx], mon_names[cap_idx]);
+                } else {
+                    snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                             "CAPSULA %s: %s continua em estase, reservado para futuros pesquisadores.",
+                             cap_labels[cap_idx], mon_names[cap_idx]);
+                }
+                g_ctx.ovw_sub = OVW_SUB_DIALOG;
+            }
             return;
         }
-        if (abs(g_ctx.player_tx - 9) + abs(g_ctx.player_ty - 5) <= 1) {
-            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "PROF. CARVALHO: Cuide muito bem do seu parceiro! Pokebolas capturam sem falha quando HP_atual * 4 < HP_max! No Bosque ha uma criatura mista esperando por voce!");
+
+        if ((ftx == 9 || ftx == 10) && fty == 9) {
+            if (g_ctx.player_state.team_count == 0 && !g_ctx.lab_prof_chat_done) {
+                start_lab_intro_chat();
+                return;
+            } else if (g_ctx.player_state.team_count == 0) {
+                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                         "Contorne aqui pelo lado e va ate a bancada! PLANTA (esquerda), FOGO (centro) ou AGUA (direita). Analise cada um com calma!");
+            } else {
+                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                         "Cuide muito bem do seu parceiro! Pokebolas capturam sem falha quando HP_atual * 4 < HP_max! No Bosque ao norte ha criaturas selvagens!");
+            }
+            g_ctx.ovw_dialog_queue_count = 1;
+            g_ctx.ovw_dialog_queue_idx = 0;
+            g_ctx.ovw_dialog_speaker[0] = 1;
+            g_ctx.ovw_dialog_on_complete = 0;
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
-        } else if (fty == 3 && ftx >= 7 && ftx <= 11) {
+        } else if (ftx >= 1 && ftx <= 4 && fty == 4) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "BANCADA: As outras capsulas estao reservadas para novos pesquisadores e treinadores.");
+                     "ESTANTE DE PESQUISA: Livros de anatomia Pokemon, ecologia do Bosque e registros sobre o Ginasio de Terra.");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (ftx >= 14 && ftx <= 17 && fty == 4) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "TERMINAL DO LAB: Graficos de bioestase em tempo real. As tres capsulas iniciais operam com 100%% de estabilidade!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (ftx == 18 && fty == 4) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "BEBEDOURO: Agua mineral geladinha para os pesquisadores da UNIFESP.");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (ftx <= 2 && fty >= 11) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "TANQUE BIO-NUTRITIVO: Solucao regeneradora onde as amostras de DNA do laboratorio sao preservadas.");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (ftx >= 17 && fty >= 11) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "MAQUINA DE BEBIDAS: Refrescos e energeticos gelados! (Use o Centro Pokemon da Cidade para itens de batalha.)");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (((ftx == 5 && (fty == 9 || fty == 10)) || (g_ctx.player_tx == 5 && (g_ctx.player_ty == 9 || g_ctx.player_ty == 10)))) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "PRANCHETA DE NOTAS: 'Lembrete - Planta vence Agua e Terra; Fogo vence Planta; Agua vence Fogo e Terra.'");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (((ftx >= 1 && ftx <= 4) || (ftx >= 15 && ftx <= 18)) && (fty >= 7 && fty <= 9)) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "BANCADA DE ANALISE: Microscopios, pipetas e reagentes organizados para estudos geneticos.");
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
         }
     } else if (g_ctx.current_map == MAP_CIDADE) {
@@ -4638,11 +4892,30 @@ static int load_game_from_file(const char* filename) {
     g_ctx.player_state = data.player_state;
     g_ctx.player_gender = (PlayerGender)data.player_gender;
 
+    g_ctx.lab_intro_phase = LAB_INTRO_NONE;
+    g_ctx.lab_intro_timer = 0;
+    g_ctx.lab_intro_walk_steps_left = 0;
+    g_ctx.ovw_dialog_queue_count = 0;
+    g_ctx.ovw_dialog_queue_idx = 0;
+    g_ctx.ovw_dialog_on_complete = 0;
+    memset(g_ctx.ovw_dialog_speaker, 0, sizeof(g_ctx.ovw_dialog_speaker));
+    g_ctx.lab_chosen_starter = -1;
+
     if (g_ctx.player_state.team_count > 0) {
+        g_ctx.lab_prof_chat_done = 1;
+        for (int ti = 0; ti < g_ctx.player_state.team_count; ti++) {
+            int sid = g_ctx.player_state.team[ti].id;
+            if (sid >= 1 && sid <= 3) {
+                g_ctx.lab_chosen_starter = sid - 1;
+                break;
+            }
+        }
         if (g_ctx.player_state.active_idx < 0 || g_ctx.player_state.active_idx >= g_ctx.player_state.team_count) {
             g_ctx.player_state.active_idx = 0;
         }
         g_ctx.player = g_ctx.player_state.team[g_ctx.player_state.active_idx];
+    } else {
+        g_ctx.lab_prof_chat_done = 0;
     }
 
     g_ctx.game_started = 1;
@@ -4675,6 +4948,15 @@ static void execute_character_select_action(int gender) {
     g_ctx.gym_trainer2_done = 0;
     g_ctx.gym_leader_defeated = 0;
     g_ctx.has_earth_badge = 0;
+    g_ctx.lab_prof_chat_done = 0;
+    g_ctx.lab_chosen_starter = -1;
+    g_ctx.lab_intro_phase = LAB_INTRO_NONE;
+    g_ctx.lab_intro_timer = 0;
+    g_ctx.lab_intro_walk_steps_left = 0;
+    g_ctx.ovw_dialog_queue_count = 0;
+    g_ctx.ovw_dialog_queue_idx = 0;
+    g_ctx.ovw_dialog_on_complete = 0;
+    memset(g_ctx.ovw_dialog_speaker, 0, sizeof(g_ctx.ovw_dialog_speaker));
     g_ctx.session_start_time = time(NULL);
     g_ctx.total_play_time_seconds = 0;
     g_ctx.game_started = 1;
@@ -4721,16 +5003,33 @@ static void execute_starter_select_action(int idx) {
     g_ctx.player_state.active_idx = 0;
     g_ctx.player = p;
 
-    // Retorna ao Laboratório onde o jogador estava
+    g_ctx.lab_chosen_starter = idx;
+    g_ctx.lab_prof_chat_done = 1;
+    g_ctx.lab_intro_phase = LAB_INTRO_NONE;
+
+    // Mantem o jogador exatamente em frente a capsula que acabou de abrir (agora vazia!)
     g_ctx.current_map = MAP_LABORATORIO;
-    g_ctx.player_tx = 9;
-    g_ctx.player_ty = 6;
-    g_ctx.player_dir = DIR_DOWN;
+    if (g_ctx.player_ty == 6) {
+        g_ctx.player_dir = DIR_UP;
+    } else if (g_ctx.player_tx == 6) {
+        g_ctx.player_dir = DIR_RIGHT;
+    } else if (g_ctx.player_tx == 13) {
+        g_ctx.player_dir = DIR_LEFT;
+    } else {
+        g_ctx.player_tx = (idx == 0) ? 7 : (idx == 1 ? 9 : 11);
+        g_ctx.player_ty = 6;
+        g_ctx.player_dir = DIR_UP;
+    }
     sync_player_screen_pos();
 
+    const char* p_name = (g_ctx.player_gender == GENDER_MALE) ? "Bruno" : "Bianca";
     snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-             "PROF. CARVALHO: Excelente escolha! %s agora e seu parceiro oficial de jornada! O mundo e o Bosque la fora esperam por voces!",
-             p.name);
+             "Excelente escolha, %s! %s agora e seu parceiro oficial de jornada! O mundo e o Bosque la fora esperam por voces!",
+             p_name, p.name);
+    g_ctx.ovw_dialog_queue_count = 1;
+    g_ctx.ovw_dialog_queue_idx = 0;
+    g_ctx.ovw_dialog_speaker[0] = 1;
+    g_ctx.ovw_dialog_on_complete = 0;
     g_ctx.ovw_pending_battle = 0;
     g_ctx.ovw_sub = OVW_SUB_DIALOG;
     g_ctx.app_mode = APP_MODE_OVERWORLD;
@@ -5082,114 +5381,370 @@ static void render_character_select(HDC hdc) {
               -1, &rFoot, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 
-// Renderiza a Tela de Escolha do Pokémon Inicial (Laboratório)
-static void render_starter_select(HDC hdc) {
-    RECT rBg = { 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT };
-    HBRUSH bgBrush = CreateSolidBrush(RGB(24, 34, 48));
-    FillRect(hdc, &rBg, bgBrush);
-    DeleteObject(bgBrush);
-
+static void draw_stat_bar_row(HDC hdc, const char* label, int value, int max_val, int x, int y, COLORREF fill_col) {
     SetBkMode(hdc, TRANSPARENT);
-    SelectObject(hdc, g_ctx.font_title);
-    SetTextColor(hdc, RGB(255, 220, 60));
-    RECT rTitle = { 0, 24, WINDOW_WIDTH, 60 };
-    DrawTextA(hdc, "ESCOLHA SEU POKEMON INICIAL (NIVEL 5)", -1, &rTitle, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-
     SelectObject(hdc, g_ctx.font_small_pixel);
-    SetTextColor(hdc, RGB(200, 215, 235));
-    RECT rSub = { 0, 62, WINDOW_WIDTH, 88 };
-    DrawTextA(hdc, "Prof. Carvalho: Escolha seu parceiro para explorar a Vila, o Bosque e o Ginasio de Terra!", -1, &rSub, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    SetTextColor(hdc, RGB(185, 205, 225));
+    RECT rLbl = { x, y, x + 46, y + 18 };
+    DrawTextA(hdc, label, -1, &rLbl, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+    int bx = x + 48;
+    int bw = 248;
+    int bh = 14;
+    int by = y + 2;
+
+    HPEN slotPen = CreatePen(PS_SOLID, 1, RGB(46, 62, 82));
+    HBRUSH slotBg = CreateSolidBrush(RGB(14, 22, 32));
+    HGDIOBJ oldP = SelectObject(hdc, slotPen);
+    HGDIOBJ oldB = SelectObject(hdc, slotBg);
+    RoundRect(hdc, bx, by, bx + bw, by + bh, 6, 6);
+    SelectObject(hdc, oldP);
+    SelectObject(hdc, oldB);
+    DeleteObject(slotPen);
+    DeleteObject(slotBg);
+
+    float ratio = (max_val > 0) ? ((float)value / (float)max_val) : 0.0f;
+    if (ratio > 1.0f) ratio = 1.0f;
+    if (ratio < 0.05f) ratio = 0.05f;
+    int fw = (int)((bw - 4) * ratio);
+    if (fw < 6) fw = 6;
+
+    HPEN nullPen = (HPEN)GetStockObject(NULL_PEN);
+    HBRUSH fillBg = CreateSolidBrush(fill_col);
+    oldP = SelectObject(hdc, nullPen);
+    oldB = SelectObject(hdc, fillBg);
+    RoundRect(hdc, bx + 2, by + 2, bx + 2 + fw, by + bh - 2, 4, 4);
+    SelectObject(hdc, oldP);
+    SelectObject(hdc, oldB);
+    DeleteObject(fillBg);
+
+    char val_str[16];
+    snprintf(val_str, sizeof(val_str), "%d", value);
+    SetTextColor(hdc, RGB(245, 250, 255));
+    RECT rVal = { bx + bw + 6, y, x + 350, y + 18 };
+    DrawTextA(hdc, val_str, -1, &rVal, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+}
+
+// Renderiza a Tela de Inspecao Individual da Capsula do Pokemon Inicial (Laboratorio)
+static void render_starter_select(HDC hdc) {
+    int idx = g_ctx.starter_inspect_idx;
+    if (idx < 0 || idx > 2) idx = 0;
 
     Pokemon starters[3] = {
         create_bearso(5),
         create_lavitite(5),
         create_tubarina(5)
     };
+    Pokemon* p = &starters[idx];
+
+    const COLORREF accent_cols[3] = {
+        RGB(72, 235, 130),  // Planta
+        RGB(255, 135, 45),  // Fogo
+        RGB(65, 215, 255)   // Agua
+    };
+    const COLORREF dark_fills[3] = {
+        RGB(18, 86, 48),
+        RGB(115, 42, 18),
+        RGB(18, 78, 122)
+    };
+    const char* cap_headers[3] = {
+        "CAPSULA #01  //  PLANTA",
+        "CAPSULA #02  //  FOGO",
+        "CAPSULA #03  //  AGUA"
+    };
     const char* roles[3] = {
-        "Forte contra TERRA e AGUA",
-        "Alto Ataque | Forte contra PLANTA",
-        "Equilibrada | Forte contra FOGO e TERRA"
+        "Tanque Botanico  |  Alta Defesa e HP",
+        "Atacante Piroclastico  |  Alto Ataque",
+        "Versatil Hidrodinamica  |  Equilibrada"
+    };
+    const char* strong_vs[3] = { "AGUA / TERRA", "PLANTA", "FOGO / TERRA" };
+    const char* weak_vs[3]   = { "FOGO", "AGUA / TERRA", "PLANTA / ELETR." };
+    const char* prof_tips[3] = {
+        "Bearso resiste bem golpes e tem grande vantagem contra o Ginasio de Terra!",
+        "Lavitite possui o maior Ataque inicial. Otima forca ofensiva para o Bosque!",
+        "Tubarina equilibra ataque e defesa, vencendo o Ginasio de Terra com folga!"
     };
 
-    int cx[3] = { 35, 280, 525 };
-    int cy = 105, cw = 240, ch = 410;
+    COLORREF accent = accent_cols[idx];
 
-    for (int i = 0; i < 3; i++) {
-        Pokemon* p = &starters[i];
-        int hover = (g_ctx.mouse_x >= cx[i] && g_ctx.mouse_x <= cx[i] + cw &&
-                     g_ctx.mouse_y >= cy && g_ctx.mouse_y <= cy + ch);
-        if (hover && g_ctx.mouse_active) g_ctx.starter_cursor = i;
-        int is_focused = (g_ctx.starter_cursor == i);
+    // 1. Fundo tematico de laboratorio elaborado gerado por StarterUIAgent
+    if (g_ctx.starter_bg_hbm[idx]) {
+        draw_alpha_bitmap(hdc, 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT,
+                          g_ctx.starter_bg_hbm[idx], g_ctx.starter_bg_w[idx], g_ctx.starter_bg_h[idx]);
+    } else {
+        RECT rBg = { 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT };
+        HBRUSH bgBrush = CreateSolidBrush(dark_fills[idx]);
+        FillRect(hdc, &rBg, bgBrush);
+        DeleteObject(bgBrush);
+    }
 
-        unsigned long t_hex = get_type_color(p->type1);
-        COLORREF t_col = RGB((t_hex >> 16) & 0xFF, (t_hex >> 8) & 0xFF, t_hex & 0xFF);
+    // 2. Particulas elementais sutis animadas e anel pulsante sobre o palco esquerdo
+    for (int pt = 0; pt < 12; pt++) {
+        int px = 48 + ((pt * 29 + g_ctx.frame_count / ((pt % 2) + 2)) % 290);
+        int py = 368 - ((g_ctx.frame_count * (1 + (pt % 2)) + pt * 31) % 275);
+        int pr = 2 + (pt % 2);
+        COLORREF pcol = (idx == 0) ? RGB(130, 255, 165) : (idx == 1 ? RGB(255, 190, 80) : RGB(145, 240, 255));
+        HBRUSH ptBrush = CreateSolidBrush(pcol);
+        HGDIOBJ oldB = SelectObject(hdc, ptBrush);
+        HGDIOBJ oldP = SelectObject(hdc, GetStockObject(NULL_PEN));
+        Ellipse(hdc, px - pr, py - pr, px + pr, py + pr);
+        SelectObject(hdc, oldB);
+        SelectObject(hdc, oldP);
+        DeleteObject(ptBrush);
+    }
 
-        HBRUSH cBg = CreateSolidBrush(is_focused ? RGB(42, 58, 82) : RGB(32, 44, 64));
-        HPEN cPen = CreatePen(PS_SOLID, is_focused ? 3 : 2, is_focused ? RGB(255, 230, 80) : t_col);
-        SelectObject(hdc, cBg); SelectObject(hdc, cPen);
-        RoundRect(hdc, cx[i], cy, cx[i] + cw, cy + ch, 12, 12);
-        DeleteObject(cBg); DeleteObject(cPen);
+    // 3. Cabecalho superior na placa chanfrada (96, 7, 608, 49)
+    SetBkMode(hdc, TRANSPARENT);
+    SelectObject(hdc, g_ctx.font_title);
+    SetTextColor(hdc, RGB(248, 252, 255));
+    RECT rHdr = { 96, 10, 704, 52 };
+    DrawTextA(hdc, cap_headers[idx], -1, &rHdr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-        if (g_ctx.front_sprites[p->sprite_id]) {
-            draw_alpha_bitmap(hdc, cx[i] + 45, cy + 16, 150, 150,
-                              g_ctx.front_sprites[p->sprite_id], g_ctx.front_w[p->sprite_id], g_ctx.front_h[p->sprite_id]);
-        }
+    // 4. Palco esquerdo: sombra no pedestal + sprite oficial com flutuacao suave
+    int float_dy = (int)(sin((double)g_ctx.frame_count * 0.085) * 4.5);
+    draw_contact_shadow(hdc, 195, 344, 56, 12, 110);
+    if (g_ctx.front_sprites[p->sprite_id]) {
+        draw_alpha_bitmap(hdc, 99, 144 + float_dy, 192, 192,
+                          g_ctx.front_sprites[p->sprite_id],
+                          g_ctx.front_w[p->sprite_id], g_ctx.front_h[p->sprite_id]);
+    }
 
-        SelectObject(hdc, g_ctx.font_title);
-        SetTextColor(hdc, RGB(255, 255, 255));
-        RECT rName = { cx[i], cy + 172, cx[i] + cw, cy + 200 };
-        DrawTextA(hdc, p->name, -1, &rName, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    // Zona inferior do pedestal: Nome, Selo de Tipo e Nivel 5 (34..356, 408..490)
+    char upper_name[32];
+    snprintf(upper_name, sizeof(upper_name), "%s", p->name);
+    for (int c = 0; upper_name[c]; c++) {
+        if (upper_name[c] >= 'a' && upper_name[c] <= 'z') upper_name[c] -= 32;
+    }
 
-        HBRUSH tBrush = CreateSolidBrush(t_col);
-        SelectObject(hdc, tBrush);
-        RoundRect(hdc, cx[i] + 70, cy + 204, cx[i] + 170, cy + 226, 6, 6);
-        DeleteObject(tBrush);
+    SelectObject(hdc, g_ctx.font_title);
+    SetTextColor(hdc, RGB(255, 255, 255));
+    RECT rPName = { 34, 412, 356, 444 };
+    DrawTextA(hdc, upper_name, -1, &rPName, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    unsigned long t_hex = get_type_color(p->type1);
+    COLORREF t_col = RGB((t_hex >> 16) & 0xFF, (t_hex >> 8) & 0xFF, t_hex & 0xFF);
+    HBRUSH typeBrush = CreateSolidBrush(t_col);
+    HPEN typePen = CreatePen(PS_SOLID, 1, RGB(245, 250, 255));
+    HGDIOBJ oldB = SelectObject(hdc, typeBrush);
+    HGDIOBJ oldP = SelectObject(hdc, typePen);
+    RoundRect(hdc, 72, 450, 186, 476, 8, 8);
+    SelectObject(hdc, oldB);
+    SelectObject(hdc, oldP);
+    DeleteObject(typeBrush);
+    DeleteObject(typePen);
+
+    SelectObject(hdc, g_ctx.font_small_pixel);
+    SetTextColor(hdc, RGB(255, 255, 255));
+    RECT rType = { 72, 450, 186, 476 };
+    DrawTextA(hdc, get_type_name(p->type1), -1, &rType, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    HBRUSH lvBrush = CreateSolidBrush(RGB(22, 34, 52));
+    HPEN lvPen = CreatePen(PS_SOLID, 1, accent);
+    oldB = SelectObject(hdc, lvBrush);
+    oldP = SelectObject(hdc, lvPen);
+    RoundRect(hdc, 198, 450, 316, 476, 8, 8);
+    SelectObject(hdc, oldB);
+    SelectObject(hdc, oldP);
+    DeleteObject(lvBrush);
+    DeleteObject(lvPen);
+
+    SetTextColor(hdc, RGB(255, 230, 110));
+    RECT rLv = { 198, 450, 316, 476 };
+    DrawTextA(hdc, "NIVEL 5", -1, &rLv, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    // 5. Painel direito de Dossie (398..756, 94..480)
+    SelectObject(hdc, g_ctx.font_info);
+    SetTextColor(hdc, accent);
+    RECT rDossie = { 400, 96, 592, 116 };
+    DrawTextA(hdc, "DOSSIE DO ESPECIME", -1, &rDossie, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+    char num_tag[24];
+    snprintf(num_tag, sizeof(num_tag), "#00%d // INICIAL", idx + 1);
+    SelectObject(hdc, g_ctx.font_small_pixel);
+    SetTextColor(hdc, RGB(180, 200, 220));
+    RECT rNum = { 596, 96, 752, 116 };
+    DrawTextA(hdc, num_tag, -1, &rNum, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+
+    SelectObject(hdc, g_ctx.font_small_pixel);
+    SetTextColor(hdc, RGB(220, 234, 248));
+    RECT rRole = { 400, 120, 752, 138 };
+    DrawTextA(hdc, roles[idx], -1, &rRole, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+    // Barras visuais dos 4 atributos
+    draw_stat_bar_row(hdc, "HP",  p->max_hp, 46, 400, 148, RGB(88, 230, 132));
+    draw_stat_bar_row(hdc, "ATQ", p->attack, 13, 400, 174, RGB(255, 124, 68));
+    draw_stat_bar_row(hdc, "DEF", p->defense,13, 400, 200, RGB(92, 178, 255));
+    draw_stat_bar_row(hdc, "AGI", p->agility,13, 400, 226, RGB(248, 212, 72));
+
+    // Cartoes dos 2 golpes iniciais
+    SelectObject(hdc, g_ctx.font_small_pixel);
+    SetTextColor(hdc, RGB(165, 190, 215));
+    RECT rMvHdr = { 400, 250, 752, 266 };
+    DrawTextA(hdc, "GOLPES INICIAIS:", -1, &rMvHdr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+    for (int m = 0; m < 2; m++) {
+        int mx = (m == 0) ? 400 : 580;
+        int my = 268;
+        int mw = 172;
+        int mh = 58;
+        Move* mv = &p->moves[m];
+        unsigned long m_hex = get_type_color(mv->type);
+        COLORREF m_col = RGB((m_hex >> 16) & 0xFF, (m_hex >> 8) & 0xFF, m_hex & 0xFF);
+
+        HBRUSH mCard = CreateSolidBrush(RGB(18, 28, 42));
+        HPEN mPen = CreatePen(PS_SOLID, 1, m_col);
+        oldB = SelectObject(hdc, mCard);
+        oldP = SelectObject(hdc, mPen);
+        RoundRect(hdc, mx, my, mx + mw, my + mh, 8, 8);
+        SelectObject(hdc, oldB);
+        SelectObject(hdc, oldP);
+        DeleteObject(mCard);
+        DeleteObject(mPen);
+
+        SelectObject(hdc, g_ctx.font_small_pixel);
+        SetTextColor(hdc, RGB(248, 252, 255));
+        RECT rMName = { mx + 8, my + 6, mx + mw - 8, my + 26 };
+        DrawTextA(hdc, mv->name, -1, &rMName, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+        HBRUSH mtBg = CreateSolidBrush(m_col);
+        oldB = SelectObject(hdc, mtBg);
+        oldP = SelectObject(hdc, GetStockObject(NULL_PEN));
+        RoundRect(hdc, mx + 8, my + 31, mx + 70, my + 50, 5, 5);
+        SelectObject(hdc, oldB);
+        SelectObject(hdc, oldP);
+        DeleteObject(mtBg);
 
         SelectObject(hdc, g_ctx.font_small_pixel);
         SetTextColor(hdc, RGB(255, 255, 255));
-        RECT rType = { cx[i] + 70, cy + 204, cx[i] + 170, cy + 226 };
-        DrawTextA(hdc, get_type_name(p->type1), -1, &rType, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        RECT rMType = { mx + 8, my + 31, mx + 70, my + 50 };
+        DrawTextA(hdc, get_type_name(mv->type), -1, &rMType, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-        char st_buf[64];
-        snprintf(st_buf, sizeof(st_buf), "HP:%d ATQ:%d DEF:%d AGI:%d", p->max_hp, p->attack, p->defense, p->agility);
-        SetTextColor(hdc, RGB(255, 230, 110));
-        RECT rSt = { cx[i] + 8, cy + 236, cx[i] + cw - 8, cy + 258 };
-        DrawTextA(hdc, st_buf, -1, &rSt, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        char mstats[32];
+        snprintf(mstats, sizeof(mstats), "P:%d PP:%d", mv->power, mv->max_pp);
+        SetTextColor(hdc, RGB(215, 228, 240));
+        RECT rMSt = { mx + 74, my + 31, mx + mw - 6, my + 50 };
+        DrawTextA(hdc, mstats, -1, &rMSt, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+    }
 
-        SetTextColor(hdc, RGB(180, 210, 235));
-        RECT rRole = { cx[i] + 10, cy + 262, cx[i] + cw - 10, cy + 298 };
-        DrawTextA(hdc, roles[i], -1, &rRole, DT_CENTER | DT_WORDBREAK);
+    // Golpe desbloqueavel no nivel 7
+    char lv7_buf[72];
+    snprintf(lv7_buf, sizeof(lv7_buf), "Nv.7 desbloqueia: %s (Poder %d)", p->moves[2].name, p->moves[2].power);
+    SelectObject(hdc, g_ctx.font_small_pixel);
+    SetTextColor(hdc, accent);
+    RECT rLv7 = { 400, 329, 752, 348 };
+    DrawTextA(hdc, lv7_buf, -1, &rLv7, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
-        char mv_buf[96];
-        snprintf(mv_buf, sizeof(mv_buf), "Golpes: %s / %s", p->moves[0].name, p->moves[1].name);
-        SetTextColor(hdc, RGB(210, 210, 210));
-        RECT rMv = { cx[i] + 8, cy + 305, cx[i] + cw - 8, cy + 340 };
-        DrawTextA(hdc, mv_buf, -1, &rMv, DT_CENTER | DT_WORDBREAK);
+    // Faixa de Vantagens / Cuidado
+    SelectObject(hdc, g_ctx.font_small_pixel);
+    SetTextColor(hdc, RGB(120, 245, 165));
+    RECT rStrLbl = { 400, 353, 460, 373 };
+    DrawTextA(hdc, "FORTE:", -1, &rStrLbl, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    HBRUSH strBg = CreateSolidBrush(RGB(22, 82, 52));
+    HPEN strPen = CreatePen(PS_SOLID, 1, RGB(80, 220, 130));
+    oldB = SelectObject(hdc, strBg); oldP = SelectObject(hdc, strPen);
+    RoundRect(hdc, 462, 353, 662, 373, 6, 6);
+    SelectObject(hdc, oldB); SelectObject(hdc, oldP);
+    DeleteObject(strBg); DeleteObject(strPen);
+    SetTextColor(hdc, RGB(230, 255, 238));
+    RECT rStrVal = { 462, 353, 662, 373 };
+    DrawTextA(hdc, strong_vs[idx], -1, &rStrVal, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-        // Botão escolher
-        int btn_y = cy + 350;
-        HBRUSH bBg = CreateSolidBrush(is_focused ? RGB(45, 185, 80) : RGB(35, 140, 60));
-        HPEN bPen = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
-        SelectObject(hdc, bBg); SelectObject(hdc, bPen);
-        RoundRect(hdc, cx[i] + 25, btn_y, cx[i] + cw - 25, btn_y + 42, 8, 8);
-        DeleteObject(bBg); DeleteObject(bPen);
+    SetTextColor(hdc, RGB(255, 150, 120));
+    RECT rWkLbl = { 400, 377, 460, 397 };
+    DrawTextA(hdc, "FRACO:", -1, &rWkLbl, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    HBRUSH wkBg = CreateSolidBrush(RGB(88, 32, 36));
+    HPEN wkPen = CreatePen(PS_SOLID, 1, RGB(235, 105, 105));
+    oldB = SelectObject(hdc, wkBg); oldP = SelectObject(hdc, wkPen);
+    RoundRect(hdc, 462, 377, 662, 397, 6, 6);
+    SelectObject(hdc, oldB); SelectObject(hdc, oldP);
+    DeleteObject(wkBg); DeleteObject(wkPen);
+    SetTextColor(hdc, RGB(255, 228, 228));
+    RECT rWkVal = { 462, 377, 662, 397 };
+    DrawTextA(hdc, weak_vs[idx], -1, &rWkVal, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-        SelectObject(hdc, g_ctx.font_info);
-        SetTextColor(hdc, RGB(255, 255, 255));
-        RECT rChoose = { cx[i] + 25, btn_y, cx[i] + cw - 25, btn_y + 42 };
-        DrawTextA(hdc, is_focused ? "> ESCOLHER [A] <" : "ESCOLHER", -1, &rChoose, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    // Quadro de Dica do Prof. Carvalho com retrato
+    HBRUSH tipBg = CreateSolidBrush(RGB(14, 22, 34));
+    HPEN tipPen = CreatePen(PS_SOLID, 1, RGB(58, 86, 118));
+    oldB = SelectObject(hdc, tipBg); oldP = SelectObject(hdc, tipPen);
+    RoundRect(hdc, 400, 405, 752, 482, 10, 10);
+    SelectObject(hdc, oldB); SelectObject(hdc, oldP);
+    DeleteObject(tipBg); DeleteObject(tipPen);
 
-        if (hover && g_ctx.mouse_clicked) {
-            g_ctx.starter_cursor = i;
-            execute_starter_select_action(i);
-            g_ctx.mouse_clicked = 0;
-        }
+    if (g_ctx.lab_prof_portrait_hbm) {
+        draw_alpha_bitmap(hdc, 408, 414, 58, 58,
+                          g_ctx.lab_prof_portrait_hbm, g_ctx.lab_prof_portrait_w, g_ctx.lab_prof_portrait_h);
+    }
+    SelectObject(hdc, g_ctx.font_small_pixel);
+    SetTextColor(hdc, RGB(255, 215, 95));
+    RECT rTipHdr = { 474, 410, 744, 426 };
+    DrawTextA(hdc, "ANALISE DO PROF. CARVALHO:", -1, &rTipHdr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+
+    SetTextColor(hdc, RGB(220, 232, 245));
+    RECT rTipBody = { 474, 428, 744, 478 };
+    DrawTextA(hdc, prof_tips[idx], -1, &rTipBody, DT_LEFT | DT_WORDBREAK);
+
+    // 6. Botoes inferiores na baia de dock (y = 523..566)
+    int bx0 = 76, bw0 = 382, by0 = 523, bh0 = 43;
+    int bx1 = 478, bw1 = 246, by1 = 523, bh1 = 43;
+
+    int hov0 = (g_ctx.mouse_active && g_ctx.mouse_x >= bx0 && g_ctx.mouse_x <= bx0 + bw0 &&
+                g_ctx.mouse_y >= by0 && g_ctx.mouse_y <= by0 + bh0);
+    int hov1 = (g_ctx.mouse_active && g_ctx.mouse_x >= bx1 && g_ctx.mouse_x <= bx1 + bw1 &&
+                g_ctx.mouse_y >= by1 && g_ctx.mouse_y <= by1 + bh1);
+    if (hov0) g_ctx.starter_btn_cursor = 0;
+    else if (hov1) g_ctx.starter_btn_cursor = 1;
+
+    int foc0 = (g_ctx.starter_btn_cursor == 0);
+    int foc1 = (g_ctx.starter_btn_cursor == 1);
+
+    // Botao 0: ESCOLHER <POKEMON>
+    COLORREF cBtnFill0 = (idx == 0) ? RGB(34, 148, 78) : (idx == 1 ? RGB(192, 74, 28) : RGB(28, 128, 188));
+    if (foc0) {
+        cBtnFill0 = (idx == 0) ? RGB(44, 178, 94) : (idx == 1 ? RGB(222, 92, 36) : RGB(36, 154, 222));
+    }
+    HBRUSH b0 = CreateSolidBrush(cBtnFill0);
+    HPEN p0 = CreatePen(PS_SOLID, foc0 ? 3 : 1, foc0 ? RGB(255, 230, 90) : accent);
+    oldB = SelectObject(hdc, b0); oldP = SelectObject(hdc, p0);
+    RoundRect(hdc, bx0, by0, bx0 + bw0, by0 + bh0, 10, 10);
+    SelectObject(hdc, oldB); SelectObject(hdc, oldP);
+    DeleteObject(b0); DeleteObject(p0);
+
+    char btn0_lbl[64];
+    snprintf(btn0_lbl, sizeof(btn0_lbl), foc0 ? "> ESCOLHER %s [A] <" : "ESCOLHER %s [A]", upper_name);
+    SelectObject(hdc, g_ctx.font_info);
+    SetTextColor(hdc, RGB(255, 255, 255));
+    RECT rB0 = { bx0, by0, bx0 + bw0, by0 + bh0 };
+    DrawTextA(hdc, btn0_lbl, -1, &rB0, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    // Botao 1: VOLTAR A BANCADA
+    HBRUSH b1 = CreateSolidBrush(foc1 ? RGB(56, 74, 98) : RGB(28, 38, 54));
+    HPEN p1 = CreatePen(PS_SOLID, foc1 ? 3 : 1, foc1 ? RGB(255, 230, 90) : RGB(95, 118, 145));
+    oldB = SelectObject(hdc, b1); oldP = SelectObject(hdc, p1);
+    RoundRect(hdc, bx1, by1, bx1 + bw1, by1 + bh1, 10, 10);
+    SelectObject(hdc, oldB); SelectObject(hdc, oldP);
+    DeleteObject(b1); DeleteObject(p1);
+
+    SelectObject(hdc, g_ctx.font_small_pixel);
+    SetTextColor(hdc, foc1 ? RGB(255, 255, 255) : RGB(205, 218, 235));
+    RECT rB1 = { bx1, by1, bx1 + bw1, by1 + bh1 };
+    DrawTextA(hdc, foc1 ? "> VOLTAR [B] <" : "VOLTAR [B]", -1, &rB1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    if (hov0 && g_ctx.mouse_clicked) {
+        g_ctx.starter_btn_cursor = 0;
+        execute_starter_select_action(idx);
+        g_ctx.mouse_clicked = 0;
+    } else if (hov1 && g_ctx.mouse_clicked) {
+        g_ctx.starter_btn_cursor = 1;
+        g_ctx.app_mode = APP_MODE_OVERWORLD;
+        g_ctx.ovw_sub = OVW_SUB_NONE;
+        g_ctx.mouse_clicked = 0;
     }
 
     SelectObject(hdc, g_ctx.font_small_pixel);
-    SetTextColor(hdc, RGB(210, 225, 240));
-    RECT rFoot = { 0, 545, WINDOW_WIDTH, 575 };
-    DrawTextA(hdc, "GBA: [D-Pad/Setas Esquerda/Direita] Navegar | [A/Z/Espaco/Enter] Escolher | [B/X/Esc] Voltar", -1, &rFoot, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    SetTextColor(hdc, RGB(170, 192, 215));
+    RECT rFoot = { 0, 574, WINDOW_WIDTH, 595 };
+    DrawTextA(hdc, "[ESQ/DIR] Alternar  |  [A/ESPACO/ENTER] Confirmar  |  [B/ESC] Voltar a Bancada",
+              -1, &rFoot, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 
 typedef struct {
@@ -5714,21 +6269,118 @@ static void render_overworld_scene(HDC hdc) {
                 }
             }
         }
+    } else if (g_ctx.current_map == MAP_LABORATORIO) {
+        int cam_ix = (int)g_ctx.cam_x;
+        int cam_iy = (int)g_ctx.cam_y;
+
+        // 1. Overlay de Capsula Vazia (apenas para o Pokémon que foi escolhido!)
+        if (g_ctx.lab_chosen_starter >= 0 && g_ctx.lab_chosen_starter <= 2) {
+            int cs = g_ctx.lab_chosen_starter;
+            const int cap_rects[3][4] = {
+                { 295, 123, 56, 72 }, // PLANTA (Bearso)
+                { 375, 123, 56, 72 }, // FOGO (Lavitite)
+                { 454, 123, 57, 72 }  // AGUA (Tubarina)
+            };
+            if (g_ctx.lab_capsule_empty_hbm[cs]) {
+                draw_alpha_bitmap(hdc,
+                                  cap_rects[cs][0] - cam_ix, cap_rects[cs][1] - cam_iy,
+                                  cap_rects[cs][2], cap_rects[cs][3],
+                                  g_ctx.lab_capsule_empty_hbm[cs],
+                                  g_ctx.lab_capsule_empty_w[cs], g_ctx.lab_capsule_empty_h[cs]);
+            }
+        }
+
+        // 2. Y-Sorting dinamico entre Prof. Carvalho, os 2 vasos de arvore e o Protagonista
+        int player_base_world_y = (int)g_ctx.player_screen_y + 54;
+        int prof_base_y = 394;
+        int prof_h = 86;
+        int prof_w = (g_ctx.lab_prof_h > 0)
+            ? (int)((float)prof_h * ((float)g_ctx.lab_prof_w / (float)g_ctx.lab_prof_h) + 0.5f) : 33;
+        int prof_dx = 400 - (prof_w / 2);
+        int prof_dy = prof_base_y - prof_h;
+
+        int tree_base_y = 550;
+
+        // Passagem 1: entidades atras do jogador (base_y <= player_base_world_y)
+        if (g_ctx.lab_prof_hbm && prof_base_y <= player_base_world_y) {
+            draw_contact_shadow(hdc, 400 - cam_ix, prof_base_y - cam_iy, 17, 5, 110);
+            draw_alpha_bitmap(hdc, prof_dx - cam_ix, prof_dy - cam_iy, prof_w, prof_h,
+                              g_ctx.lab_prof_hbm, g_ctx.lab_prof_w, g_ctx.lab_prof_h);
+        }
+        if (g_ctx.lab_tree_hbm && tree_base_y <= player_base_world_y) {
+            draw_alpha_bitmap(hdc, 212 - cam_ix, 439 - cam_iy, 61, 117,
+                              g_ctx.lab_tree_hbm, g_ctx.lab_tree_w, g_ctx.lab_tree_h);
+            draw_alpha_bitmap(hdc, 525 - cam_ix, 439 - cam_iy, 63, 117,
+                              g_ctx.lab_tree_hbm, g_ctx.lab_tree_w, g_ctx.lab_tree_h);
+        }
+
+        // Jogador
+        draw_player_sprite(hdc);
+
+        // Passagem 2: entidades na frente do jogador (base_y > player_base_world_y)
+        if (g_ctx.lab_prof_hbm && prof_base_y > player_base_world_y) {
+            draw_contact_shadow(hdc, 400 - cam_ix, prof_base_y - cam_iy, 17, 5, 110);
+            draw_alpha_bitmap(hdc, prof_dx - cam_ix, prof_dy - cam_iy, prof_w, prof_h,
+                              g_ctx.lab_prof_hbm, g_ctx.lab_prof_w, g_ctx.lab_prof_h);
+        }
+        if (g_ctx.lab_tree_hbm && tree_base_y > player_base_world_y) {
+            draw_alpha_bitmap(hdc, 212 - cam_ix, 439 - cam_iy, 61, 117,
+                              g_ctx.lab_tree_hbm, g_ctx.lab_tree_w, g_ctx.lab_tree_h);
+            draw_alpha_bitmap(hdc, 525 - cam_ix, 439 - cam_iy, 63, 117,
+                              g_ctx.lab_tree_hbm, g_ctx.lab_tree_w, g_ctx.lab_tree_h);
+        }
+
+        // 3. Icone "!" na cabeca do Prof. Carvalho ao entrar no Laboratorio
+        int show_excl = (g_ctx.lab_intro_phase == LAB_INTRO_EXCLAMATION) ||
+                        (g_ctx.player_state.team_count == 0 && !g_ctx.lab_prof_chat_done &&
+                         g_ctx.lab_intro_phase == LAB_INTRO_NONE);
+        if (show_excl) {
+            int bounce = 0;
+            if (g_ctx.lab_intro_phase == LAB_INTRO_EXCLAMATION && g_ctx.lab_intro_timer < 12) {
+                bounce = (int)(sin((double)g_ctx.lab_intro_timer * (3.14159 / 12.0)) * 7.0);
+            } else {
+                bounce = (int)(sin((double)g_ctx.frame_count * 0.14) * 2.5);
+            }
+            int bx = 400 - cam_ix;
+            int by = prof_dy - 26 - bounce - cam_iy;
+            if (by < 14) by = 14;
+
+            HBRUSH bubBg = CreateSolidBrush(RGB(255, 252, 240));
+            HPEN bubPen = CreatePen(PS_SOLID, 2, RGB(28, 34, 48));
+            HGDIOBJ oldB = SelectObject(hdc, bubBg);
+            HGDIOBJ oldP = SelectObject(hdc, bubPen);
+            RoundRect(hdc, bx - 13, by - 14, bx + 13, by + 12, 8, 8);
+            POINT tri[3] = { { bx - 5, by + 11 }, { bx + 5, by + 11 }, { bx, by + 18 } };
+            Polygon(hdc, tri, 3);
+            SelectObject(hdc, oldB);
+            SelectObject(hdc, oldP);
+            DeleteObject(bubBg);
+            DeleteObject(bubPen);
+
+            SetBkMode(hdc, TRANSPARENT);
+            SelectObject(hdc, g_ctx.font_title);
+            SetTextColor(hdc, RGB(215, 32, 42));
+            RECT rEx = { bx - 12, by - 14, bx + 12, by + 12 };
+            DrawTextA(hdc, "!", -1, &rEx, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
     } else {
         // Demais mapas: renderiza o jogador normalmente
         draw_player_sprite(hdc);
     }
 
     // 3. Botao Flutuante de START / MENU (Discreto e limpo, sem barra superior cobrindo o mapa)
-    if (g_ctx.ovw_sub == OVW_SUB_NONE) {
+    if (g_ctx.ovw_sub == OVW_SUB_NONE && !is_lab_cutscene_locking_input()) {
         int btn_start_x = 665, btn_start_y = 12, btn_start_w = 120, btn_start_h = 32;
         int h_s = (g_ctx.mouse_active && g_ctx.mouse_x >= btn_start_x && g_ctx.mouse_x <= btn_start_x + btn_start_w &&
                    g_ctx.mouse_y >= btn_start_y && g_ctx.mouse_y <= btn_start_y + btn_start_h);
 
         HBRUSH sBg = CreateSolidBrush(h_s ? RGB(55, 115, 185) : RGB(22, 32, 48));
         HPEN sPen = CreatePen(PS_SOLID, 2, h_s ? RGB(255, 240, 120) : RGB(224, 160, 40));
-        SelectObject(hdc, sBg); SelectObject(hdc, sPen);
+        HGDIOBJ oldSB = SelectObject(hdc, sBg);
+        HGDIOBJ oldSP = SelectObject(hdc, sPen);
         RoundRect(hdc, btn_start_x, btn_start_y, btn_start_x + btn_start_w, btn_start_y + btn_start_h, 8, 8);
+        SelectObject(hdc, oldSB);
+        SelectObject(hdc, oldSP);
         DeleteObject(sBg); DeleteObject(sPen);
 
         SelectObject(hdc, g_ctx.font_small_pixel);
@@ -5745,20 +6397,82 @@ static void render_overworld_scene(HDC hdc) {
 
     // 4. Sub-Estado: Caixa de Diálogo GBA na parte inferior
     if (g_ctx.ovw_sub == OVW_SUB_DIALOG) {
+        int speaker = (g_ctx.ovw_dialog_queue_count > 0 && g_ctx.ovw_dialog_queue_idx < g_ctx.ovw_dialog_queue_count)
+            ? g_ctx.ovw_dialog_speaker[g_ctx.ovw_dialog_queue_idx] : 0;
+
         HBRUSH dOuter = CreateSolidBrush(RGB(36, 42, 56));
         HPEN dPen = CreatePen(PS_SOLID, 3, RGB(224, 154, 40));
-        SelectObject(hdc, dOuter); SelectObject(hdc, dPen);
+        HGDIOBJ oldB = SelectObject(hdc, dOuter);
+        HGDIOBJ oldP = SelectObject(hdc, dPen);
         RoundRect(hdc, 30, 455, 770, 585, 12, 12);
-        DeleteObject(dOuter); DeleteObject(dPen);
+        SelectObject(hdc, oldB);
+        SelectObject(hdc, oldP);
+        DeleteObject(dOuter);
+        DeleteObject(dPen);
 
         HBRUSH dInner = CreateSolidBrush(RGB(244, 242, 230));
-        SelectObject(hdc, dInner);
+        oldB = SelectObject(hdc, dInner);
+        oldP = SelectObject(hdc, GetStockObject(NULL_PEN));
         RoundRect(hdc, 40, 465, 760, 575, 8, 8);
+        SelectObject(hdc, oldB);
+        SelectObject(hdc, oldP);
         DeleteObject(dInner);
+
+        int text_left = 56;
+        if (speaker == 1 || speaker == 2) {
+            const char* spk_name = (speaker == 1)
+                ? "PROF. CARVALHO"
+                : ((g_ctx.player_gender == GENDER_MALE) ? "BRUNO" : "BIANCA");
+            COLORREF spk_bg = (speaker == 1)
+                ? RGB(196, 126, 26)
+                : ((g_ctx.player_gender == GENDER_MALE) ? RGB(36, 126, 72) : RGB(44, 118, 178));
+
+            HBRUSH spBg = CreateSolidBrush(spk_bg);
+            HPEN spPen = CreatePen(PS_SOLID, 2, RGB(255, 240, 170));
+            oldB = SelectObject(hdc, spBg); oldP = SelectObject(hdc, spPen);
+            RoundRect(hdc, 44, 436, 236, 462, 8, 8);
+            SelectObject(hdc, oldB); SelectObject(hdc, oldP);
+            DeleteObject(spBg); DeleteObject(spPen);
+
+            SetBkMode(hdc, TRANSPARENT);
+            SelectObject(hdc, g_ctx.font_small_pixel);
+            SetTextColor(hdc, RGB(255, 255, 255));
+            RECT rSpk = { 44, 436, 236, 462 };
+            DrawTextA(hdc, spk_name, -1, &rSpk, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+            // Retrato emoldurado a esquerda da caixa de dialogo (50, 476, 82x82)
+            HBRUSH portBg = CreateSolidBrush(RGB(20, 32, 50));
+            HPEN portPen = CreatePen(PS_SOLID, 2, spk_bg);
+            oldB = SelectObject(hdc, portBg); oldP = SelectObject(hdc, portPen);
+            RoundRect(hdc, 50, 474, 134, 558, 10, 10);
+            SelectObject(hdc, oldB); SelectObject(hdc, oldP);
+            DeleteObject(portBg); DeleteObject(portPen);
+
+            if (speaker == 1 && g_ctx.lab_prof_portrait_hbm) {
+                draw_alpha_bitmap(hdc, 53, 477, 78, 78,
+                                  g_ctx.lab_prof_portrait_hbm,
+                                  g_ctx.lab_prof_portrait_w, g_ctx.lab_prof_portrait_h);
+            } else if (speaker == 2 && g_ctx.portrait_gender[g_ctx.player_gender]) {
+                int pw = g_ctx.portrait_w[g_ctx.player_gender];
+                int ph = g_ctx.portrait_h[g_ctx.player_gender];
+                int crop_sz = (pw > 0) ? ((pw * 140) / 184) : 140;
+                int crop_x  = (pw > crop_sz) ? ((pw - crop_sz) / 2) : 0;
+                int crop_y  = (ph > crop_sz) ? ((ph * 10) / 316) : 0;
+                if (crop_sz <= 0 || crop_x + crop_sz > pw || crop_y + crop_sz > ph) {
+                    crop_x = 0;
+                    crop_y = 0;
+                    crop_sz = (pw > 0 && pw < ph) ? pw : ph;
+                }
+                draw_alpha_bitmap_rect(hdc, 55, 479, 74, 74,
+                                       g_ctx.portrait_gender[g_ctx.player_gender],
+                                       crop_x, crop_y, crop_sz, crop_sz);
+            }
+            text_left = 148;
+        }
 
         SelectObject(hdc, g_ctx.font_info);
         SetTextColor(hdc, RGB(32, 32, 32));
-        RECT rDlg = { 56, 478, 744, 548 };
+        RECT rDlg = { text_left, 476, 744, 548 };
         DrawTextA(hdc, g_ctx.ovw_dialog, -1, &rDlg, DT_WORDBREAK | DT_LEFT);
 
         SelectObject(hdc, g_ctx.font_small_pixel);
@@ -5766,7 +6480,16 @@ static void render_overworld_scene(HDC hdc) {
         const char* prompt = (g_ctx.ovw_pending_battle > 0)
             ? "[ Pressione ESPACO/ENTER ou Clique para INICIAR BATALHA! ]"
             : "[ Pressione ESPACO/ENTER ou Clique para continuar ]";
-        TextOutA(hdc, 56, 552, prompt, (int)strlen(prompt));
+        TextOutA(hdc, text_left, 552, prompt, (int)strlen(prompt));
+
+        if (g_ctx.ovw_dialog_queue_count > 1) {
+            char pg_buf[16];
+            snprintf(pg_buf, sizeof(pg_buf), "%d/%d",
+                     g_ctx.ovw_dialog_queue_idx + 1, g_ctx.ovw_dialog_queue_count);
+            SetTextColor(hdc, RGB(70, 82, 102));
+            RECT rPg = { 690, 550, 748, 568 };
+            DrawTextA(hdc, pg_buf, -1, &rPg, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+        }
 
         if (g_ctx.mouse_clicked) {
             trigger_overworld_interaction();
@@ -6696,9 +7419,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             } else if (g_ctx.app_mode == APP_MODE_STARTER_SELECT) {
                 if (g_ctx.player_state.team_count == 0) {
                     g_ctx.app_mode = APP_MODE_OVERWORLD;
-                    snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                             "PROF. CARVALHO: Pense com calma! Escolha a criatura que melhor combina com seu estilo!");
-                    g_ctx.ovw_sub = OVW_SUB_DIALOG;
+                    g_ctx.ovw_sub = OVW_SUB_NONE;
                 } else {
                     g_ctx.app_mode = APP_MODE_TITLE;
                 }
@@ -6742,20 +7463,21 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     g_ctx.app_mode = APP_MODE_TITLE;
                 }
             }
-            // 3. SELEÇÃO DE INICIAL (Starter Select)
+            // 3. SELEÇÃO DE INICIAL (Inspecao Individual de Capsula)
             else if (g_ctx.app_mode == APP_MODE_STARTER_SELECT) {
-                if (is_gba_left(wParam) || is_gba_up(wParam)) {
-                    g_ctx.starter_cursor = (g_ctx.starter_cursor + 2) % 3;
-                } else if (is_gba_right(wParam) || is_gba_down(wParam)) {
-                    g_ctx.starter_cursor = (g_ctx.starter_cursor + 1) % 3;
+                if (is_gba_left(wParam) || is_gba_up(wParam) || is_gba_right(wParam) || is_gba_down(wParam)) {
+                    g_ctx.starter_btn_cursor = 1 - g_ctx.starter_btn_cursor;
                 } else if (is_gba_btn_a(wParam) || is_gba_start(wParam)) {
-                    execute_starter_select_action(g_ctx.starter_cursor);
+                    if (g_ctx.starter_btn_cursor == 0) {
+                        execute_starter_select_action(g_ctx.starter_inspect_idx);
+                    } else {
+                        g_ctx.app_mode = APP_MODE_OVERWORLD;
+                        g_ctx.ovw_sub = OVW_SUB_NONE;
+                    }
                 } else if (is_gba_btn_b(wParam)) {
                     if (g_ctx.player_state.team_count == 0) {
                         g_ctx.app_mode = APP_MODE_OVERWORLD;
-                        snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                                 "PROF. CARVALHO: Pense com calma! Escolha a criatura que melhor combina com seu estilo!");
-                        g_ctx.ovw_sub = OVW_SUB_DIALOG;
+                        g_ctx.ovw_sub = OVW_SUB_NONE;
                     } else {
                         g_ctx.app_mode = APP_MODE_TITLE;
                     }
@@ -6882,8 +7604,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 }
                 // 3.9 Movimentação no Mundo (Sem sub-menu aberto)
                 else if (g_ctx.ovw_sub == OVW_SUB_NONE) {
-                    if (g_ctx.vila_door_anim_active > 0 || g_ctx.overworld_fade_in_alpha > 120) {
-                        // Aguarda a animação da porta ou transição concluir
+                    if (g_ctx.vila_door_anim_active > 0 || g_ctx.overworld_fade_in_alpha > 120 || is_lab_cutscene_locking_input()) {
+                        // Aguarda a animação da porta, cutscene ou transição concluir
                     } else if (is_gba_up(wParam)) {
                         move_overworld_player(0, -1, DIR_UP);
                     } else if (is_gba_down(wParam)) {
@@ -7239,6 +7961,31 @@ static void init_common_window_and_assets(BattleBackground initial_bg) {
             &g_ctx.vila_lab_door_w[f], &g_ctx.vila_lab_door_h[f]);
     }
 
+    // Carrega Sprites do Novo Laboratorio do Prof. Carvalho e Fundos de Escolha
+    g_ctx.lab_prof_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/lab/prof_carvalho.png",
+        &g_ctx.lab_prof_w, &g_ctx.lab_prof_h);
+    g_ctx.lab_prof_portrait_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/lab/prof_portrait.png",
+        &g_ctx.lab_prof_portrait_w, &g_ctx.lab_prof_portrait_h);
+    g_ctx.lab_tree_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/lab/potted_tree.png",
+        &g_ctx.lab_tree_w, &g_ctx.lab_tree_h);
+
+    const char* cap_empty_files[3] = {
+        "assets/sprites/lab/capsule_empty_planta.png",
+        "assets/sprites/lab/capsule_empty_fogo.png",
+        "assets/sprites/lab/capsule_empty_agua.png"
+    };
+    const char* starter_bg_files[3] = {
+        "assets/ui/starter_bg_planta.png",
+        "assets/ui/starter_bg_fogo.png",
+        "assets/ui/starter_bg_agua.png"
+    };
+    for (int i = 0; i < 3; i++) {
+        g_ctx.lab_capsule_empty_hbm[i] = load_png_to_hbitmap(hdcWin, cap_empty_files[i],
+            &g_ctx.lab_capsule_empty_w[i], &g_ctx.lab_capsule_empty_h[i]);
+        g_ctx.starter_bg_hbm[i] = load_png_to_hbitmap(hdcWin, starter_bg_files[i],
+            &g_ctx.starter_bg_w[i], &g_ctx.starter_bg_h[i]);
+    }
+
     ReleaseDC(g_hwnd, hdcWin);
 }
 
@@ -7487,6 +8234,14 @@ static void run_main_window_loop(void) {
         if (g_ctx.vila_lab_door_hbm[f])   DeleteObject(g_ctx.vila_lab_door_hbm[f]);
     }
 
+    if (g_ctx.lab_prof_hbm)          DeleteObject(g_ctx.lab_prof_hbm);
+    if (g_ctx.lab_prof_portrait_hbm) DeleteObject(g_ctx.lab_prof_portrait_hbm);
+    if (g_ctx.lab_tree_hbm)          DeleteObject(g_ctx.lab_tree_hbm);
+    for (int i = 0; i < 3; i++) {
+        if (g_ctx.lab_capsule_empty_hbm[i]) DeleteObject(g_ctx.lab_capsule_empty_hbm[i]);
+        if (g_ctx.starter_bg_hbm[i])        DeleteObject(g_ctx.starter_bg_hbm[i]);
+    }
+
     if (g_ctx.enemy_silhouette_black) DeleteObject(g_ctx.enemy_silhouette_black);
     if (g_ctx.enemy_silhouette_cyan)  DeleteObject(g_ctx.enemy_silhouette_cyan);
     if (g_ctx.enemy_silhouette_red)   DeleteObject(g_ctx.enemy_silhouette_red);
@@ -7510,6 +8265,8 @@ void run_gui_battle(Pokemon player_mon, Pokemon enemy_mon, BattleBackground bg_t
 
 void run_gui_battle_wild(Pokemon player_mon, Pokemon enemy_mon, BattleBackground bg_type, int is_wild) {
     memset(&g_ctx, 0, sizeof(BattleContext));
+    g_ctx.lab_chosen_starter = -1;
+    g_ctx.player_render_alpha = 255;
 
     init_player_state(&g_ctx.player_state);
     g_ctx.player_state.team[0] = player_mon;
@@ -7553,6 +8310,7 @@ void run_gui_game(void) {
     g_ctx.player_ty = 10;
     g_ctx.player_dir = DIR_DOWN;
     g_ctx.player_render_alpha = 255;
+    g_ctx.lab_chosen_starter = -1;
     sync_player_screen_pos();
     g_ctx.session_start_time = time(NULL);
     g_ctx.total_play_time_seconds = 0;
