@@ -134,6 +134,16 @@ typedef struct {
 } BattleMessage;
 
 #define MAX_MESSAGES 16
+#define VILA_DOOR_FRAMES 6
+
+typedef enum {
+    DOOR_PHASE_NONE = 0,
+    DOOR_PHASE_OPENING,
+    DOOR_PHASE_WALK_IN,
+    DOOR_PHASE_FADE_OUT,
+    DOOR_PHASE_EXIT_WALK_OUT,
+    DOOR_PHASE_EXIT_CLOSING
+} VilaDoorPhase;
 
 // Contexto Global do Jogo e Batalha
 typedef struct {
@@ -221,14 +231,20 @@ typedef struct {
     HBITMAP vila_water_lake_hbm[4];
     int vila_water_lake_w[4], vila_water_lake_h[4];
 
-    // Animações de Porta da Vila Inicial
-    HBITMAP vila_house_door_hbm[4];
-    int vila_house_door_w[4], vila_house_door_h[4];
-    HBITMAP vila_lab_door_hbm[4];
-    int vila_lab_door_w[4], vila_lab_door_h[4];
+    // Animações de Porta da Vila Inicial (6 frames suaves)
+    HBITMAP vila_house_door_hbm[VILA_DOOR_FRAMES];
+    int vila_house_door_w[VILA_DOOR_FRAMES], vila_house_door_h[VILA_DOOR_FRAMES];
+    HBITMAP vila_lab_door_hbm[VILA_DOOR_FRAMES];
+    int vila_lab_door_w[VILA_DOOR_FRAMES], vila_lab_door_h[VILA_DOOR_FRAMES];
     int vila_door_anim_active;  // 0: inativo, 1: porta da casa, 2: portas do laboratório
-    int vila_door_frame;        // 0..3
-    int vila_door_timer;        // contador de frames para transição
+    VilaDoorPhase vila_door_phase;
+    int vila_door_frame;        // 0..5
+    int vila_door_timer;        // contador de frames da etapa da porta
+    int vila_door_walk_frame;   // 0..18 passo animado entrando/saindo pela porta
+    int vila_door_fade_alpha;   // 0..255 fade-out ao entrar no prédio
+    int overworld_fade_in_alpha;// 255..0 fade-in ao entrar em um novo mapa
+    int player_render_alpha;    // opacidade do sprite do jogador durante entrada/saída pela porta
+    int vila_door_entry_tx;     // coluna tx usada ao iniciar entrada/saída
     int vila_door_target_map;   // MAP_CASA ou MAP_LABORATORIO
 
     // Seleção de Personagem e Animação de Caminhada Dinâmica
@@ -3724,10 +3740,9 @@ static int is_tile_walkable(OverworldMapId map_id, int tx, int ty) {
             if (tx == 18 && (ty == 3 || ty == 4)) return 0;
             if (tx == 19 && ty >= 3 && ty <= 8) return 0;
 
-            // 4. Casa da Mãe (tx 5..11, ty 4..8)
+            // 4. Casa da Mãe (tx 5..11, ty 4..8) - porta (tx=8, ty=8) acionada pela sequência de abertura a partir de ty=9
             if (tx >= 5 && tx <= 11 && ty >= 4 && ty <= 8) {
-                // Porta da Casa da Mãe (tx 8, ty 7..8)
-                return (tx == 8 && (ty == 7 || ty == 8));
+                return 0;
             }
             // Cercas da Casa da Mãe na linha 9 (tx 5..7 e tx 9..11)
             // tx == 8 é a passagem aberta do portão para a estrada
@@ -3735,10 +3750,9 @@ static int is_tile_walkable(OverworldMapId map_id, int tx, int ty) {
                 return 0;
             }
 
-            // 5. Laboratório do Prof. Carvalho (tx 20..28, ty 3..8)
+            // 5. Laboratório do Prof. Carvalho (tx 20..28, ty 3..8) - portas (tx=24..25, ty=8) acionadas a partir de ty=9
             if (tx >= 20 && tx <= 28 && ty >= 3 && ty <= 8) {
-                // Portas duplas de vidro do Laboratório (tx 24..25, ty 7..8)
-                return ((tx == 24 || tx == 25) && (ty == 7 || ty == 8));
+                return 0;
             }
             // Cercas do Laboratório na linha 9 (tx 20..23 e tx 26..28)
             // tx == 24 e 25 é o caminho aberto e direto até as portas de vidro!
@@ -3853,6 +3867,26 @@ static void sync_player_screen_pos(void) {
 static int start_player_step(int dx, int dy, PlayerDir new_dir);
 static void check_continuous_input(void);
 
+// Inicia a coreografia autêntica da porta: abre primeiro, depois o personagem entra
+static void start_vila_door_entry(int door_type, OverworldMapId target_map, int entry_tx) {
+    if (g_ctx.vila_door_anim_active != 0) return;
+    g_ctx.vila_door_anim_active = door_type; // 1 = Casa, 2 = Laboratorio
+    g_ctx.vila_door_phase = DOOR_PHASE_OPENING;
+    g_ctx.vila_door_frame = 0;
+    g_ctx.vila_door_timer = 0;
+    g_ctx.vila_door_walk_frame = 0;
+    g_ctx.vila_door_fade_alpha = 0;
+    g_ctx.vila_door_entry_tx = entry_tx;
+    g_ctx.vila_door_target_map = target_map;
+    g_ctx.player_tx = entry_tx;
+    g_ctx.player_ty = 9;
+    g_ctx.player_dir = DIR_UP;
+    g_ctx.player_moving = 0;
+    g_ctx.player_walk_frame = 0;
+    g_ctx.player_render_alpha = 255;
+    sync_player_screen_pos();
+}
+
 // Verifica transições de mapa, portas, encontros na grama e treinadores ao pousar em um tile
 // Retorna 1 se um evento/transição foi disparado (bloqueando encadeamento imediato de passos)
 static int check_overworld_tile_triggers(void) {
@@ -3860,25 +3894,7 @@ static int check_overworld_tile_triggers(void) {
     int nty = g_ctx.player_ty;
 
     if (g_ctx.current_map == MAP_VILA) {
-        if (ntx == 8 && (nty == 7 || nty == 8)) {
-            // Porta da Casa da Mãe (inicia animação de abertura da porta)
-            if (g_ctx.vila_door_anim_active == 0) {
-                g_ctx.vila_door_anim_active = 1;
-                g_ctx.vila_door_frame = 0;
-                g_ctx.vila_door_timer = 0;
-                g_ctx.vila_door_target_map = MAP_CASA;
-            }
-            return 1;
-        } else if ((ntx == 24 || ntx == 25) && (nty == 7 || nty == 8)) {
-            // Portas duplas de vidro do Laboratório do Prof. Carvalho
-            if (g_ctx.vila_door_anim_active == 0) {
-                g_ctx.vila_door_anim_active = 2;
-                g_ctx.vila_door_frame = 0;
-                g_ctx.vila_door_timer = 0;
-                g_ctx.vila_door_target_map = MAP_LABORATORIO;
-            }
-            return 1;
-        } else if (nty <= 1 && (ntx == 15 || ntx == 16)) {
+        if (nty <= 1 && (ntx == 15 || ntx == 16)) {
             // Estrada do NORTE (rua de cima) para o Bosque!
             if (g_ctx.player_state.team_count == 0) {
                 snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
@@ -3898,22 +3914,46 @@ static int check_overworld_tile_triggers(void) {
         }
     } else if (g_ctx.current_map == MAP_CASA) {
         if (nty == 13 && (ntx == 9 || ntx == 10)) {
-            // Saindo da Casa da Mãe -> surge em frente à porta na Vila
+            // Saindo da Casa da Mãe -> surge no vão aberto (ty=8), dá 1 passo para fora e a porta fecha atrás!
             g_ctx.current_map = MAP_VILA;
             g_ctx.player_tx = 8;
-            g_ctx.player_ty = 9;
+            g_ctx.player_ty = 8;
             g_ctx.player_dir = DIR_DOWN;
             sync_player_screen_pos();
+            g_ctx.vila_door_anim_active = 1;
+            g_ctx.vila_door_phase = DOOR_PHASE_EXIT_WALK_OUT;
+            g_ctx.vila_door_frame = VILA_DOOR_FRAMES - 1;
+            g_ctx.vila_door_timer = 0;
+            g_ctx.vila_door_walk_frame = 0;
+            g_ctx.vila_door_fade_alpha = 0;
+            g_ctx.vila_door_entry_tx = 8;
+            g_ctx.player_moving = 1;
+            g_ctx.player_walk_frame = 0;
+            g_ctx.player_render_alpha = 80;
+            g_ctx.overworld_fade_in_alpha = 220;
             return 1;
         }
     } else if (g_ctx.current_map == MAP_LABORATORIO) {
         if (nty == 13 && ntx == 9) {
-            // Saindo do Laboratório -> surge em frente às portas de vidro na Vila
+            // Saindo do Laboratório -> surge no vão central das portas abertas, sai e fecha suavemente!
             g_ctx.current_map = MAP_VILA;
             g_ctx.player_tx = 24;
-            g_ctx.player_ty = 9;
+            g_ctx.player_ty = 8;
             g_ctx.player_dir = DIR_DOWN;
             sync_player_screen_pos();
+            g_ctx.player_screen_x = 981.0f;
+            update_camera();
+            g_ctx.vila_door_anim_active = 2;
+            g_ctx.vila_door_phase = DOOR_PHASE_EXIT_WALK_OUT;
+            g_ctx.vila_door_frame = VILA_DOOR_FRAMES - 1;
+            g_ctx.vila_door_timer = 0;
+            g_ctx.vila_door_walk_frame = 0;
+            g_ctx.vila_door_fade_alpha = 0;
+            g_ctx.vila_door_entry_tx = 24;
+            g_ctx.player_moving = 1;
+            g_ctx.player_walk_frame = 0;
+            g_ctx.player_render_alpha = 80;
+            g_ctx.overworld_fade_in_alpha = 220;
             return 1;
         }
     } else if (g_ctx.current_map == MAP_BOSQUE) {
@@ -4001,9 +4041,22 @@ static int check_overworld_tile_triggers(void) {
 // Inicia um passo suave de 1 tile na direção (dx, dy)
 static int start_player_step(int dx, int dy, PlayerDir new_dir) {
     if (g_ctx.ovw_sub != OVW_SUB_NONE || g_ctx.map_transition_active || g_ctx.battle_transition_pending) return 0;
+    if (g_ctx.vila_door_anim_active > 0 || g_ctx.overworld_fade_in_alpha > 120) return 0;
     if (g_ctx.player_moving) return 0;
 
     g_ctx.player_dir = new_dir;
+
+    // Na Vila Inicial, tentar caminhar PARA CIMA na frente de uma porta abre a porta primeiro antes de entrar
+    if (g_ctx.current_map == MAP_VILA && dy == -1 && g_ctx.player_ty == 9) {
+        if (g_ctx.player_tx == 8) {
+            start_vila_door_entry(1, MAP_CASA, 8);
+            return 1;
+        }
+        if (g_ctx.player_tx == 24 || g_ctx.player_tx == 25) {
+            start_vila_door_entry(2, MAP_LABORATORIO, g_ctx.player_tx);
+            return 1;
+        }
+    }
 
     int ntx = g_ctx.player_tx + dx;
     int nty = g_ctx.player_ty + dy;
@@ -4044,6 +4097,7 @@ static int start_player_step(int dx, int dy, PlayerDir new_dir) {
 // Verifica se alguma tecla de movimento está sendo mantida pressionada para encadear passos
 static void check_continuous_input(void) {
     if (g_ctx.ovw_sub != OVW_SUB_NONE || g_ctx.map_transition_active || g_ctx.battle_transition_pending) return;
+    if (g_ctx.vila_door_anim_active > 0 || g_ctx.overworld_fade_in_alpha > 120) return;
     if (g_ctx.player_moving) return;
 
     if ((GetAsyncKeyState(VK_UP) & 0x8000) || (GetAsyncKeyState('W') & 0x8000)) {
@@ -4059,17 +4113,84 @@ static void check_continuous_input(void) {
 
 // Atualiza a interpolação suave da caminhada/corrida a cada frame do loop principal (~60 FPS)
 static void update_overworld_movement(void) {
-    // Processamento da animação de abertura das portas da Vila Inicial
+    // Fade-in suave ao chegar em um mapa interno ou retornar à Vila
+    if (g_ctx.overworld_fade_in_alpha > 0) {
+        g_ctx.overworld_fade_in_alpha -= 22;
+        if (g_ctx.overworld_fade_in_alpha < 0) g_ctx.overworld_fade_in_alpha = 0;
+    }
+
+    // Coreografia completa das portas da Vila Inicial (estilo Fire Red)
     if (g_ctx.current_map == MAP_VILA && g_ctx.vila_door_anim_active > 0) {
-        g_ctx.vila_door_timer++;
-        if (g_ctx.vila_door_timer >= 4) {
-            g_ctx.vila_door_timer = 0;
-            g_ctx.vila_door_frame++;
-            if (g_ctx.vila_door_frame >= 4) {
+        if (g_ctx.vila_door_phase == DOOR_PHASE_OPENING) {
+            // Fase 1: Jogador parado fora em ty=9 enquanto a porta abre suavemente (0 -> 5)
+            g_ctx.player_moving = 0;
+            g_ctx.player_walk_frame = 0;
+            g_ctx.player_render_alpha = 255;
+            g_ctx.vila_door_timer++;
+            if (g_ctx.vila_door_frame < VILA_DOOR_FRAMES - 1) {
+                if (g_ctx.vila_door_timer >= 3) {
+                    g_ctx.vila_door_timer = 0;
+                    g_ctx.vila_door_frame++;
+                }
+            } else if (g_ctx.vila_door_timer >= 4) {
+                // Porta totalmente aberta! Agora o jogador dá o passo para dentro
+                g_ctx.vila_door_phase = DOOR_PHASE_WALK_IN;
+                g_ctx.vila_door_timer = 0;
+                g_ctx.vila_door_walk_frame = 0;
+                g_ctx.player_moving = 1;
+            }
+        } else if (g_ctx.vila_door_phase == DOOR_PHASE_WALK_IN) {
+            // Fase 2: Porta permanece aberta (frame 5) e jogador caminha suavemente para o vão interno
+            g_ctx.vila_door_frame = VILA_DOOR_FRAMES - 1;
+            g_ctx.vila_door_walk_frame++;
+            float t = (float)g_ctx.vila_door_walk_frame / 18.0f;
+            if (t > 1.0f) t = 1.0f;
+
+            float start_x = (float)(g_ctx.vila_door_entry_tx * TILE_SIZE);
+            float target_x = (g_ctx.vila_door_anim_active == 2) ? 981.0f : start_x;
+            float t_center = (t < 0.7f) ? (t / 0.7f) : 1.0f;
+            float start_y = (float)(9 * TILE_SIZE - 16); // 344
+            float target_y = (g_ctx.vila_door_anim_active == 2) ? 302.0f : 305.0f;
+
+            g_ctx.player_screen_x = start_x + (target_x - start_x) * t_center;
+            g_ctx.player_screen_y = start_y + (target_y - start_y) * t;
+            update_camera();
+
+            int anim_f = (int)(t * 8.0f);
+            if (anim_f < 0) anim_f = 0;
+            if (anim_f > 7) anim_f = 7;
+            g_ctx.player_walk_frame = anim_f;
+
+            if (t > 0.45f) {
+                float ft = (t - 0.45f) / 0.55f;
+                int a = 255 - (int)(225.0f * ft);
+                if (a < 30) a = 30;
+                g_ctx.player_render_alpha = a;
+            } else {
+                g_ctx.player_render_alpha = 255;
+            }
+
+            if (g_ctx.vila_door_walk_frame >= 18) {
+                g_ctx.player_moving = 0;
+                g_ctx.player_walk_frame = 0;
+                g_ctx.player_render_alpha = 0;
+                g_ctx.vila_door_phase = DOOR_PHASE_FADE_OUT;
+                g_ctx.vila_door_fade_alpha = 0;
+            }
+        } else if (g_ctx.vila_door_phase == DOOR_PHASE_FADE_OUT) {
+            // Fase 3: Escurecimento suave para preto e entrada no mapa interno
+            g_ctx.player_render_alpha = 0;
+            g_ctx.vila_door_fade_alpha += 26;
+            if (g_ctx.vila_door_fade_alpha >= 255) {
                 int target = g_ctx.vila_door_target_map;
                 g_ctx.vila_door_anim_active = 0;
+                g_ctx.vila_door_phase = DOOR_PHASE_NONE;
                 g_ctx.vila_door_frame = 0;
                 g_ctx.vila_door_timer = 0;
+                g_ctx.vila_door_walk_frame = 0;
+                g_ctx.vila_door_fade_alpha = 0;
+                g_ctx.player_render_alpha = 255;
+                g_ctx.overworld_fade_in_alpha = 255;
                 if (target == MAP_CASA) {
                     g_ctx.current_map = MAP_CASA;
                     g_ctx.player_tx = 9;
@@ -4087,6 +4208,59 @@ static void update_overworld_movement(void) {
                                  "PROF. CARVALHO: Ah, bem-vindo ao Laboratorio! Venha ate a bancada e fale comigo para escolher seu primeiro Pokemon!");
                         g_ctx.ovw_sub = OVW_SUB_DIALOG;
                     }
+                }
+            }
+        } else if (g_ctx.vila_door_phase == DOOR_PHASE_EXIT_WALK_OUT) {
+            // Fase 4 (Saída): Porta já aberta, jogador dá 1 passo para fora (ty=8 -> ty=9)
+            g_ctx.vila_door_frame = VILA_DOOR_FRAMES - 1;
+            g_ctx.vila_door_walk_frame++;
+            float t = (float)g_ctx.vila_door_walk_frame / 18.0f;
+            if (t > 1.0f) t = 1.0f;
+
+            float start_x = (g_ctx.vila_door_anim_active == 2) ? 981.0f : (float)(g_ctx.vila_door_entry_tx * TILE_SIZE);
+            float target_x = (float)(g_ctx.vila_door_entry_tx * TILE_SIZE);
+            float start_y = (g_ctx.vila_door_anim_active == 2) ? 302.0f : 305.0f;
+            float target_y = (float)(9 * TILE_SIZE - 16); // 344
+
+            g_ctx.player_screen_x = start_x + (target_x - start_x) * t;
+            g_ctx.player_screen_y = start_y + (target_y - start_y) * t;
+            update_camera();
+
+            int anim_f = (int)(t * 8.0f);
+            if (anim_f < 0) anim_f = 0;
+            if (anim_f > 7) anim_f = 7;
+            g_ctx.player_walk_frame = anim_f;
+
+            if (t < 0.45f) {
+                g_ctx.player_render_alpha = 80 + (int)((175.0f * t) / 0.45f);
+            } else {
+                g_ctx.player_render_alpha = 255;
+            }
+
+            if (g_ctx.vila_door_walk_frame >= 18) {
+                g_ctx.player_tx = g_ctx.vila_door_entry_tx;
+                g_ctx.player_ty = 9;
+                g_ctx.player_dir = DIR_DOWN;
+                sync_player_screen_pos();
+                g_ctx.player_moving = 0;
+                g_ctx.player_walk_frame = 0;
+                g_ctx.player_render_alpha = 255;
+                g_ctx.vila_door_phase = DOOR_PHASE_EXIT_CLOSING;
+                g_ctx.vila_door_timer = 0;
+            }
+        } else if (g_ctx.vila_door_phase == DOOR_PHASE_EXIT_CLOSING) {
+            // Fase 5 (Saída): Porta fecha suavemente atrás do jogador (5 -> 0)
+            g_ctx.player_moving = 0;
+            g_ctx.player_walk_frame = 0;
+            g_ctx.player_render_alpha = 255;
+            g_ctx.vila_door_timer++;
+            if (g_ctx.vila_door_timer >= 3) {
+                g_ctx.vila_door_timer = 0;
+                g_ctx.vila_door_frame--;
+                if (g_ctx.vila_door_frame <= 0) {
+                    g_ctx.vila_door_anim_active = 0;
+                    g_ctx.vila_door_phase = DOOR_PHASE_NONE;
+                    g_ctx.vila_door_frame = 0;
                 }
             }
         }
@@ -4157,7 +4331,7 @@ static void move_overworld_player(int dx, int dy, PlayerDir new_dir) {
 
 // Interação com o tile à frente (ou adjacente) usando ESPAÇO / ENTER / E
 static void trigger_overworld_interaction(void) {
-    if (g_ctx.map_transition_active || g_ctx.player_moving) return;
+    if (g_ctx.map_transition_active || g_ctx.player_moving || g_ctx.vila_door_anim_active > 0 || g_ctx.overworld_fade_in_alpha > 120) return;
     if (g_ctx.ovw_sub == OVW_SUB_DIALOG) {
         if (g_ctx.ovw_pending_battle > 0) {
             launch_pending_overworld_battle(g_ctx.ovw_pending_battle);
@@ -4176,23 +4350,13 @@ static void trigger_overworld_interaction(void) {
     if (g_ctx.player_dir == DIR_RIGHT) ftx++;
 
     if (g_ctx.current_map == MAP_VILA) {
-        if (ftx == 8 && (fty == 7 || fty == 8)) {
-            // Entrar na Casa da Mãe ao interagir com a porta (inicia animação)
-            if (g_ctx.vila_door_anim_active == 0) {
-                g_ctx.vila_door_anim_active = 1;
-                g_ctx.vila_door_frame = 0;
-                g_ctx.vila_door_timer = 0;
-                g_ctx.vila_door_target_map = MAP_CASA;
-            }
+        if (ftx == 8 && (fty == 7 || fty == 8) && g_ctx.player_ty == 9) {
+            // Entrar na Casa da Mãe ao interagir com a porta (abre primeiro, depois entra)
+            start_vila_door_entry(1, MAP_CASA, 8);
             return;
-        } else if ((ftx == 24 || ftx == 25) && (fty == 7 || fty == 8)) {
-            // Entrar no Laboratório ao interagir com as portas de vidro (inicia animação)
-            if (g_ctx.vila_door_anim_active == 0) {
-                g_ctx.vila_door_anim_active = 2;
-                g_ctx.vila_door_frame = 0;
-                g_ctx.vila_door_timer = 0;
-                g_ctx.vila_door_target_map = MAP_LABORATORIO;
-            }
+        } else if ((ftx == 24 || ftx == 25) && (fty == 7 || fty == 8) && g_ctx.player_ty == 9) {
+            // Entrar no Laboratório ao interagir com as portas de vidro (abre primeiro, depois entra)
+            start_vila_door_entry(2, MAP_LABORATORIO, g_ctx.player_tx);
             return;
         } else if ((ftx == 7 || ftx == 8) && fty == 9) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
@@ -5118,8 +5282,38 @@ static void draw_subtle_wind_streak(HDC hdc, int x, int y, int w, int h, unsigne
     DeleteDC(hdcMem);
 }
 
+// Desenha cortina preta translúcida para transições suaves de entrada/saída em edifícios
+static void draw_screen_fade_overlay(HDC hdc, int alpha) {
+    if (alpha <= 0) return;
+    if (alpha > 255) alpha = 255;
+
+    HDC hdcMem = CreateCompatibleDC(hdc);
+    BITMAPINFO bmi = {0};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = 1;
+    bmi.bmiHeader.biHeight = -1;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    void* pBits = NULL;
+    HBITMAP hbm = CreateDIBSection(hdcMem, &bmi, DIB_RGB_COLORS, &pBits, NULL, 0);
+    if (hbm && pBits) {
+        ((unsigned int*)pBits)[0] = 0x00000000;
+        HGDIOBJ old = SelectObject(hdcMem, hbm);
+        BLENDFUNCTION bf = { AC_SRC_OVER, 0, (BYTE)alpha, 0 };
+        AlphaBlend(hdc, 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, hdcMem, 0, 0, 1, 1, bf);
+        SelectObject(hdcMem, old);
+        DeleteObject(hbm);
+    }
+    DeleteDC(hdcMem);
+}
+
 // Desenha o Sprite do Jogador com interpolação suave em pixels (player_screen_x, player_screen_y), bobbing e câmera
 static void draw_player_sprite(HDC hdc) {
+    int render_alpha = (g_ctx.vila_door_anim_active > 0) ? g_ctx.player_render_alpha : 255;
+    if (render_alpha <= 0) return;
+
     int px = (int)(g_ctx.player_screen_x - g_ctx.cam_x);
     int base_py = (int)(g_ctx.player_screen_y - g_ctx.cam_y);
     int py = base_py + g_ctx.player_bob_offset;
@@ -5167,8 +5361,14 @@ static void draw_player_sprite(HDC hdc) {
         int draw_x = px + (TILE_SIZE - draw_w) / 2;
         int draw_y = py + 55 - draw_h;
         if (draw_y < 0) draw_y = 0; // Garantia absoluta contra fatiamento no topo da cabeça
-        draw_contact_shadow(hdc, px + 20, base_py + 54, 18, 6, 110);
-        draw_alpha_bitmap(hdc, draw_x, draw_y, draw_w, draw_h, hPlayer, sp_w, sp_h);
+        if (render_alpha < 255) {
+            BYTE shadow_a = (BYTE)((110 * render_alpha) / 255);
+            if (shadow_a > 4) draw_contact_shadow(hdc, px + 20, base_py + 54, 18, 6, shadow_a);
+            draw_alpha_bitmap_with_opacity(hdc, draw_x, draw_y, draw_w, draw_h, hPlayer, sp_w, sp_h, render_alpha);
+        } else {
+            draw_contact_shadow(hdc, px + 20, base_py + 54, 18, 6, 110);
+            draw_alpha_bitmap(hdc, draw_x, draw_y, draw_w, draw_h, hPlayer, sp_w, sp_h);
+        }
     }
 }
 
@@ -5440,6 +5640,25 @@ static void render_overworld_scene(HDC hdc) {
                               g_ctx.vila_lab_hbm, g_ctx.vila_lab_w, g_ctx.vila_lab_h);
         }
 
+        // 5a. Porta Animada na fachada (Z-Order corrigido: desenhada ANTES do jogador para que ele entre pelo vão aberto!)
+        if (g_ctx.vila_door_anim_active == 1) {
+            // Porta da Casa da Mãe em (198 + 118, 160 + 133) = (316, 293)
+            int df = g_ctx.vila_door_frame;
+            if (df >= 0 && df < VILA_DOOR_FRAMES && g_ctx.vila_house_door_hbm[df]) {
+                draw_alpha_bitmap(hdc, 316 - cam_ix, 293 - cam_iy, 40, 65,
+                                  g_ctx.vila_house_door_hbm[df],
+                                  g_ctx.vila_house_door_w[df], g_ctx.vila_house_door_h[df]);
+            }
+        } else if (g_ctx.vila_door_anim_active == 2) {
+            // Portas do Laboratório em (784 + 177, 142 + 147) = (961, 289)
+            int df = g_ctx.vila_door_frame;
+            if (df >= 0 && df < VILA_DOOR_FRAMES && g_ctx.vila_lab_door_hbm[df]) {
+                draw_alpha_bitmap(hdc, 961 - cam_ix, 289 - cam_iy, 80, 71,
+                                  g_ctx.vila_lab_door_hbm[df],
+                                  g_ctx.vila_lab_door_w[df], g_ctx.vila_lab_door_h[df]);
+            }
+        }
+
         // 5b. Cercas de Madeira nas Linhas de Propriedade da Casa e do Laboratório (ty = 9, y = 360)
         HBITMAP hFence = g_ctx.bosque_fence_hbm;
         if (hFence) {
@@ -5493,25 +5712,6 @@ static void render_overworld_scene(HDC hdc) {
                                       VILA_INTERIOR_TREES[t].world_y - cam_iy,
                                       80, 120, hTree, tree_w, tree_h);
                 }
-            }
-        }
-
-        // 10. Animação de Porta ativa na fachada do prédio
-        if (g_ctx.vila_door_anim_active == 1) {
-            // Porta da Casa da Mãe em (198 + 118, 160 + 133) = (316, 293)
-            int df = g_ctx.vila_door_frame;
-            if (df >= 0 && df < 4 && g_ctx.vila_house_door_hbm[df]) {
-                draw_alpha_bitmap(hdc, 316 - cam_ix, 293 - cam_iy, 40, 65,
-                                  g_ctx.vila_house_door_hbm[df],
-                                  g_ctx.vila_house_door_w[df], g_ctx.vila_house_door_h[df]);
-            }
-        } else if (g_ctx.vila_door_anim_active == 2) {
-            // Portas do Laboratório em (784 + 177, 142 + 147) = (961, 289)
-            int df = g_ctx.vila_door_frame;
-            if (df >= 0 && df < 4 && g_ctx.vila_lab_door_hbm[df]) {
-                draw_alpha_bitmap(hdc, 961 - cam_ix, 289 - cam_iy, 80, 71,
-                                  g_ctx.vila_lab_door_hbm[df],
-                                  g_ctx.vila_lab_door_w[df], g_ctx.vila_lab_door_h[df]);
             }
         }
     } else {
@@ -6415,6 +6615,15 @@ static void render_overworld_scene(HDC hdc) {
             g_ctx.mouse_clicked = 0;
         }
     }
+
+    // 12. Cortina suave de fade-out / fade-in ao entrar e sair pelas portas
+    {
+        int fade_a = (g_ctx.vila_door_fade_alpha > g_ctx.overworld_fade_in_alpha)
+                     ? g_ctx.vila_door_fade_alpha : g_ctx.overworld_fade_in_alpha;
+        if (fade_a > 0) {
+            draw_screen_fade_overlay(hdc, fade_a);
+        }
+    }
 }
 
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -6673,7 +6882,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 }
                 // 3.9 Movimentação no Mundo (Sem sub-menu aberto)
                 else if (g_ctx.ovw_sub == OVW_SUB_NONE) {
-                    if (is_gba_up(wParam)) {
+                    if (g_ctx.vila_door_anim_active > 0 || g_ctx.overworld_fade_in_alpha > 120) {
+                        // Aguarda a animação da porta ou transição concluir
+                    } else if (is_gba_up(wParam)) {
                         move_overworld_player(0, -1, DIR_UP);
                     } else if (is_gba_down(wParam)) {
                         move_overworld_player(0, 1, DIR_DOWN);
@@ -7017,7 +7228,8 @@ static void init_common_window_and_assets(BattleBackground initial_bg) {
         snprintf(path_buf, sizeof(path_buf), "assets/sprites/vila/water_lake_%d.png", f);
         g_ctx.vila_water_lake_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
             &g_ctx.vila_water_lake_w[f], &g_ctx.vila_water_lake_h[f]);
-
+    }
+    for (int f = 0; f < VILA_DOOR_FRAMES; f++) {
         snprintf(path_buf, sizeof(path_buf), "assets/sprites/vila/house_door_%d.png", f);
         g_ctx.vila_house_door_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
             &g_ctx.vila_house_door_w[f], &g_ctx.vila_house_door_h[f]);
@@ -7269,6 +7481,8 @@ static void run_main_window_loop(void) {
 
     for (int f = 0; f < 4; f++) {
         if (g_ctx.vila_water_lake_hbm[f]) DeleteObject(g_ctx.vila_water_lake_hbm[f]);
+    }
+    for (int f = 0; f < VILA_DOOR_FRAMES; f++) {
         if (g_ctx.vila_house_door_hbm[f]) DeleteObject(g_ctx.vila_house_door_hbm[f]);
         if (g_ctx.vila_lab_door_hbm[f])   DeleteObject(g_ctx.vila_lab_door_hbm[f]);
     }
@@ -7338,6 +7552,7 @@ void run_gui_game(void) {
     g_ctx.player_tx = 15;
     g_ctx.player_ty = 10;
     g_ctx.player_dir = DIR_DOWN;
+    g_ctx.player_render_alpha = 255;
     sync_player_screen_pos();
     g_ctx.session_start_time = time(NULL);
     g_ctx.total_play_time_seconds = 0;
