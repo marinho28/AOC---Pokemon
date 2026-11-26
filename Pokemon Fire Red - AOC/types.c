@@ -16,6 +16,7 @@ static const int TYPE_CHART[7][7] = {
     /* Agua     */ {  0,      0,     -1,    1,   -1,     1,       -1 },
     /* Terra    */ {  0,      0,     -1,    1,    0,     0,        1 },
     /* Eletrico */ {  0,      0,     -1,    1,    1,    -1,       -1 },
+    /*Lendario  */ {  0,      0,      0,    0,    0,     0,        0 },
 };
 
 const char* get_type_name(PokemonType type) {
