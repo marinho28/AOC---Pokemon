@@ -34,7 +34,7 @@ static void print_hp_bar(int current, int max, int bar_width) {
 static void render_battle_screen(const Pokemon* player, const Pokemon* enemy) {
     printf("\n");
     printf("==============================================================\n");
-    printf("          BATALHA DE CRIATURAS (REGRAS AOC / Fire Red)        \n");
+    printf("           BATALHA DE LOLOMONS (REGRAS AOC / Lolomon)         \n");
     printf("==============================================================\n");
     
     // Inimigo
@@ -141,9 +141,9 @@ void start_battle(Pokemon* player_mon, Pokemon* enemy_mon) {
 
         printf(" O que %s vai fazer?\n", player_mon->name);
         printf(" [1] LUTAR\n");
-        printf(" [2] MOCHILA (Pocao: %d, Revive: %d, Pokebola: %d)\n", 
+        printf(" [2] MOCHILA (Pocao: %d, Revive: %d, Capsula AOC: %d)\n", 
                state.bag[ITEM_POCAO].count, state.bag[ITEM_REVIVE].count, state.bag[ITEM_POKEBOLA].count);
-        printf(" [3] CAPTURAR (Usar Pokebola se HP*4 < HP_max)\n");
+        printf(" [3] CAPTURAR (Usar Capsula AOC se HP*4 < HP_max)\n");
         printf(" [4] FUGIR\n");
         printf(" Escolha uma opcao: ");
 
@@ -159,21 +159,21 @@ void start_battle(Pokemon* player_mon, Pokemon* enemy_mon) {
         }
 
         if (main_choice == 3) {
-            // Tentativa de Captura com Pokebola
+            // Tentativa de Captura com Capsula AOC
             if (state.bag[ITEM_POKEBOLA].count <= 0) {
-                printf("\n [!] Voce nao tem mais Pokebolas!\n");
+                printf("\n [!] Voce nao tem mais Capsulas AOC!\n");
                 wait_for_player();
                 continue;
             }
             state.bag[ITEM_POKEBOLA].count--;
-            printf("\n > Voce lancou uma Pokebola em %s!\n", enemy_mon->name);
+            printf("\n > Voce lancou uma Capsula AOC em %s!\n", enemy_mon->name);
             SLEEP_MS(600);
 
             if (can_capture_wild(enemy_mon)) {
                 printf(" > Gotcha! %s foi capturado com sucesso!\n\n", enemy_mon->name);
                 return;
             } else {
-                printf(" > Oh nao! A criatura escapou da Pokebola! Enfrente-a mais um pouco!\n");
+                printf(" > Oh nao! O Lolomon escapou da Capsula AOC! Enfrente-o mais um pouco!\n");
                 // Turno gasto, inimigo ataca!
                 int e_move = ai_choose_move(enemy_mon);
                 execute_attack(enemy_mon, player_mon, e_move);

@@ -29,7 +29,7 @@ typedef struct {
 } Move;
 
 typedef struct {
-    int id;                 // 1 a 10 (Criaturas da tabela oficial)
+    int id;                 // 1 a 11 (Lolomons da tabela oficial)
     char name[32];
     PokemonType type1;
     PokemonType type2;      // TYPE_NONE para tipo único
@@ -114,13 +114,13 @@ int use_potion(Pokemon* p);
 // Revive: revive com metade do HP -> HP_max >> 1
 int use_revive(Pokemon* p);
 
-// Pokébola: captura se selvagem e (HP_atual * 4 < HP_max)
+// Capsula AOC: captura se selvagem e (HP_atual * 4 < HP_max)
 int can_capture_wild(const Pokemon* wild_p);
 
-// Inicializador da Mochila do Jogador (5 Pokebolas, 2 Poções, 0 Revives, 500 créditos)
+// Inicializador da Mochila do Jogador (5 Capsulas AOC, 2 Poções, 0 Revives, 500 créditos)
 void init_player_state(PlayerState* state);
 
-// Criadores das 11 Criaturas Oficiais do Jogo:
+// Criadores dos 11 Lolomons Oficiais do Jogo:
 // Iniciais (Laboratório):
 Pokemon create_bearso(int level);      // 1: Planta (HP 40, ATQ 8, DEF 9, AGI 6)
 Pokemon create_lavitite(int level);    // 2: Fogo (HP 35, ATQ 11, DEF 8, AGI 7)
@@ -129,7 +129,7 @@ Pokemon create_tubarina(int level);    // 3: Agua (HP 37, ATQ 10, DEF 8, AGI 7)
 // Bosque (Gramado):
 Pokemon create_rabito(int level);      // 4: Normal/Terra (HP 30, ATQ 7, DEF 6, AGI 9)
 Pokemon create_trincaco(int level);    // 5: Normal (HP 38, ATQ 6, DEF 8, AGI 4)
-Pokemon create_giralolo(int level);    // 6: Normal (HP 34, ATQ 8, DEF 7, AGI 6)
+Pokemon create_giralolo(int level);    // 6: Normal (HP 50, ATQ 12, DEF 9, AGI 12)
 
 // Bosque (Encontro Fixo Sorteado):
 Pokemon create_rosaldo(int level);     // 7: Normal/Planta (HP 40, ATQ 7, DEF 8, AGI 5)

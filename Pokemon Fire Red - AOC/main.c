@@ -16,7 +16,7 @@ int main(int argc, char** argv) {
     }
 
     printf("==============================================================\n");
-    printf("         SIMULADOR OFICIAL DE BATALHA - AOC POKEMON           \n");
+    printf("          SIMULADOR OFICIAL DE BATALHA - AOC LOLOMON          \n");
     printf("         (5 Tipos: Normal, Planta, Fogo, Agua, Terra)         \n");
     printf("==============================================================\n\n");
 
@@ -143,7 +143,7 @@ int main(int argc, char** argv) {
                 printf("\n--- CENARIO DE BATALHA ---\n");
                 printf(" [1] Ginasio de Terra Oficial\n");
                 printf(" [2] Lago Sereno (Vitorias-regias)\n");
-                printf(" [3] Bosque Mistico (Viridian)\n");
+                printf(" [3] Bosque Mistico\n");
                 printf(" [4] Cume de Montanha\n");
                 printf(" [5] Caverna de Cristais\n");
                 printf(" [6] Campo Aberto / Gramados do Bosque\n");

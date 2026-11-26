@@ -42,6 +42,8 @@ typedef enum {
     MAP_BOSQUE,
     MAP_CIDADE,
     MAP_GINASIO,
+    MAP_QUARTO,
+    MAP_CAVERNA,
     MAP_COUNT
 } OverworldMapId;
 
@@ -174,6 +176,7 @@ typedef struct {
     int gym_trainer2_done;
     int gym_leader_defeated;
     int has_earth_badge;
+    int giralolo_done;
     int active_battle_tag;      // Identifica qual treinador/evento iniciou a batalha
 
     // Tempo de Jogo e Salvamento
@@ -277,10 +280,27 @@ typedef struct {
     int starter_btn_cursor;         // 0: Escolher, 1: Voltar a Bancada
 
     char ovw_dialog_queue[8][256];
-    int ovw_dialog_speaker[8];      // 0: padrao, 1: Prof. Carvalho, 2: Protagonista (Bruno/Bianca)
+    int ovw_dialog_speaker[8];      // 0: padrao, 1: Prof. Carvalho, 2: Protagonista (Bruno/Bianca), 3: Mae
     int ovw_dialog_queue_count;
     int ovw_dialog_queue_idx;
     int ovw_dialog_on_complete;     // 1: conclui chat inicial do laboratorio
+
+    // Casa (2 Andares), Escadas, Mae NPC e Caverna Secreta do Giralolo
+    HBITMAP casa_mae_hbm;
+    int casa_mae_w, casa_mae_h;
+    HBITMAP casa_mae_portrait_hbm;
+    int casa_mae_portrait_w, casa_mae_portrait_h;
+    HBITMAP casa_tree_large_hbm;
+    int casa_tree_large_w, casa_tree_large_h;
+    HBITMAP casa_floor_lamp_hbm;
+    int casa_floor_lamp_w, casa_floor_lamp_h;
+    HBITMAP quarto_wardrobe_portal_hbm;
+    int quarto_wardrobe_portal_w, quarto_wardrobe_portal_h;
+    HBITMAP caverna_giralolo_hbm;
+    int caverna_giralolo_w, caverna_giralolo_h;
+
+    int stair_exit_steps_left;      // Passos automaticos ao sair de uma escada
+    PlayerDir stair_exit_dir;       // Direcao em que o personagem esta andando ao sair da escada
 
     // Seleção de Personagem e Animação de Caminhada Dinâmica
     PlayerGender player_gender; // GENDER_MALE (0) ou GENDER_FEMALE (1)
@@ -1336,11 +1356,11 @@ static void draw_dialog_message(HDC hdc, const char* msg) {
 
     // Sombra de texto suave
     SetTextColor(hdc, RGB(200, 200, 190));
-    DrawTextA(hdc, msg, -1, &rShadow, DT_WORDBREAK | DT_LEFT);
+    DrawTextA(hdc, msg, -1, &rShadow, DT_WORDBREAK | DT_LEFT | DT_NOPREFIX);
 
     // Texto principal com contraste nítido
     SetTextColor(hdc, RGB(32, 32, 32));
-    DrawTextA(hdc, msg, -1, &rText, DT_WORDBREAK | DT_LEFT);
+    DrawTextA(hdc, msg, -1, &rText, DT_WORDBREAK | DT_LEFT | DT_NOPREFIX);
 
     // Triângulo indicador de avanço piscante no canto inferior direito da caixa
     if ((g_ctx.frame_count % 30) < 18) {
@@ -2570,14 +2590,14 @@ static void execute_battle_bag_action(int idx) {
         if (itm->count <= 0) {
             g_ctx.message_count = 0;
             g_ctx.current_message_idx = 0;
-            enqueue_message("Voce nao possui mais\nPokebolas na bolsa!", 0, 0, 0);
+            enqueue_message("Voce nao possui mais\nCapsulas AOC na bolsa!", 0, 0, 0);
             g_ctx.state = GUI_STATE_MESSAGE;
             apply_message_effects(&g_ctx.messages[0]);
         } else if (!g_ctx.is_wild) {
             g_ctx.message_count = 0;
             g_ctx.current_message_idx = 0;
-            enqueue_message("O treinador bloqueou\na sua Pokebola!", 0, 0, 0);
-            enqueue_message("Nao seja um ladrao!\nNao roube Pokemons!", 0, 0, 0);
+            enqueue_message("O treinador bloqueou\na sua Capsula AOC!", 0, 0, 0);
+            enqueue_message("Nao seja um ladrao!\nNao roube Lolomons!", 0, 0, 0);
             g_ctx.state = GUI_STATE_MESSAGE;
             apply_message_effects(&g_ctx.messages[0]);
         } else {
@@ -2595,7 +2615,7 @@ static void execute_battle_bag_action(int idx) {
         } else if (g_ctx.player.current_hp >= g_ctx.player.max_hp) {
             g_ctx.message_count = 0;
             g_ctx.current_message_idx = 0;
-            enqueue_message("O HP do seu Pokemon\nja esta cheio!", 0, 0, 0);
+            enqueue_message("O HP do seu Lolomon\nja esta cheio!", 0, 0, 0);
             g_ctx.state = GUI_STATE_MESSAGE;
             apply_message_effects(&g_ctx.messages[0]);
         } else {
@@ -2630,7 +2650,7 @@ static void execute_battle_bag_action(int idx) {
             if (fainted_idx < 0) {
                 g_ctx.message_count = 0;
                 g_ctx.current_message_idx = 0;
-                enqueue_message("Nenhum Pokemon da equipe\nesta desmaiado!", 0, 0, 0);
+                enqueue_message("Nenhum Lolomon da equipe\nesta desmaiado!", 0, 0, 0);
                 g_ctx.state = GUI_STATE_MESSAGE;
                 apply_message_effects(&g_ctx.messages[0]);
             } else {
@@ -2665,15 +2685,35 @@ static void finish_battle_and_exit(void) {
         if (all_dead) {
             heal_player_team(&g_ctx.player_state);
             g_ctx.player_state.active_idx = 0;
-            g_ctx.current_map = MAP_CASA;
-            g_ctx.player_tx = 9;
-            g_ctx.player_ty = 8;
-            g_ctx.player_dir = DIR_UP;
+            if (g_ctx.player_state.team_count > 0) {
+                g_ctx.player = g_ctx.player_state.team[0];
+            }
+            g_ctx.current_map = MAP_QUARTO;
+            g_ctx.player_tx = 15;
+            g_ctx.player_ty = 7;
+            g_ctx.player_dir = DIR_LEFT;
+            g_ctx.stair_exit_steps_left = 0;
+            g_ctx.overworld_fade_in_alpha = 220;
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "MAE: Que susto! Seus Pokemons desmaiaram, mas ja cuidei deles e restauramos 100%% de HP e PP!");
+                     "Que susto! Seus Lolomons desmaiaram, mas eu te trouxe para descansar no seu quarto e restaurei 100%% de HP e PP!");
+            g_ctx.ovw_dialog_queue_count = 1;
+            g_ctx.ovw_dialog_queue_idx = 0;
+            g_ctx.ovw_dialog_speaker[0] = 3;
+            g_ctx.ovw_dialog_on_complete = 0;
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
         } else if (g_ctx.captured || is_fainted(&g_ctx.enemy)) {
-            if (g_ctx.active_battle_tag == 2) {
+            if (g_ctx.active_battle_tag == 7) {
+                if (g_ctx.captured) {
+                    g_ctx.giralolo_done = 1;
+                    snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                             "INCRIVEL! O lendario mestre Giralolo reconheceu sua forca e se juntou a sua equipe!");
+                } else {
+                    snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                             "Giralolo dissipou sua ilusao na nevoa da caverna! Volte quando quiser tentar captura-lo novamente.");
+                }
+                g_ctx.ovw_dialog_queue_count = 0;
+                g_ctx.ovw_sub = OVW_SUB_DIALOG;
+            } else if (g_ctx.active_battle_tag == 2) {
                 g_ctx.fixed_bosque_done = 1;
                 g_ctx.player_state.credits += 60;
                 snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
@@ -2701,7 +2741,7 @@ static void finish_battle_and_exit(void) {
             } else if (g_ctx.active_battle_tag == 6) {
                 g_ctx.player_state.credits += 60;
                 snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                         "MENTOR DA CIDADE: Otimo treino! Tome +60 Creditos para comprar itens no Centro Pokemon!");
+                         "MENTOR DA CIDADE: Otimo treino! Tome +60 Creditos para comprar itens na Lolostore!");
                 g_ctx.ovw_sub = OVW_SUB_DIALOG;
             } else {
                 g_ctx.ovw_sub = OVW_SUB_NONE;
@@ -2877,7 +2917,7 @@ static void render_scene(HDC hdc) {
                 cap_sub = "Disparando feixe de energia\nazul sobre o alvo!";
                 break;
             case CAP_PHASE_SILHOUETTE_DISSOLVE:
-                cap_sub = "Feixe azul cobre o Pokemon!\nDesfazendo materia...";
+                cap_sub = "Feixe azul cobre o Lolomon!\nDesfazendo materia...";
                 break;
             case CAP_PHASE_BEAM_RETRACT:
                 cap_sub = "Puxando energia do feixe\nde volta para a capsula!";
@@ -2895,7 +2935,7 @@ static void render_scene(HDC hdc) {
             }
             case CAP_PHASE_SUCCESS:
                 cap_title = "CAPTURADO!";
-                cap_sub = "Dispositivo travado!\nPokemon contido com sucesso!";
+                cap_sub = "Dispositivo travado!\nLolomon contido com sucesso!";
                 break;
             case CAP_PHASE_FAIL_RED_BEAM:
                 cap_title = "ALERTA DE FALHA!";
@@ -2903,7 +2943,7 @@ static void render_scene(HDC hdc) {
                 break;
             case CAP_PHASE_FAIL_SHATTER:
                 cap_title = "FEIXE ESTILHACADO!";
-                cap_sub = "O feixe quebrou em pedacos!\nO Pokemon se libertou!";
+                cap_sub = "O feixe quebrou em pedacos!\nO Lolomon se libertou!";
                 break;
             default:
                 break;
@@ -3400,9 +3440,9 @@ static void render_scene(HDC hdc) {
 
             SelectObject(hdc, g_ctx.font_dialog);
             SetTextColor(hdc, RGB(200, 200, 190));
-            DrawTextA(hdc, "Pokemon capturado\ncom sucesso!", -1, &rSubShadow, DT_LEFT | DT_TOP);
+            DrawTextA(hdc, "Lolomon capturado\ncom sucesso!", -1, &rSubShadow, DT_LEFT | DT_TOP);
             SetTextColor(hdc, RGB(32, 32, 32));
-            DrawTextA(hdc, "Pokemon capturado\ncom sucesso!", -1, &rSub, DT_LEFT | DT_TOP);
+            DrawTextA(hdc, "Lolomon capturado\ncom sucesso!", -1, &rSub, DT_LEFT | DT_TOP);
         } else if (g_ctx.fled) {
             SelectObject(hdc, g_ctx.font_title);
             SetTextColor(hdc, RGB(190, 210, 240));
@@ -3436,9 +3476,9 @@ static void render_scene(HDC hdc) {
 
             SelectObject(hdc, g_ctx.font_dialog);
             SetTextColor(hdc, RGB(200, 200, 190));
-            DrawTextA(hdc, "Seu time desmaiou,\nvoltando para a mae!", -1, &rSubShadow, DT_LEFT | DT_TOP);
+            DrawTextA(hdc, "Seus Lolomons desmaiaram,\nvoltando para o quarto!", -1, &rSubShadow, DT_LEFT | DT_TOP);
             SetTextColor(hdc, RGB(32, 32, 32));
-            DrawTextA(hdc, "Seu time desmaiou,\nvoltando para a mae!", -1, &rSub, DT_LEFT | DT_TOP);
+            DrawTextA(hdc, "Seus Lolomons desmaiaram,\nvoltando para o quarto!", -1, &rSub, DT_LEFT | DT_TOP);
         }
 
         if (g_ctx.mouse_clicked) {
@@ -3458,12 +3498,14 @@ static void render_scene(HDC hdc) {
 
 static const char* get_map_title(OverworldMapId map_id) {
     switch (map_id) {
-        case MAP_VILA:        return "VILA INICIAL (PALLET)";
-        case MAP_CASA:        return "CASA DA MAE";
+        case MAP_VILA:        return "VILA INICIAL";
+        case MAP_CASA:        return "CASA DA MAE - SALA";
+        case MAP_QUARTO:      return "MEU QUARTO (2o ANDAR)";
         case MAP_LABORATORIO: return "LABORATORIO DO PROF. CARVALHO";
         case MAP_BOSQUE:      return "BOSQUE SELVAGEM";
         case MAP_CIDADE:      return "CIDADE PRINCIPAL";
         case MAP_GINASIO:     return "GINASIO OFICIAL DE TERRA";
+        case MAP_CAVERNA:     return "CAVERNA SECRETA DO GIRALOLO";
         default:              return "MAPA";
     }
 }
@@ -3627,9 +3669,9 @@ static void launch_pending_overworld_battle(int pending_type) {
         BattleBackground bg = (pick == 2) ? BG_MOUNTAIN : BG_LAKE;
         start_overworld_battle(e1, NULL, bg, 0, 6);
     } else if (pending_type == 7) {
-        // Easter Egg do Armário na Casa da Mãe: Giralolo Nv 5
-        Pokemon giralolo = create_giralolo(5);
-        start_overworld_battle(giralolo, NULL, BG_FIELD, 1, 7);
+        // Chefe Secreto da Caverna pos-Ginasio: Giralolo Nv 13 (Lolomon mais forte do jogo!)
+        Pokemon giralolo = create_giralolo(13);
+        start_overworld_battle(giralolo, NULL, BG_CAVE, 1, 7);
     }
 }
 
@@ -3644,19 +3686,56 @@ static int is_tall_grass_tile(OverworldMapId map_id, int tx, int ty) {
     return 0;
 }
 
-// Obtém o número de colunas do mapa atual (Vila Inicial 32 colunas, Bosque 24 colunas)
+// Obtém o número de colunas do mapa atual (Vila Inicial 32 colunas, Bosque/Caverna 24 colunas)
 static int get_map_cols(OverworldMapId map_id) {
     if (map_id == MAP_VILA) return 32;
-    if (map_id == MAP_BOSQUE) return 24;
+    if (map_id == MAP_BOSQUE || map_id == MAP_CAVERNA) return 24;
     return MAP_COLS;
 }
 
-// Obtém o número de linhas do mapa atual (Vila Inicial 24 linhas, Bosque 32 linhas)
+// Obtém o número de linhas do mapa atual (Vila Inicial 24 linhas, Bosque/Caverna 32 linhas)
 static int get_map_rows(OverworldMapId map_id) {
     if (map_id == MAP_VILA) return 24;
-    if (map_id == MAP_BOSQUE) return 32;
+    if (map_id == MAP_BOSQUE || map_id == MAP_CAVERNA) return 32;
     return MAP_ROWS;
 }
+
+// Grade de colisão da Caverna Secreta do Giralolo (24 colunas x 32 linhas):
+// '#' bloqueado, '.' livre, 'P' portal azul (entrada/retorno), 'G' Giralolo no platô superior
+static const char CAVERNA_GRID[32][25] = {
+    "########################", // 00
+    "########################", // 01
+    "########################", // 02
+    "############....########", // 03
+    "############..G....#####", // 04
+    "###########.........####", // 05
+    "#############..###..####", // 06
+    "#############..###..####", // 07
+    "#############..###..####", // 08
+    "#############...##..####", // 09
+    "##########..........####", // 10
+    "##########.........#####", // 11
+    "#############...########", // 12
+    "############...#########", // 13
+    "#####.######...#...#####", // 14
+    "#####.#####....#...#####", // 15
+    "#####.........##...#####", // 16
+    "######.....######.######", // 17
+    "######......#####.######", // 18
+    "######......####..######", // 19
+    "######.............#####", // 20
+    "######.............#####", // 21
+    "######..#########...####", // 22
+    "##################..####", // 23
+    "##################..####", // 24
+    "#############...#..#####", // 25
+    "#############.......####", // 26
+    "#############.##########", // 27
+    "#############P##########", // 28
+    "#############P##########", // 29
+    "########################", // 30
+    "########################"  // 31
+};
 
 // Grade de colisão do Bosque (24 colunas x 32 linhas): '#' bloqueado, '.' livre, 'g' mato alto (livre)
 static const char BOSQUE_GRID[32][25] = {
@@ -3826,17 +3905,34 @@ static int is_tile_walkable(OverworldMapId map_id, int tx, int ty) {
             return 1;
 
         case MAP_CASA:
-            if (tx <= 3 || tx >= 16 || ty <= 2) return 0;
-            if (ty >= 13) return ((tx == 9 || tx == 10) && ty == 13);
-            if (tx == 4 && (ty == 3 || ty == 4)) return 0; // Cama
-            if (tx == 6 && (ty == 3 || ty == 4)) return 0; // Estante / Armário
-            if (tx == 8 && ty == 3) return 0;              // TV
-            if (tx == 10 && ty == 3) return 0;             // Planta
-            if (tx >= 12 && tx <= 14 && ty == 3) return 0; // Pia / Bancada
-            if (tx == 15 && (ty == 3 || ty == 4)) return 0;// Geladeira
-            if ((tx == 11 || tx == 12) && (ty == 6 || ty == 7)) return 0; // Mesa
-            if (tx == 14 && ty == 7) return 0;             // Mãe
-            if ((tx == 4 || tx == 15) && ty == 11) return 0; // Plantas
+            if (tx <= 0 || tx >= 19 || ty <= 3) return 0; // Paredes externas e topo
+            if (ty >= 13) return ((tx == 9 || tx == 10) && ty == 13); // Porta dupla de vidro + tapete WELCOME
+            // Escada (tx=1..2): degraus em ty=5..6 e abertura em ty=7 (tapetinho); corrimao direito (tx=3, ty=4..7) bloqueado!
+            if (tx <= 2 && ty == 4) return 0;
+            if (tx == 3 && ty >= 4 && ty <= 7) return 0; // Corrimao e poste da escada
+            if (tx >= 3 && ty == 4 && tx != 8 && tx != 9) return 0; // Estante, TV, planta, cozinha, geladeira
+            if ((tx == 6 || tx == 7) && ty == 7) return 0; // Mesinha de centro (tapete vermelho)
+            if (tx >= 5 && tx <= 8 && ty == 8) return 0;   // Sofa azul
+            if (tx == 10 && ty == 9) return 0;             // Base da luminaria de chao
+            if (tx == 11 && ty == 6) return 0;             // NPC Mae na sala
+            if (tx >= 13 && tx <= 16 && ty >= 8 && ty <= 10) return 0; // Mesa de jantar e 4 cadeiras
+            if ((tx == 1 || tx == 18) && ty == 12) return 0; // Vasos de arvore grandes nos cantos inferiores
+            return 1;
+
+        case MAP_QUARTO:
+            if (tx <= 0 || tx >= 19 || ty <= 3 || ty >= 14) return 0; // Paredes externas do 2o andar
+            // Escada de descida (topo aberto em ty=4 -> degrau ty=5 dispara descida; corrimao dir. e grade inf. bloqueados!)
+            if (tx == 3 && (ty >= 5 && ty <= 7)) return 0; // Corrimao lateral direito da escada
+            if ((tx == 1 || tx == 2) && (ty == 6 || ty == 7)) return 0; // Grade/balaustre frontal inferior
+            // Mobilia da parede superior (tx=4..4 fica aberto para acesso a escada!)
+            if (tx >= 5 && tx <= 18 && ty == 4) return 0; // Estante, TV, guarda-roupa, planta e criadinho-mudo
+            if (tx >= 16 && ty >= 4 && ty <= 7) return 0;  // Cama azul com estrelas
+            if (tx >= 7 && tx <= 10 && ty == 7) return 0;  // Pufs rosa e azul sobre tapete oval
+            if (tx >= 17 && ty >= 8 && ty <= 9) return 0;  // Bau vermelho
+            if (tx == 16 && ty == 9) return 0;             // Bola de futebol
+            if (tx >= 1 && tx <= 6 && ty >= 11) return 0;  // Tapete azul inferior: PC, aquario e lixeira
+            if ((tx == 7 || tx == 8) && ty >= 12) return 0;// Plantinha pequena ao lado do aquario
+            if (tx >= 17 && ty >= 13) return 0;            // Base do vaso de arvore grande (copa em ty=12 com Y-sorting)
             return 1;
 
         case MAP_LABORATORIO:
@@ -3860,6 +3956,10 @@ static int is_tile_walkable(OverworldMapId map_id, int tx, int ty) {
         case MAP_BOSQUE:
             // Colisão guiada pela grade BOSQUE_GRID (lago, penhascos, árvores, pedras, toras e cercas bloqueados)
             return BOSQUE_GRID[ty][tx] != '#';
+
+        case MAP_CAVERNA:
+            return (CAVERNA_GRID[ty][tx] != '#' &&
+                    !(CAVERNA_GRID[ty][tx] == 'G' && !g_ctx.giralolo_done));
 
         case MAP_CIDADE:
             if (tx == 0 || tx == 19) return 0;
@@ -3942,7 +4042,7 @@ static int check_overworld_tile_triggers(void) {
             // Estrada do NORTE (rua de cima) para o Bosque!
             if (g_ctx.player_state.team_count == 0) {
                 snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                         "PROF. CARVALHO: Espere! E muito perigoso entrar na grama alta sem um Pokemon! Va ao Laboratorio ao lado e escolha seu primeiro parceiro!");
+                         "PROF. CARVALHO: Espere! E muito perigoso entrar na grama alta sem um Lolomon! Va ao Laboratorio ao lado e escolha seu primeiro parceiro!");
                 g_ctx.ovw_sub = OVW_SUB_DIALOG;
                 g_ctx.player_ty = 2;
                 sync_player_screen_pos();
@@ -3957,7 +4057,18 @@ static int check_overworld_tile_triggers(void) {
             return 1;
         }
     } else if (g_ctx.current_map == MAP_CASA) {
-        if (nty == 13 && (ntx == 9 || ntx == 10)) {
+        if ((ntx == 1 || ntx == 2) && nty == 5) {
+            // Sobe a escada da Sala -> 2o andar (Quarto) e caminha 2 passos para cima automaticamente
+            g_ctx.current_map = MAP_QUARTO;
+            g_ctx.player_tx = ntx;
+            g_ctx.player_ty = 6;
+            g_ctx.player_dir = DIR_UP;
+            sync_player_screen_pos();
+            g_ctx.stair_exit_dir = DIR_UP;
+            g_ctx.stair_exit_steps_left = 2;
+            g_ctx.overworld_fade_in_alpha = 255;
+            return 1;
+        } else if (nty == 13 && (ntx == 9 || ntx == 10)) {
             // Saindo da Casa da Mãe -> surge no vão aberto (ty=8), dá 1 passo para fora e a porta fecha atrás!
             g_ctx.current_map = MAP_VILA;
             g_ctx.player_tx = 8;
@@ -3975,6 +4086,31 @@ static int check_overworld_tile_triggers(void) {
             g_ctx.player_walk_frame = 0;
             g_ctx.player_render_alpha = 80;
             g_ctx.overworld_fade_in_alpha = 220;
+            return 1;
+        }
+    } else if (g_ctx.current_map == MAP_QUARTO) {
+        if ((ntx == 1 || ntx == 2) && nty == 5) {
+            // Desce a escada do Quarto -> 1o andar (Sala) e desce automaticamente ate o chao
+            g_ctx.current_map = MAP_CASA;
+            g_ctx.player_tx = ntx;
+            g_ctx.player_ty = 5;
+            g_ctx.player_dir = DIR_DOWN;
+            sync_player_screen_pos();
+            g_ctx.stair_exit_dir = DIR_DOWN;
+            g_ctx.stair_exit_steps_left = 3;
+            g_ctx.overworld_fade_in_alpha = 255;
+            return 1;
+        }
+    } else if (g_ctx.current_map == MAP_CAVERNA) {
+        if (CAVERNA_GRID[nty][ntx] == 'P') {
+            // Retorna pelo portal azul da Caverna de volta para o Quarto
+            g_ctx.current_map = MAP_QUARTO;
+            g_ctx.player_tx = 11;
+            g_ctx.player_ty = 5;
+            g_ctx.player_dir = DIR_DOWN;
+            sync_player_screen_pos();
+            g_ctx.stair_exit_steps_left = 0;
+            g_ctx.overworld_fade_in_alpha = 255;
             return 1;
         }
     } else if (g_ctx.current_map == MAP_LABORATORIO) {
@@ -4023,7 +4159,7 @@ static int check_overworld_tile_triggers(void) {
         if (is_tall_grass_tile(MAP_BOSQUE, ntx, nty)) {
             if (g_ctx.player_state.team_count == 0) {
                 snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                         "PROF. CARVALHO: E perigoso ficar na grama alta sem um Pokemon! Va ao Laboratorio!");
+                         "PROF. CARVALHO: E perigoso ficar na grama alta sem um Lolomon! Va ao Laboratorio!");
                 g_ctx.ovw_sub = OVW_SUB_DIALOG;
                 return 1;
             }
@@ -4056,7 +4192,7 @@ static int check_overworld_tile_triggers(void) {
             g_ctx.player_dir = DIR_DOWN;
             sync_player_screen_pos();
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "MENTOR POKEMON: Quer testar suas habilidades em um duelo amistoso valendo +60 Creditos?");
+                     "MENTOR LOLOMON: Quer testar suas habilidades em um duelo amistoso valendo +60 Creditos?");
             g_ctx.ovw_pending_battle = 6;
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
             return 1;
@@ -4084,10 +4220,11 @@ static int check_overworld_tile_triggers(void) {
 
 static int is_lab_cutscene_locking_input(void) {
     return (g_ctx.app_mode == APP_MODE_OVERWORLD &&
-            g_ctx.current_map == MAP_LABORATORIO &&
-            (g_ctx.lab_intro_phase == LAB_INTRO_WAIT_FADE ||
-             g_ctx.lab_intro_phase == LAB_INTRO_EXCLAMATION ||
-             g_ctx.lab_intro_phase == LAB_INTRO_WALK_TO_PROF));
+            ((g_ctx.current_map == MAP_LABORATORIO &&
+              (g_ctx.lab_intro_phase == LAB_INTRO_WAIT_FADE ||
+               g_ctx.lab_intro_phase == LAB_INTRO_EXCLAMATION ||
+               g_ctx.lab_intro_phase == LAB_INTRO_WALK_TO_PROF)) ||
+             g_ctx.stair_exit_steps_left > 0));
 }
 
 static void start_lab_intro_chat(void) {
@@ -4095,12 +4232,12 @@ static void start_lab_intro_chat(void) {
     memset(g_ctx.ovw_dialog_speaker, 0, sizeof(g_ctx.ovw_dialog_speaker));
 
     snprintf(g_ctx.ovw_dialog_queue[0], sizeof(g_ctx.ovw_dialog_queue[0]),
-             "Ola, %s! Que alegria receber voce no meu Laboratorio! Hoje finalmente comeca a sua jornada pelo mundo dos Pokemons!",
+             "Ola, %s! Que alegria receber voce no meu Laboratorio! Hoje finalmente comeca a sua jornada pelo mundo dos Lolomons!",
              p_name);
     g_ctx.ovw_dialog_speaker[0] = 1;
 
     snprintf(g_ctx.ovw_dialog_queue[1], sizeof(g_ctx.ovw_dialog_queue[1]),
-             "Oi, Prof. Carvalho! Eu esperei muito por esse dia! Quais Pokemons o senhor trouxe para a escolha?");
+             "Oi, Prof. Carvalho! Eu esperei muito por esse dia! Quais Lolomons o senhor trouxe para a escolha?");
     g_ctx.ovw_dialog_speaker[1] = 2;
 
     snprintf(g_ctx.ovw_dialog_queue[2], sizeof(g_ctx.ovw_dialog_queue[2]),
@@ -4142,6 +4279,19 @@ static int start_player_step(int dx, int dy, PlayerDir new_dir) {
             start_vila_door_entry(2, MAP_LABORATORIO, g_ctx.player_tx);
             return 1;
         }
+    }
+
+    // No Quarto apos derrotar o Ginasio, caminhar PARA CIMA no guarda-roupa aberto atravessa o portal para a Caverna do Giralolo
+    if (g_ctx.current_map == MAP_QUARTO && g_ctx.gym_leader_defeated &&
+        dy == -1 && g_ctx.player_ty == 5 && (g_ctx.player_tx == 11 || g_ctx.player_tx == 12)) {
+        g_ctx.current_map = MAP_CAVERNA;
+        g_ctx.player_tx = 13;
+        g_ctx.player_ty = 27;
+        g_ctx.player_dir = DIR_UP;
+        sync_player_screen_pos();
+        g_ctx.stair_exit_steps_left = 0;
+        g_ctx.overworld_fade_in_alpha = 255;
+        return 1;
     }
 
     int ntx = g_ctx.player_tx + dx;
@@ -4435,6 +4585,68 @@ static void update_overworld_movement(void) {
         return;
     }
 
+    // Animacao automatica ao sair da escada: caminha suavemente na direcao em que o jogador esta indo
+    if ((g_ctx.current_map == MAP_CASA || g_ctx.current_map == MAP_QUARTO) &&
+        g_ctx.stair_exit_steps_left > 0) {
+        if (g_ctx.overworld_fade_in_alpha > 100) {
+            g_ctx.player_moving = 0;
+            g_ctx.player_walk_frame = 0;
+            return;
+        }
+        if (!g_ctx.player_moving) {
+            int sdy = (g_ctx.stair_exit_dir == DIR_DOWN) ? 1 : -1;
+            g_ctx.player_moving = 1;
+            g_ctx.player_dir = g_ctx.stair_exit_dir;
+            g_ctx.is_running = 0;
+            g_ctx.player_start_tx = g_ctx.player_tx;
+            g_ctx.player_start_ty = g_ctx.player_ty;
+            g_ctx.player_target_tx = g_ctx.player_tx;
+            g_ctx.player_target_ty = g_ctx.player_ty + sdy;
+            g_ctx.move_step_frame = 0;
+            g_ctx.max_step_frames = 14;
+            g_ctx.player_walk_frame = 0;
+        } else {
+            g_ctx.move_step_frame++;
+            float t = (float)g_ctx.move_step_frame / (float)g_ctx.max_step_frames;
+            if (t > 1.0f) t = 1.0f;
+
+            float start_px = (float)(g_ctx.player_start_tx * TILE_SIZE);
+            float start_py = (float)(g_ctx.player_start_ty * TILE_SIZE - 16);
+            float target_px = (float)(g_ctx.player_target_tx * TILE_SIZE);
+            float target_py = (float)(g_ctx.player_target_ty * TILE_SIZE - 16);
+            g_ctx.player_screen_x = start_px + (target_px - start_px) * t;
+            g_ctx.player_screen_y = start_py + (target_py - start_py) * t;
+            update_camera();
+
+            int anim_f = (int)(t * 8.0f);
+            if (anim_f < 0) anim_f = 0;
+            if (anim_f > 7) anim_f = 7;
+            g_ctx.player_walk_frame = anim_f;
+
+            if (g_ctx.move_step_frame >= g_ctx.max_step_frames) {
+                g_ctx.player_tx = g_ctx.player_target_tx;
+                g_ctx.player_ty = g_ctx.player_target_ty;
+                sync_player_screen_pos();
+                g_ctx.walk_anim_cycle++;
+                g_ctx.stair_exit_steps_left--;
+                if (g_ctx.stair_exit_steps_left > 0) {
+                    int sdy = (g_ctx.stair_exit_dir == DIR_DOWN) ? 1 : -1;
+                    g_ctx.player_moving = 1;
+                    g_ctx.player_start_tx = g_ctx.player_tx;
+                    g_ctx.player_start_ty = g_ctx.player_ty;
+                    g_ctx.player_target_tx = g_ctx.player_tx;
+                    g_ctx.player_target_ty = g_ctx.player_ty + sdy;
+                    g_ctx.move_step_frame = 0;
+                    g_ctx.player_walk_frame = 0;
+                } else {
+                    g_ctx.player_moving = 0;
+                    g_ctx.player_walk_frame = 0;
+                }
+            }
+        }
+        return;
+    }
+
     if (g_ctx.ovw_sub != OVW_SUB_NONE || g_ctx.map_transition_active || g_ctx.battle_transition_pending) {
         if (g_ctx.player_moving) {
             sync_player_screen_pos();
@@ -4548,7 +4760,7 @@ static void trigger_overworld_interaction(void) {
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
         } else if ((ftx == 22 || ftx == 23) && fty == 9) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "PLACA: Laboratorio Pokemon do Prof. Carvalho - Pesquisa das 10 Criaturas Oficiais AOC.");
+                     "PLACA: Laboratorio Lolomon do Prof. Carvalho - Pesquisa dos 11 Lolomons Oficiais AOC.");
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
         } else if (abs(g_ctx.player_tx - 17) + abs(g_ctx.player_ty - 10) <= 1) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
@@ -4570,16 +4782,119 @@ static void trigger_overworld_interaction(void) {
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
         }
     } else if (g_ctx.current_map == MAP_CASA) {
-        if (abs(g_ctx.player_tx - 14) + abs(g_ctx.player_ty - 7) <= 1 || (ftx == 4 && (fty == 3 || fty == 4))) {
-            heal_player_team(&g_ctx.player_state);
-            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "MAE: Descanse um pouco, querido! Pronto: todos os seus Pokemons estao com 100%% de HP e PP restaurados!");
+        if (abs(g_ctx.player_tx - 11) + abs(g_ctx.player_ty - 6) <= 1) {
+            if (g_ctx.player_state.team_count > 0) {
+                heal_player_team(&g_ctx.player_state);
+                g_ctx.player = g_ctx.player_state.team[g_ctx.player_state.active_idx];
+                if (g_ctx.gym_leader_defeated) {
+                    const char* champ_phrase = (g_ctx.player_gender == GENDER_FEMALE) ? "da minha campea" : "do meu campeao";
+                    snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                             "Que orgulho %s do Ginasio de Terra! Todos os seus Lolomons foram restaurados a 100%% de HP e PP! Alias... ouvi uma ventania estranha vindo do guarda-roupa la em cima!",
+                             champ_phrase);
+                } else {
+                    snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                             "Descanse um pouco, meu amor! Pronto: todos os seus Lolomons estao com 100%% de HP e PP restaurados!");
+                }
+            } else {
+                const char* p_name = (g_ctx.player_gender == GENDER_MALE) ? "Bruno" : "Bianca";
+                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                         "Boa sorte no Laboratorio do Prof. Carvalho, %s! Ele fica logo a direita aqui na Vila e esta com os tres primeiros Lolomons te esperando!",
+                         p_name);
+            }
+            g_ctx.ovw_dialog_queue_count = 1;
+            g_ctx.ovw_dialog_queue_idx = 0;
+            g_ctx.ovw_dialog_speaker[0] = 3;
+            g_ctx.ovw_dialog_on_complete = 0;
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
-        } else if (ftx == 6 && (fty == 3 || fty == 4)) {
+        } else if (ftx >= 5 && ftx <= 7 && fty == 4) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "EASTER EGG! Um Giralolo (rato com cajado que vive no armario) saltou para batalhar!");
+                     "TV DA SALA: Passa um documentario sobre mestres Lolomon na televisao! Hora de construir sua propria lenda!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if ((ftx == 3 || ftx == 4) && fty == 4) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "ESTANTE DA SALA: Albuns de fotos da familia e enciclopedias ilustradas dos Lolomons da regiao.");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (ftx >= 11 && ftx <= 16 && fty == 4) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "COZINHA: O cheirinho da comida caseira da sua mae deixa qualquer treinador pronto para outra!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if ((ftx == 17 || ftx == 18) && fty == 4) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "GELADEIRA: Sucos naturais, frutas frescas e agua gelada para voce e seus Lolomons.");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if ((ftx >= 5 && ftx <= 8 && (fty == 7 || fty == 8)) || (ftx == 10 && fty == 9)) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "SALA DE ESTAR: O sofa azul e o tapete deixam a casa super aconchegante.");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (ftx >= 13 && ftx <= 16 && fty >= 8 && fty <= 10) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "MESA DE JANTAR: Uma refeicao fresquinha acabou de ser preparada aqui!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        }
+    } else if (g_ctx.current_map == MAP_QUARTO) {
+        if ((ftx == 11 || ftx == 12) && fty == 4) {
+            if (g_ctx.gym_leader_defeated) {
+                // Entra pelo portal aberto no guarda-roupa rumo a Caverna Secreta do Giralolo
+                g_ctx.current_map = MAP_CAVERNA;
+                g_ctx.player_tx = 13;
+                g_ctx.player_ty = 27;
+                g_ctx.player_dir = DIR_UP;
+                sync_player_screen_pos();
+                g_ctx.stair_exit_steps_left = 0;
+                g_ctx.overworld_fade_in_alpha = 255;
+            } else {
+                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                         "GUARDA-ROUPA MISTERIOSO: As portas estao seladas por uma estranha energia... Derrote o Lider do Ginasio de Terra primeiro para desvendar esse segredo!");
+                g_ctx.ovw_sub = OVW_SUB_DIALOG;
+            }
+        } else if (ftx >= 16 && ftx <= 18 && fty >= 4 && fty <= 7) {
+            if (g_ctx.player_state.team_count > 0) {
+                heal_player_team(&g_ctx.player_state);
+                g_ctx.player = g_ctx.player_state.team[g_ctx.player_state.active_idx];
+                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                         "SUA CAMA: Voce tirou um cochilo revigorante! Todos os seus Lolomons recuperaram 100%% de HP e PP!");
+            } else {
+                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                         "SUA CAMA: Lencois estrelados bem arrumados. Desca as escadas a esquerda para explorar a Vila e visitar o Laboratorio!");
+            }
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (ftx >= 1 && ftx <= 3 && fty >= 11) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "PC DO QUARTO: Projeto Lolomon - AOC rodando firme! Salve seu progresso pelo MENU [ENTER] sempre que quiser.");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (ftx >= 4 && ftx <= 6 && fty >= 11) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "AQUARIO: Peixinhos coloridos nadam em paz iluminando o canto do quarto.");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (ftx >= 7 && ftx <= 10 && (fty == 4 || fty == 7)) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "CANTINHO GAMER: TV, pufs confortaveis e dois controles prontos para jogar com os amigos!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if ((ftx == 5 || ftx == 6) && fty == 4) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "ESTANTE DE LIVROS: Colecao de manuais sobre Lolomons selvagens e taticas de batalha.");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (ftx >= 16 && ftx <= 18 && (fty == 8 || fty == 9)) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "BAU E BOLA DE FUTEBOL: Lembrancas e equipamentos esportivos organizados ao lado da cama.");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        }
+    } else if (g_ctx.current_map == MAP_CAVERNA) {
+        int in_cav_bounds = (ftx >= 0 && ftx < 24 && fty >= 0 && fty < 32);
+        if (!g_ctx.giralolo_done &&
+            ((in_cav_bounds && CAVERNA_GRID[fty][ftx] == 'G') || (abs(g_ctx.player_tx - 14) + abs(g_ctx.player_ty - 4) <= 1))) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "GIRALOLO! O lendario sabio mistico da Caverna dos Cristais despertou com poder maximo (Nivel 13)! Prepare suas Capsulas AOC para captura-lo!");
             g_ctx.ovw_pending_battle = 7;
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (in_cav_bounds && CAVERNA_GRID[fty][ftx] == 'P') {
+            g_ctx.current_map = MAP_QUARTO;
+            g_ctx.player_tx = 11;
+            g_ctx.player_ty = 5;
+            g_ctx.player_dir = DIR_DOWN;
+            sync_player_screen_pos();
+            g_ctx.stair_exit_steps_left = 0;
+            g_ctx.overworld_fade_in_alpha = 255;
         }
     } else if (g_ctx.current_map == MAP_LABORATORIO) {
         int is_starter_table =
@@ -4630,7 +4945,7 @@ static void trigger_overworld_interaction(void) {
                          "Contorne aqui pelo lado e va ate a bancada! PLANTA (esquerda), FOGO (centro) ou AGUA (direita). Analise cada um com calma!");
             } else {
                 snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                         "Cuide muito bem do seu parceiro! Pokebolas capturam sem falha quando HP_atual * 4 < HP_max! No Bosque ao norte ha criaturas selvagens!");
+                         "Cuide muito bem do seu parceiro! Capsulas AOC capturam sem falha quando HP_atual * 4 < HP_max! No Bosque ao norte ha Lolomons selvagens!");
             }
             g_ctx.ovw_dialog_queue_count = 1;
             g_ctx.ovw_dialog_queue_idx = 0;
@@ -4639,7 +4954,7 @@ static void trigger_overworld_interaction(void) {
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
         } else if (ftx >= 1 && ftx <= 4 && fty == 4) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "ESTANTE DE PESQUISA: Livros de anatomia Pokemon, ecologia do Bosque e registros sobre o Ginasio de Terra.");
+                     "ESTANTE DE PESQUISA: Livros de anatomia Lolomon, ecologia do Bosque e registros sobre o Ginasio de Terra.");
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
         } else if (ftx >= 14 && ftx <= 17 && fty == 4) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
@@ -4655,7 +4970,7 @@ static void trigger_overworld_interaction(void) {
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
         } else if (ftx >= 17 && fty >= 11) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "MAQUINA DE BEBIDAS: Refrescos e energeticos gelados! (Use o Centro Pokemon da Cidade para itens de batalha.)");
+                     "MAQUINA DE BEBIDAS: Refrescos e energeticos gelados! (Use o Lolocenter & Lolostore da Cidade para itens de batalha.)");
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
         } else if (((ftx == 5 && (fty == 9 || fty == 10)) || (g_ctx.player_tx == 5 && (g_ctx.player_ty == 9 || g_ctx.player_ty == 10)))) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
@@ -4673,7 +4988,7 @@ static void trigger_overworld_interaction(void) {
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
         } else if (abs(g_ctx.player_tx - 12) + abs(g_ctx.player_ty - 8) <= 1) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "MORADORA: Bem-vindo a Cidade! O predio vermelho a direita e o Centro Pokemon & Loja. No centro fica o Ginasio de Terra!");
+                     "MORADORA: Bem-vindo a Cidade! O predio vermelho a direita e o Lolocenter & Lolostore. No centro fica o Ginasio de Terra!");
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
         }
     } else if (g_ctx.current_map == MAP_GINASIO) {
@@ -4749,6 +5064,24 @@ typedef struct {
     int has_earth_badge;
     PlayerState player_state;
     int player_gender; // 0: Bruno, 1: Bianca
+} SaveGameDataV3;
+
+typedef struct {
+    char magic[4]; // "AOCP"
+    int version;   // 4
+    unsigned long total_play_time_seconds;
+    int current_map;
+    int player_tx;
+    int player_ty;
+    int player_dir;
+    int fixed_bosque_done;
+    int gym_trainer1_done;
+    int gym_trainer2_done;
+    int gym_leader_defeated;
+    int has_earth_badge;
+    PlayerState player_state;
+    int player_gender; // 0: Bruno, 1: Bianca
+    int giralolo_done;
 } SaveGameData;
 #pragma pack(pop)
 
@@ -4785,7 +5118,7 @@ static int save_game_to_file(const char* filename) {
     SaveGameData data;
     memset(&data, 0, sizeof(data));
     memcpy(data.magic, "AOCP", 4);
-    data.version = 3;
+    data.version = 4;
     data.total_play_time_seconds = get_total_play_seconds();
     data.current_map = (int)g_ctx.current_map;
     data.player_tx = g_ctx.player_tx;
@@ -4798,6 +5131,7 @@ static int save_game_to_file(const char* filename) {
     data.has_earth_badge = g_ctx.has_earth_badge;
     data.player_state = g_ctx.player_state;
     data.player_gender = (int)g_ctx.player_gender;
+    data.giralolo_done = g_ctx.giralolo_done;
 
     size_t written = fwrite(&data, sizeof(data), 1, f);
     fclose(f);
@@ -4820,6 +5154,7 @@ static int load_game_from_file(const char* filename) {
 
     SaveGameData data;
     memset(&data, 0, sizeof(data));
+    int migrated_save = 0;
 
     if (fsize == (long)sizeof(SaveGameDataV1)) {
         SaveGameDataV1 v1;
@@ -4827,7 +5162,7 @@ static int load_game_from_file(const char* filename) {
         fclose(f);
         if (r != 1 || memcmp(v1.magic, "AOCP", 4) != 0) return 0;
 
-        data.version = 3;
+        data.version = 4;
         data.total_play_time_seconds = v1.total_play_time_seconds;
         data.current_map = v1.current_map;
         data.player_tx = v1.player_tx;
@@ -4849,15 +5184,15 @@ static int load_game_from_file(const char* filename) {
         for (int i = 0; i < 3; i++) {
             data.player_state.bag[i] = v1.bag[i];
         }
-        // Migra automaticamente salvando na versao 3
-        save_game_to_file(filename);
+        data.giralolo_done = 0;
+        migrated_save = 1;
     } else if (fsize == (long)sizeof(SaveGameDataV2)) {
         SaveGameDataV2 v2;
         size_t r = fread(&v2, sizeof(v2), 1, f);
         fclose(f);
         if (r != 1 || memcmp(v2.magic, "AOCP", 4) != 0) return 0;
 
-        data.version = 3;
+        data.version = 4;
         data.total_play_time_seconds = v2.total_play_time_seconds;
         data.current_map = v2.current_map;
         data.player_tx = v2.player_tx;
@@ -4870,12 +5205,36 @@ static int load_game_from_file(const char* filename) {
         data.has_earth_badge = v2.has_earth_badge;
         data.player_state = v2.player_state;
         data.player_gender = 0;
-        // Migra automaticamente salvando na versao 3
-        save_game_to_file(filename);
-    } else {
+        data.giralolo_done = 0;
+        migrated_save = 1;
+    } else if (fsize == (long)sizeof(SaveGameDataV3)) {
+        SaveGameDataV3 v3;
+        size_t r = fread(&v3, sizeof(v3), 1, f);
+        fclose(f);
+        if (r != 1 || memcmp(v3.magic, "AOCP", 4) != 0) return 0;
+
+        data.version = 4;
+        data.total_play_time_seconds = v3.total_play_time_seconds;
+        data.current_map = v3.current_map;
+        data.player_tx = v3.player_tx;
+        data.player_ty = v3.player_ty;
+        data.player_dir = v3.player_dir;
+        data.fixed_bosque_done = v3.fixed_bosque_done;
+        data.gym_trainer1_done = v3.gym_trainer1_done;
+        data.gym_trainer2_done = v3.gym_trainer2_done;
+        data.gym_leader_defeated = v3.gym_leader_defeated;
+        data.has_earth_badge = v3.has_earth_badge;
+        data.player_state = v3.player_state;
+        data.player_gender = v3.player_gender;
+        data.giralolo_done = 0;
+        migrated_save = 1;
+    } else if (fsize == (long)sizeof(SaveGameData)) {
         size_t r = fread(&data, sizeof(data), 1, f);
         fclose(f);
         if (r != 1 || memcmp(data.magic, "AOCP", 4) != 0) return 0;
+    } else {
+        fclose(f);
+        return 0;
     }
 
     g_ctx.total_play_time_seconds = data.total_play_time_seconds;
@@ -4890,7 +5249,20 @@ static int load_game_from_file(const char* filename) {
     g_ctx.gym_leader_defeated = data.gym_leader_defeated;
     g_ctx.has_earth_badge = data.has_earth_badge;
     g_ctx.player_state = data.player_state;
+    // Atualiza nome legado da Capsula AOC em saves antigos (V1/V2/V3)
+    if (strcmp(g_ctx.player_state.bag[ITEM_POKEBOLA].name, "Capsula AOC") != 0) {
+        strncpy(g_ctx.player_state.bag[ITEM_POKEBOLA].name, "Capsula AOC",
+                sizeof(g_ctx.player_state.bag[ITEM_POKEBOLA].name) - 1);
+        g_ctx.player_state.bag[ITEM_POKEBOLA].name[sizeof(g_ctx.player_state.bag[ITEM_POKEBOLA].name) - 1] = '\0';
+        migrated_save = 1;
+    }
     g_ctx.player_gender = (PlayerGender)data.player_gender;
+    g_ctx.giralolo_done = data.giralolo_done;
+    g_ctx.stair_exit_steps_left = 0;
+
+    if (migrated_save) {
+        save_game_to_file(filename);
+    }
 
     g_ctx.lab_intro_phase = LAB_INTRO_NONE;
     g_ctx.lab_intro_timer = 0;
@@ -4931,13 +5303,13 @@ static void execute_character_select_action(int gender) {
     g_ctx.player_gender = (PlayerGender)gender;
 
     init_player_state(&g_ctx.player_state);
-    g_ctx.player_state.team_count = 0; // Começa sem Pokémon! Deverá ser pego no laboratório
+    g_ctx.player_state.team_count = 0; // Comeca sem Lolomon! Devera escolher no Laboratorio
 
-    // Começa na Casa do Jogador (conforme jornada oficial)
-    g_ctx.current_map = MAP_CASA;
-    g_ctx.player_tx = 9;
-    g_ctx.player_ty = 8;
-    g_ctx.player_dir = DIR_DOWN;
+    // Comeca no Quarto (2o andar da Casa do Jogador)
+    g_ctx.current_map = MAP_QUARTO;
+    g_ctx.player_tx = 15;
+    g_ctx.player_ty = 7;
+    g_ctx.player_dir = DIR_LEFT;
     sync_player_screen_pos();
     g_ctx.player_walk_frame = 0;
     g_ctx.player_step_counter = 0;
@@ -4948,22 +5320,25 @@ static void execute_character_select_action(int gender) {
     g_ctx.gym_trainer2_done = 0;
     g_ctx.gym_leader_defeated = 0;
     g_ctx.has_earth_badge = 0;
+    g_ctx.giralolo_done = 0;
+    g_ctx.stair_exit_steps_left = 0;
     g_ctx.lab_prof_chat_done = 0;
     g_ctx.lab_chosen_starter = -1;
     g_ctx.lab_intro_phase = LAB_INTRO_NONE;
     g_ctx.lab_intro_timer = 0;
     g_ctx.lab_intro_walk_steps_left = 0;
-    g_ctx.ovw_dialog_queue_count = 0;
+    g_ctx.ovw_dialog_queue_count = 1;
     g_ctx.ovw_dialog_queue_idx = 0;
     g_ctx.ovw_dialog_on_complete = 0;
     memset(g_ctx.ovw_dialog_speaker, 0, sizeof(g_ctx.ovw_dialog_speaker));
+    g_ctx.ovw_dialog_speaker[0] = 3;
     g_ctx.session_start_time = time(NULL);
     g_ctx.total_play_time_seconds = 0;
     g_ctx.game_started = 1;
 
     const char* p_name = (gender == GENDER_MALE) ? "Bruno" : "Bianca";
     snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-             "MAE: Bom dia, %s! Hoje e o primeiro dia da sua jornada na UNIFESP! O Prof. Carvalho esta te esperando no Laboratorio ao lado para entregar seu primeiro parceiro Pokemon!",
+             "Bom dia, %s! Desca as escadas para a sala e va ate o Laboratorio do Prof. Carvalho ao lado para escolher seu primeiro Lolomon!",
              p_name);
     g_ctx.ovw_pending_battle = 0;
     g_ctx.ovw_sub = OVW_SUB_DIALOG;
@@ -5039,7 +5414,7 @@ static void execute_start_menu_action(int idx) {
     if (idx == 0) {
         if (g_ctx.player_state.team_count == 0) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "Voce ainda nao possui nenhum Pokemon na equipe! Visite o Laboratorio do Prof. Carvalho!");
+                     "Voce ainda nao possui nenhum Lolomon na equipe! Visite o Laboratorio do Prof. Carvalho!");
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
             return;
         }
@@ -5073,7 +5448,9 @@ static void execute_start_menu_action(int idx) {
 static void execute_pokecenter_action(int idx) {
     if (idx == 0) {
         heal_player_team(&g_ctx.player_state);
-        g_ctx.player = g_ctx.player_state.team[g_ctx.player_state.active_idx];
+        if (g_ctx.player_state.team_count > 0) {
+            g_ctx.player = g_ctx.player_state.team[g_ctx.player_state.active_idx];
+        }
     } else if (idx >= 1 && idx <= 3) {
         Item* itm = &g_ctx.player_state.bag[idx - 1];
         if (g_ctx.player_state.credits >= itm->price) {
@@ -5191,16 +5568,20 @@ static void render_title_screen(HDC hdc) {
     RoundRect(hdc, 90, 28, 710, 155, 16, 16);
     DeleteObject(bannerBg); DeleteObject(bannerPen);
 
+    const char* title_face = (g_ctx.font_loaded > 0) ? "Press Start 2P" : "Segoe UI";
+    HFONT fCover = CreateFontA(28, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                               OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, title_face);
     SetBkMode(hdc, TRANSPARENT);
-    SelectObject(hdc, g_ctx.font_title);
+    SelectObject(hdc, fCover);
     SetTextColor(hdc, RGB(180, 40, 30));
-    RECT rT1 = { 92, 46, 712, 82 };
-    DrawTextA(hdc, "POKEMON FIRE RED - AOC", -1, &rT1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    RECT rT1 = { 93, 41, 713, 83 };
+    DrawTextA(hdc, "LOLOMON", -1, &rT1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     SetTextColor(hdc, RGB(255, 220, 60));
-    RECT rT2 = { 90, 44, 710, 80 };
-    DrawTextA(hdc, "POKEMON FIRE RED - AOC", -1, &rT2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-
+    RECT rT2 = { 90, 38, 710, 80 };
+    DrawTextA(hdc, "LOLOMON", -1, &rT2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     SelectObject(hdc, g_ctx.font_info);
+    DeleteObject(fCover);
+
     SetTextColor(hdc, RGB(210, 230, 250));
     RECT rSub = { 90, 86, 710, 115 };
     DrawTextA(hdc, "Aventura Completa: Vila, Bosque, Cidade e Ginasio", -1, &rSub, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
@@ -5208,7 +5589,7 @@ static void render_title_screen(HDC hdc) {
     SelectObject(hdc, g_ctx.font_small_pixel);
     SetTextColor(hdc, RGB(140, 220, 160));
     RECT rSub2 = { 90, 118, 710, 145 };
-    DrawTextA(hdc, "6 Tipos | 11 Criaturas | Sistema de Combate por Shifts", -1, &rSub2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    DrawTextA(hdc, "6 Tipos | 11 Lolomons | Sistema de Combate por Shifts", -1, &rSub2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     // Exibe os 3 iniciais no centro (Bearso, Lavitite, Tubarina)
     int sx[3] = { 135, 330, 525 };
@@ -5264,7 +5645,7 @@ static void render_title_screen(HDC hdc) {
     SelectObject(hdc, g_ctx.font_small_pixel);
     SetTextColor(hdc, RGB(235, 235, 225));
     RECT rFoot = { 0, 555, WINDOW_WIDTH, 585 };
-    DrawTextA(hdc, "GBA: [D-Pad/Setas/WASD] Mover | [A/Z/Espaco/Enter] Selecionar | [B/X/Esc] Sair | [START] Iniciar", -1, &rFoot, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    DrawTextA(hdc, "Controles: [Setas/WASD] Mover | [A/Z/Espaco/Enter] Selecionar | [B/X/Esc] Sair | [START] Iniciar", -1, &rFoot, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 
 // Renderiza a Tela de Escolha do Protagonista (Bruno / Bianca)
@@ -5283,7 +5664,7 @@ static void render_character_select(HDC hdc) {
     SelectObject(hdc, g_ctx.font_small_pixel);
     SetTextColor(hdc, RGB(190, 215, 240));
     RECT rSub = { 0, 56, WINDOW_WIDTH, 82 };
-    DrawTextA(hdc, "Selecione o estudante da UNIFESP que ira viver esta jornada no mundo de Kanto (AOC):", -1, &rSub, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    DrawTextA(hdc, "Selecione o estudante da UNIFESP que ira viver esta jornada no mundo de Lolomon (AOC):", -1, &rSub, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     int cx[2] = { 65, 425 };
     int cy = 90, cw = 310, ch = 430;
@@ -6363,6 +6744,103 @@ static void render_overworld_scene(HDC hdc) {
             RECT rEx = { bx - 12, by - 14, bx + 12, by + 12 };
             DrawTextA(hdc, "!", -1, &rEx, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
+    } else if (g_ctx.current_map == MAP_CASA) {
+        int cam_ix = (int)g_ctx.cam_x;
+        int cam_iy = (int)g_ctx.cam_y;
+        int player_base_world_y = (int)g_ctx.player_screen_y + 54;
+
+        // Passagem 1: entidades atras do jogador (Mae y=274, Luminaria y=374, Arvores y=548)
+        if (g_ctx.casa_mae_hbm && 274 <= player_base_world_y) {
+            draw_contact_shadow(hdc, 460 - cam_ix, 274 - cam_iy, 15, 5, 110);
+            draw_alpha_bitmap(hdc, 445 - cam_ix, 198 - cam_iy, 31, 76,
+                              g_ctx.casa_mae_hbm, g_ctx.casa_mae_w, g_ctx.casa_mae_h);
+        }
+        if (g_ctx.casa_floor_lamp_hbm && 374 <= player_base_world_y) {
+            draw_alpha_bitmap(hdc, 398 - cam_ix, 289 - cam_iy, 30, 90,
+                              g_ctx.casa_floor_lamp_hbm, g_ctx.casa_floor_lamp_w, g_ctx.casa_floor_lamp_h);
+        }
+        if (g_ctx.casa_tree_large_hbm && 548 <= player_base_world_y) {
+            draw_alpha_bitmap(hdc, 34 - cam_ix, 435 - cam_iy, 64, 118,
+                              g_ctx.casa_tree_large_hbm, g_ctx.casa_tree_large_w, g_ctx.casa_tree_large_h);
+            draw_alpha_bitmap(hdc, 701 - cam_ix, 435 - cam_iy, 64, 118,
+                              g_ctx.casa_tree_large_hbm, g_ctx.casa_tree_large_w, g_ctx.casa_tree_large_h);
+        }
+
+        draw_player_sprite(hdc);
+
+        // Passagem 2: entidades na frente do jogador
+        if (g_ctx.casa_mae_hbm && 274 > player_base_world_y) {
+            draw_contact_shadow(hdc, 460 - cam_ix, 274 - cam_iy, 15, 5, 110);
+            draw_alpha_bitmap(hdc, 445 - cam_ix, 198 - cam_iy, 31, 76,
+                              g_ctx.casa_mae_hbm, g_ctx.casa_mae_w, g_ctx.casa_mae_h);
+        }
+        if (g_ctx.casa_floor_lamp_hbm && 374 > player_base_world_y) {
+            draw_alpha_bitmap(hdc, 398 - cam_ix, 289 - cam_iy, 30, 90,
+                              g_ctx.casa_floor_lamp_hbm, g_ctx.casa_floor_lamp_w, g_ctx.casa_floor_lamp_h);
+        }
+        if (g_ctx.casa_tree_large_hbm && 548 > player_base_world_y) {
+            draw_alpha_bitmap(hdc, 34 - cam_ix, 435 - cam_iy, 64, 118,
+                              g_ctx.casa_tree_large_hbm, g_ctx.casa_tree_large_w, g_ctx.casa_tree_large_h);
+            draw_alpha_bitmap(hdc, 701 - cam_ix, 435 - cam_iy, 64, 118,
+                              g_ctx.casa_tree_large_hbm, g_ctx.casa_tree_large_w, g_ctx.casa_tree_large_h);
+        }
+    } else if (g_ctx.current_map == MAP_QUARTO) {
+        int cam_ix = (int)g_ctx.cam_x;
+        int cam_iy = (int)g_ctx.cam_y;
+        int player_base_world_y = (int)g_ctx.player_screen_y + 54;
+
+        // Easter Egg pos-Ginasio: guarda-roupa aberto revelando portal dimensional
+        if (g_ctx.gym_leader_defeated && g_ctx.quarto_wardrobe_portal_hbm) {
+            draw_alpha_bitmap(hdc, 409 - cam_ix, 61 - cam_iy, 138, 140,
+                              g_ctx.quarto_wardrobe_portal_hbm,
+                              g_ctx.quarto_wardrobe_portal_w, g_ctx.quarto_wardrobe_portal_h);
+            // Particulas cintilantes discretas sobre o vortice
+            for (int sp = 0; sp < 4; sp++) {
+                double ang = (double)g_ctx.frame_count * 0.09 + sp * 1.57;
+                int sx = 478 - cam_ix + (int)(cos(ang) * 18.0);
+                int sy = 140 - cam_iy + (int)(sin(ang) * 26.0);
+                HBRUSH spBr = CreateSolidBrush((sp % 2 == 0) ? RGB(150, 245, 255) : RGB(215, 160, 255));
+                HGDIOBJ oldB = SelectObject(hdc, spBr);
+                HGDIOBJ oldP = SelectObject(hdc, GetStockObject(NULL_PEN));
+                Ellipse(hdc, sx - 2, sy - 2, sx + 3, sy + 3);
+                SelectObject(hdc, oldB); SelectObject(hdc, oldP);
+                DeleteObject(spBr);
+            }
+        }
+
+        if (g_ctx.casa_tree_large_hbm && 548 <= player_base_world_y) {
+            draw_alpha_bitmap(hdc, 701 - cam_ix, 435 - cam_iy, 64, 118,
+                              g_ctx.casa_tree_large_hbm, g_ctx.casa_tree_large_w, g_ctx.casa_tree_large_h);
+        }
+
+        draw_player_sprite(hdc);
+
+        if (g_ctx.casa_tree_large_hbm && 548 > player_base_world_y) {
+            draw_alpha_bitmap(hdc, 701 - cam_ix, 435 - cam_iy, 64, 118,
+                              g_ctx.casa_tree_large_hbm, g_ctx.casa_tree_large_w, g_ctx.casa_tree_large_h);
+        }
+    } else if (g_ctx.current_map == MAP_CAVERNA) {
+        int cam_ix = (int)g_ctx.cam_x;
+        int cam_iy = (int)g_ctx.cam_y;
+        int player_base_world_y = (int)g_ctx.player_screen_y + 54;
+        int gira_base_y = 196;
+        int hover = (int)(sin((double)g_ctx.frame_count * 0.11) * 3.0);
+
+        if (!g_ctx.giralolo_done && g_ctx.caverna_giralolo_hbm && gira_base_y <= player_base_world_y) {
+            draw_contact_shadow(hdc, 579 - cam_ix, 192 - cam_iy, 20, 6, 130);
+            draw_alpha_bitmap(hdc, 554 - cam_ix, 115 + hover - cam_iy, 51, 81,
+                              g_ctx.caverna_giralolo_hbm,
+                              g_ctx.caverna_giralolo_w, g_ctx.caverna_giralolo_h);
+        }
+
+        draw_player_sprite(hdc);
+
+        if (!g_ctx.giralolo_done && g_ctx.caverna_giralolo_hbm && gira_base_y > player_base_world_y) {
+            draw_contact_shadow(hdc, 579 - cam_ix, 192 - cam_iy, 20, 6, 130);
+            draw_alpha_bitmap(hdc, 554 - cam_ix, 115 + hover - cam_iy, 51, 81,
+                              g_ctx.caverna_giralolo_hbm,
+                              g_ctx.caverna_giralolo_w, g_ctx.caverna_giralolo_h);
+        }
     } else {
         // Demais mapas: renderiza o jogador normalmente
         draw_player_sprite(hdc);
@@ -6419,13 +6897,13 @@ static void render_overworld_scene(HDC hdc) {
         DeleteObject(dInner);
 
         int text_left = 56;
-        if (speaker == 1 || speaker == 2) {
-            const char* spk_name = (speaker == 1)
-                ? "PROF. CARVALHO"
-                : ((g_ctx.player_gender == GENDER_MALE) ? "BRUNO" : "BIANCA");
-            COLORREF spk_bg = (speaker == 1)
-                ? RGB(196, 126, 26)
-                : ((g_ctx.player_gender == GENDER_MALE) ? RGB(36, 126, 72) : RGB(44, 118, 178));
+        if (speaker == 1 || speaker == 2 || speaker == 3) {
+            const char* spk_name = (speaker == 1) ? "PROF. CARVALHO"
+                : ((speaker == 3) ? "MAE"
+                : ((g_ctx.player_gender == GENDER_MALE) ? "BRUNO" : "BIANCA"));
+            COLORREF spk_bg = (speaker == 1) ? RGB(196, 126, 26)
+                : ((speaker == 3) ? RGB(196, 86, 112)
+                : ((g_ctx.player_gender == GENDER_MALE) ? RGB(36, 126, 72) : RGB(44, 118, 178)));
 
             HBRUSH spBg = CreateSolidBrush(spk_bg);
             HPEN spPen = CreatePen(PS_SOLID, 2, RGB(255, 240, 170));
@@ -6452,6 +6930,10 @@ static void render_overworld_scene(HDC hdc) {
                 draw_alpha_bitmap(hdc, 53, 477, 78, 78,
                                   g_ctx.lab_prof_portrait_hbm,
                                   g_ctx.lab_prof_portrait_w, g_ctx.lab_prof_portrait_h);
+            } else if (speaker == 3 && g_ctx.casa_mae_portrait_hbm) {
+                draw_alpha_bitmap(hdc, 53, 477, 78, 78,
+                                  g_ctx.casa_mae_portrait_hbm,
+                                  g_ctx.casa_mae_portrait_w, g_ctx.casa_mae_portrait_h);
             } else if (speaker == 2 && g_ctx.portrait_gender[g_ctx.player_gender]) {
                 int pw = g_ctx.portrait_w[g_ctx.player_gender];
                 int ph = g_ctx.portrait_h[g_ctx.player_gender];
@@ -6473,7 +6955,7 @@ static void render_overworld_scene(HDC hdc) {
         SelectObject(hdc, g_ctx.font_info);
         SetTextColor(hdc, RGB(32, 32, 32));
         RECT rDlg = { text_left, 476, 744, 548 };
-        DrawTextA(hdc, g_ctx.ovw_dialog, -1, &rDlg, DT_WORDBREAK | DT_LEFT);
+        DrawTextA(hdc, g_ctx.ovw_dialog, -1, &rDlg, DT_WORDBREAK | DT_LEFT | DT_NOPREFIX);
 
         SelectObject(hdc, g_ctx.font_small_pixel);
         SetTextColor(hdc, RGB(180, 45, 40));
@@ -6496,35 +6978,35 @@ static void render_overworld_scene(HDC hdc) {
             g_ctx.mouse_clicked = 0;
         }
     }
-    // 5. Sub-Estado: Centro Pokémon & Loja (PokéMart na Cidade)
+    // 5. Sub-Estado: Lolocenter & Lolostore (Cidade)
     else if (g_ctx.ovw_sub == OVW_SUB_POKECENTER) {
         HBRUSH pBg = CreateSolidBrush(RGB(22, 32, 48));
         HPEN pPen = CreatePen(PS_SOLID, 3, RGB(240, 175, 45));
         SelectObject(hdc, pBg); SelectObject(hdc, pPen);
-        RoundRect(hdc, 110, 95, 690, 515, 14, 14);
+        RoundRect(hdc, 75, 95, 725, 515, 14, 14);
         DeleteObject(pBg); DeleteObject(pPen);
 
         SelectObject(hdc, g_ctx.font_title);
         SetTextColor(hdc, RGB(255, 225, 75));
-        RECT rHdr = { 110, 110, 690, 145 };
-        DrawTextA(hdc, "CENTRO POKEMON & LOJA OFICIAL", -1, &rHdr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        RECT rHdr = { 75, 110, 725, 145 };
+        DrawTextA(hdc, "LOLOCENTER & LOLOSTORE OFICIAL", -1, &rHdr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
         char cred_str[64];
         snprintf(cred_str, sizeof(cred_str), "Seus Creditos: %d Cr.", g_ctx.player_state.credits);
         SelectObject(hdc, g_ctx.font_dialog);
         SetTextColor(hdc, RGB(130, 240, 160));
-        RECT rCred = { 110, 148, 690, 176 };
+        RECT rCred = { 75, 148, 725, 176 };
         DrawTextA(hdc, cred_str, -1, &rCred, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         const char* shop_btns[5] = {
             "CURAR EQUIPE (100% HP E PP) - GRATIS",
-            "COMPRAR POKEBOLA (30 Cr.) - Captura se HP*4 < HP_max",
+            "COMPRAR CAPSULA AOC (30 Cr.) - Captura se HP*4 < HP_max",
             "COMPRAR POCAO (50 Cr.) - Cura 40% do HP",
             "COMPRAR REVIVE (150 Cr.) - Revive com 50% do HP",
-            "SAIR DO CENTRO POKEMON"
+            "SAIR DO LOLOCENTER"
         };
 
-        int sbx = 145, sbw = 510, sbh = 48;
+        int sbx = 95, sbw = 610, sbh = 48;
         int sby[5] = { 190, 250, 310, 370, 440 };
 
         for (int i = 0; i < 5; i++) {
@@ -6548,7 +7030,7 @@ static void render_overworld_scene(HDC hdc) {
             RECT rB = { sbx + 14, sby[i], sbx + sbw - 14, sby[i] + sbh };
             char shop_text[128];
             snprintf(shop_text, sizeof(shop_text), is_focused ? "> %s" : "%s", shop_btns[i]);
-            DrawTextA(hdc, shop_text, -1, &rB, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+            DrawTextA(hdc, shop_text, -1, &rB, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
             if (i >= 1 && i <= 3) {
                 char own_str[32];
@@ -6586,7 +7068,7 @@ static void render_overworld_scene(HDC hdc) {
         DrawTextA(hdc, "MENU DE START", -1, &rMTitle, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         const char* menu_opts[7] = {
-            "POKEMONS",
+            "LOLOMONS",
             "BOLSA",
             "SALVAR O JOGO",
             "PERFIL",
@@ -6646,7 +7128,7 @@ static void render_overworld_scene(HDC hdc) {
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, RGB(255, 225, 75));
         char hdr_title[64];
-        snprintf(hdr_title, sizeof(hdr_title), "SUA EQUIPE POKEMON (%d / 6)", g_ctx.player_state.team_count);
+        snprintf(hdr_title, sizeof(hdr_title), "SUA EQUIPE LOLOMON (%d / 6)", g_ctx.player_state.team_count);
         RECT rHdr = { px, py + 8, px + pw, py + 36 };
         DrawTextA(hdc, hdr_title, -1, &rHdr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
@@ -6788,7 +7270,7 @@ static void render_overworld_scene(HDC hdc) {
             SelectObject(hdc, g_ctx.font_title);
             SetTextColor(hdc, RGB(255, 220, 75));
             RECT rCTitle = { cx, cy + 14, cx + cw, cy + 44 };
-            DrawTextA(hdc, "LIBERTAR POKEMON?", -1, &rCTitle, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            DrawTextA(hdc, "LIBERTAR LOLOMON?", -1, &rCTitle, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             Pokemon* rp = &g_ctx.player_state.team[g_ctx.release_confirm_idx];
             char q1[128];
@@ -6841,9 +7323,9 @@ static void render_overworld_scene(HDC hdc) {
                 g_ctx.mouse_clicked = 0;
             }
         }
-        // Modal de Aviso: Não pode libertar o último Pokémon
+        // Modal de Aviso: Não pode libertar o último Lolomon
         else if (g_ctx.release_confirm_idx == -2) {
-            int cx = px + (pw - 490) / 2, cy = py + 150, cw = 490, ch = 220;
+            int cx = px + (pw - 560) / 2, cy = py + 150, cw = 560, ch = 220;
             HBRUSH cBox = CreateSolidBrush(RGB(18, 24, 38));
             HPEN cPen = CreatePen(PS_SOLID, 3, RGB(220, 50, 45));
             SelectObject(hdc, cBox); SelectObject(hdc, cPen);
@@ -6858,12 +7340,12 @@ static void render_overworld_scene(HDC hdc) {
             SelectObject(hdc, g_ctx.font_dialog);
             SetTextColor(hdc, RGB(255, 255, 255));
             RECT rMsg1 = { cx + 20, cy + 56, cx + cw - 20, cy + 86 };
-            DrawTextA(hdc, "Voce nao pode libertar seu unico Pokemon!", -1, &rMsg1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            DrawTextA(hdc, "Voce nao pode libertar seu unico Lolomon!", -1, &rMsg1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             SelectObject(hdc, g_ctx.font_small_pixel);
             SetTextColor(hdc, RGB(210, 220, 235));
             RECT rMsg2 = { cx + 20, cy + 88, cx + cw - 20, cy + 124 };
-            DrawTextA(hdc, "Sua equipe precisa de pelo menos 1 criatura para continuar sua jornada.", -1, &rMsg2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            DrawTextA(hdc, "Sua equipe precisa de pelo menos 1 Lolomon para continuar!", -1, &rMsg2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             int okx = cx + (cw - 160) / 2, oky = cy + 144, okw = 160, okh = 44;
             int h_ok = (g_ctx.mouse_active && g_ctx.mouse_x >= okx && g_ctx.mouse_x <= okx + okw && g_ctx.mouse_y >= oky && g_ctx.mouse_y <= oky + okh);
@@ -7003,7 +7485,7 @@ static void render_overworld_scene(HDC hdc) {
     }
     // 9. Sub-Estado: Menu de SALVAR O JOGO
     else if (g_ctx.ovw_sub == OVW_SUB_SAVE_MENU) {
-        int sx = 150, sy = 75, sw = 500, sh = 440;
+        int sx = 80, sy = 75, sw = 640, sh = 440;
         HBRUSH sBg = CreateSolidBrush(RGB(20, 28, 44));
         HPEN sPen = CreatePen(PS_SOLID, 3, RGB(240, 165, 40));
         SelectObject(hdc, sBg); SelectObject(hdc, sPen);
@@ -7019,8 +7501,9 @@ static void render_overworld_scene(HDC hdc) {
         char time_str[64];
         format_play_time(time_str, sizeof(time_str));
 
+        const char* p_name = (g_ctx.player_gender == GENDER_FEMALE) ? "BIANCA" : "BRUNO";
         char p_line[128];
-        snprintf(p_line, sizeof(p_line), "Treinador: RED (ID #20261)");
+        snprintf(p_line, sizeof(p_line), "Treinador: %s (ID #20261)", p_name);
         char l_line[128];
         snprintf(l_line, sizeof(l_line), "Localizacao: %s", get_map_title(g_ctx.current_map));
         char b_line[128];
@@ -7028,19 +7511,19 @@ static void render_overworld_scene(HDC hdc) {
         char t_line[128];
         snprintf(t_line, sizeof(t_line), "Tempo Total de Jogo: %s", time_str);
         char q_line[128];
-        snprintf(q_line, sizeof(q_line), "Equipe Pokemon: %d Criatura(s) | Saldo: %d Cr.", g_ctx.player_state.team_count, g_ctx.player_state.credits);
+        snprintf(q_line, sizeof(q_line), "Equipe: %d Lolomon(s) | Saldo: %d Cr.", g_ctx.player_state.team_count, g_ctx.player_state.credits);
 
         int ty = sy + 68;
         SelectObject(hdc, g_ctx.font_dialog);
         SetTextColor(hdc, RGB(255, 255, 255));
-        TextOutA(hdc, sx + 40, ty, p_line, (int)strlen(p_line));
-        TextOutA(hdc, sx + 40, ty + 34, l_line, (int)strlen(l_line));
-        TextOutA(hdc, sx + 40, ty + 68, b_line, (int)strlen(b_line));
+        TextOutA(hdc, sx + 32, ty, p_line, (int)strlen(p_line));
+        TextOutA(hdc, sx + 32, ty + 34, l_line, (int)strlen(l_line));
+        TextOutA(hdc, sx + 32, ty + 68, b_line, (int)strlen(b_line));
 
         SetTextColor(hdc, RGB(255, 220, 80));
-        TextOutA(hdc, sx + 40, ty + 102, t_line, (int)strlen(t_line));
+        TextOutA(hdc, sx + 32, ty + 102, t_line, (int)strlen(t_line));
         SetTextColor(hdc, RGB(180, 220, 250));
-        TextOutA(hdc, sx + 40, ty + 136, q_line, (int)strlen(q_line));
+        TextOutA(hdc, sx + 32, ty + 136, q_line, (int)strlen(q_line));
 
         // Box de confirmação
         int cx = sx + 30, cy = ty + 180, cw = sw - 60, ch = 54;
@@ -7116,7 +7599,7 @@ static void render_overworld_scene(HDC hdc) {
         SelectObject(hdc, g_ctx.font_small_pixel);
         SetTextColor(hdc, RGB(180, 210, 240));
         RECT rSub = { px, py + 48, px + pw, py + 68 };
-        DrawTextA(hdc, "Liga Oficial de Criaturas - Regiao de Kanto (AOC)", -1, &rSub, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextA(hdc, "Liga Oficial de Lolomons - Projeto AOC", -1, &rSub, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         // Painel Superior: Dados do Treinador e Tempo de Jogo
         int tBoxX = px + 25, tBoxY = py + 72, tBoxW = pw - 50, tBoxH = 145;
@@ -7133,18 +7616,18 @@ static void render_overworld_scene(HDC hdc) {
         char name_str[64];
         snprintf(name_str, sizeof(name_str), "NOME: %s (UNIFESP)", p_name);
 
-        SelectObject(hdc, g_ctx.font_dialog);
+        SelectObject(hdc, g_ctx.font_info);
         SetTextColor(hdc, RGB(255, 255, 255));
-        TextOutA(hdc, tBoxX + 20, tBoxY + 16, name_str, (int)strlen(name_str));
-        TextOutA(hdc, tBoxX + 20, tBoxY + 48, "ID No: 20261", 12);
+        TextOutA(hdc, tBoxX + 20, tBoxY + 18, name_str, (int)strlen(name_str));
+        TextOutA(hdc, tBoxX + 20, tBoxY + 50, "ID No: 20261", 12);
 
         char cred_str[64];
         snprintf(cred_str, sizeof(cred_str), "DINHEIRO: %d Creditos", g_ctx.player_state.credits);
-        TextOutA(hdc, tBoxX + 240, tBoxY + 16, cred_str, (int)strlen(cred_str));
+        TextOutA(hdc, tBoxX + 240, tBoxY + 18, cred_str, (int)strlen(cred_str));
 
         char team_count_str[64];
-        snprintf(team_count_str, sizeof(team_count_str), "POKEMONS NA EQUIPE: %d / %d", g_ctx.player_state.team_count, MAX_TEAM);
-        TextOutA(hdc, tBoxX + 240, tBoxY + 48, team_count_str, (int)strlen(team_count_str));
+        snprintf(team_count_str, sizeof(team_count_str), "LOLOMONS NA EQUIPE: %d / %d", g_ctx.player_state.team_count, MAX_TEAM);
+        TextOutA(hdc, tBoxX + 240, tBoxY + 50, team_count_str, (int)strlen(team_count_str));
 
         int p_gend = (g_ctx.player_gender == GENDER_FEMALE) ? 1 : 0;
         if (g_ctx.portrait_gender[p_gend]) {
@@ -7272,7 +7755,7 @@ static void render_overworld_scene(HDC hdc) {
         SetTextColor(hdc, RGB(190, 215, 240));
         RECT rEQ2 = { ex + 20, ey + 98, ex + ew - 20, ey + 140 };
         const char* sub_text = (g_ctx.exit_target_mode == 1)
-            ? "Se salvar, seus Pokemons, itens e posicao ficarao salvos em savegame.bin.\nSe sair sem salvar, alteracoes recentes serao perdidas."
+            ? "Se salvar, seus Lolomons, itens e posicao ficarao salvos em savegame.bin.\nSe sair sem salvar, alteracoes recentes serao perdidas."
             : "Se salvar agora, voce podera continuar exatamente de onde parou.\nSe sair sem salvar, alteracoes recentes serao perdidas.";
         DrawTextA(hdc, sub_text, -1, &rEQ2, DT_WORDBREAK | DT_CENTER);
 
@@ -7548,7 +8031,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                 g_ctx.ovw_sub = OVW_SUB_START_MENU;
                             } else if (g_ctx.team_lib_focus == 1) {
                                 if (g_ctx.player_state.team_count <= 1) {
-                                    snprintf(g_ctx.release_msg, sizeof(g_ctx.release_msg), "Voce nao pode libertar seu unico Pokemon!");
+                                    snprintf(g_ctx.release_msg, sizeof(g_ctx.release_msg), "Voce nao pode libertar seu unico Lolomon!");
                                 } else {
                                     g_ctx.release_confirm_idx = g_ctx.team_menu_cursor;
                                     g_ctx.release_modal_cursor = 1;
@@ -7755,7 +8238,7 @@ static void init_common_window_and_assets(BattleBackground initial_bg) {
     AdjustWindowRect(&wr, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE);
 
     g_hwnd = CreateWindowExA(
-        0, CLASS_NAME, "Pokemon Fire Red - Aventura & Sistema de Batalha (AOC)",
+        0, CLASS_NAME, "Lolomon - Aventura & Sistema de Batalha (AOC)",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         CW_USEDEFAULT, CW_USEDEFAULT, wr.right - wr.left, wr.bottom - wr.top,
         NULL, NULL, hInstance, NULL
@@ -7825,7 +8308,9 @@ static void init_common_window_and_assets(BattleBackground initial_bg) {
         "assets/maps/cenario_laboratorio.png",
         "assets/maps/cenario_bosque.png",
         "assets/maps/cenario_cidade.png",
-        "assets/maps/cenario_ginasio.png"
+        "assets/maps/cenario_ginasio.png",
+        "assets/maps/cenario_quarto.png",
+        "assets/maps/cenario_caverna.png"
     };
     for (int m = 0; m < MAP_COUNT; m++) {
         g_ctx.map_bitmaps[m] = load_png_to_hbitmap(hdcWin, map_files[m], &g_ctx.map_w[m], &g_ctx.map_h[m]);
@@ -7985,6 +8470,20 @@ static void init_common_window_and_assets(BattleBackground initial_bg) {
         g_ctx.starter_bg_hbm[i] = load_png_to_hbitmap(hdcWin, starter_bg_files[i],
             &g_ctx.starter_bg_w[i], &g_ctx.starter_bg_h[i]);
     }
+
+    // Carrega Sprites da Casa (Sala, Quarto), Mae, Portal Secreto e Giralolo Overworld
+    g_ctx.casa_mae_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/casa/mae.png",
+        &g_ctx.casa_mae_w, &g_ctx.casa_mae_h);
+    g_ctx.casa_mae_portrait_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/casa/mae_portrait.png",
+        &g_ctx.casa_mae_portrait_w, &g_ctx.casa_mae_portrait_h);
+    g_ctx.casa_tree_large_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/casa/casa_tree_large.png",
+        &g_ctx.casa_tree_large_w, &g_ctx.casa_tree_large_h);
+    g_ctx.casa_floor_lamp_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/casa/casa_floor_lamp.png",
+        &g_ctx.casa_floor_lamp_w, &g_ctx.casa_floor_lamp_h);
+    g_ctx.quarto_wardrobe_portal_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/casa/wardrobe_portal.png",
+        &g_ctx.quarto_wardrobe_portal_w, &g_ctx.quarto_wardrobe_portal_h);
+    g_ctx.caverna_giralolo_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/casa/giralolo_overworld.png",
+        &g_ctx.caverna_giralolo_w, &g_ctx.caverna_giralolo_h);
 
     ReleaseDC(g_hwnd, hdcWin);
 }
@@ -8241,6 +8740,13 @@ static void run_main_window_loop(void) {
         if (g_ctx.lab_capsule_empty_hbm[i]) DeleteObject(g_ctx.lab_capsule_empty_hbm[i]);
         if (g_ctx.starter_bg_hbm[i])        DeleteObject(g_ctx.starter_bg_hbm[i]);
     }
+
+    if (g_ctx.casa_mae_hbm)               DeleteObject(g_ctx.casa_mae_hbm);
+    if (g_ctx.casa_mae_portrait_hbm)      DeleteObject(g_ctx.casa_mae_portrait_hbm);
+    if (g_ctx.casa_tree_large_hbm)        DeleteObject(g_ctx.casa_tree_large_hbm);
+    if (g_ctx.casa_floor_lamp_hbm)        DeleteObject(g_ctx.casa_floor_lamp_hbm);
+    if (g_ctx.quarto_wardrobe_portal_hbm) DeleteObject(g_ctx.quarto_wardrobe_portal_hbm);
+    if (g_ctx.caverna_giralolo_hbm)       DeleteObject(g_ctx.caverna_giralolo_hbm);
 
     if (g_ctx.enemy_silhouette_black) DeleteObject(g_ctx.enemy_silhouette_black);
     if (g_ctx.enemy_silhouette_cyan)  DeleteObject(g_ctx.enemy_silhouette_cyan);

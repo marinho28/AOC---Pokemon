@@ -198,8 +198,9 @@ int is_fainted(const Pokemon* p) {
 
 // Configura os status base exatos da tabela no nível 5 e adiciona (+4 HP, +1 demais) para níveis acima de 5
 static void init_creature_stats(Pokemon* p, int level, int base_hp, int base_atq, int base_def, int base_agi) {
+    int cap_level = (p->id == 6) ? 13 : MAX_LEVEL; // Chefe secreto Giralolo alcanca Nivel 13
     if (level < INITIAL_LEVEL) level = INITIAL_LEVEL;
-    if (level > MAX_LEVEL) level = MAX_LEVEL;
+    if (level > cap_level) level = cap_level;
 
     int extra_levels = level - INITIAL_LEVEL; // No nível 5, extra_levels = 0 (usa exatamente os status da tabela!)
 
@@ -331,7 +332,7 @@ Pokemon create_trincaco(int level) {
 
 // 6. Giralolo | Normal | HP: 50, ATQ: 12, DEF: 9, AGI: 12
 // Golpes: Gira-Gira, Maratona, Arranhar, Esforço
-// Onde aparece: bosque (gramado) - Rato com cajado
+// Onde aparece: armario da casa da mae (Easter Egg) - Rato com cajado
 Pokemon create_giralolo(int level) {
     Pokemon p;
     memset(&p, 0, sizeof(p));
@@ -569,7 +570,7 @@ int use_revive(Pokemon* p) {
     return p->current_hp;
 }
 
-// Pokébola: funciona quando HP_atual * 4 < HP_max
+// Capsula AOC: funciona quando HP_atual * 4 < HP_max
 int can_capture_wild(const Pokemon* wild_p) {
     if (!wild_p || is_fainted(wild_p)) return 0;
     return ((wild_p->current_hp * 4) < wild_p->max_hp);
@@ -585,9 +586,9 @@ void init_player_state(PlayerState* state) {
 
     state->team[0] = create_bearso(5);
 
-    // 1: Pokebola (5 unids, preco 30)
+    // 1: Capsula AOC (5 unids, preco 30)
     state->bag[ITEM_POKEBOLA].type = ITEM_POKEBOLA;
-    strncpy(state->bag[ITEM_POKEBOLA].name, "Pokebola", 32);
+    strncpy(state->bag[ITEM_POKEBOLA].name, "Capsula AOC", 32);
     strncpy(state->bag[ITEM_POKEBOLA].description, "Captura selvagem se HP*4 < HP_max", 64);
     state->bag[ITEM_POKEBOLA].count = 5;
     state->bag[ITEM_POKEBOLA].price = 30;
