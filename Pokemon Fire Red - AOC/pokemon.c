@@ -120,13 +120,14 @@ Move get_move_by_id(int id) {
             strncpy(m.description, "Contagia o alvo com moleza e reduz a agilidade dele.", sizeof(m.description));
             break;
         case 14:
+            // Unico golpe do tipo LENDARIO do jogo (um pouco mais forte que o Normal original: Poder 7)
             strncpy(m.name, "Gira-Gira", sizeof(m.name));
-            m.type = TYPE_NORMAL;
-            m.power = 6;
-            m.max_pp = 15;
+            m.type = TYPE_LENDARIO;
+            m.power = 7;
+            m.max_pp = 12;
             m.learn_level = 5;
             m.effect = EFFECT_NONE;
-            strncpy(m.description, "Gira o cajado com rapidez acertando o oponente.", sizeof(m.description));
+            strncpy(m.description, "Gira o cajado mistico liberando energia lendaria contra o oponente.", sizeof(m.description));
             break;
         case 15:
             strncpy(m.name, "Choque do Trovao", sizeof(m.name));
@@ -339,7 +340,7 @@ Pokemon create_giralolo(int level) {
     p.id = 6;
     p.sprite_id = 6; // Sprite Giralolo
     strncpy(p.name, "Giralolo", sizeof(p.name));
-    p.type1 = TYPE_NORMAL;
+    p.type1 = TYPE_LENDARIO;
     p.type2 = TYPE_NONE;
 
     init_creature_stats(&p, level, 50, 12, 9, 12);

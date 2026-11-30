@@ -110,8 +110,7 @@ O sistema de batalha foi totalmente reformulado para usar operações inteiras s
 - [`gui_battle.h`](gui_battle.h) / [`gui_battle.c`](gui_battle.c): Janela Win32 GDI 60 FPS, mundo explorável (Vila, Casa, Laboratório, Bosque, Cidade com Lolocenter/Lolostore, Ginásio) e gerenciamento de menus (Lutar, Mochila, Lolomon, Fugir), animações de golpes e captura.
 - [`types.h`](types.h) / [`types.c`](types.c): Matriz oficial de relações de tipos e cálculo de shifts para tipo duplo.
 - [`pokemon.h`](pokemon.h) / [`pokemon.c`](pokemon.c): Os 11 Lolomons, golpes oficiais, fórmulas de dano por shift, progressão de status e inventário (Capsula AOC, Poção, Revive).
-- [`battle.h`](battle.h) / [`battle.c`](battle.c): Modo texto no terminal para validação das instruções de baixo nível.
-- [`main.c`](main.c): Seletor dos encontros oficiais (Encontro fixo no bosque, Bosque selvagem, Ginásio de Terra, Duelo de Iniciais e Modo Livre).
+- [`main.c`](main.c): Ponto de entrada que inicializa o gerador aleatório e inicia a janela gráfica completa (`run_gui_game()`).
 - `assets/sprites/`: Sprites de frente e costas em PNG com canal Alfa.
 - `assets/backgrounds/`: Os 6 cenários oficiais.
 
@@ -127,5 +126,5 @@ O executável já está compilado no diretório. Basta rodar:
 
 Caso queira recompilar o projeto após qualquer alteração:
 ```powershell
-gcc -Wall -Wextra -std=c99 main.c battle.c pokemon.c types.c gui_battle.c -lgdi32 -lmsimg32 -o pokemon_battle.exe
+gcc -Wall -Wextra -std=c99 main.c pokemon.c types.c gui_battle.c -lgdi32 -lmsimg32 -lwinmm -o pokemon_battle.exe
 ```

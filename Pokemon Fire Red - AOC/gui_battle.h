@@ -14,15 +14,6 @@ typedef enum {
     BG_COUNT
 } BattleBackground;
 
-// Retorna o nome amigável do cenário
-const char* get_background_name(BattleBackground bg);
-
-// Inicia a janela gráfica da batalha de Lolomon com o cenário escolhido
-void run_gui_battle(Pokemon player_mon, Pokemon enemy_mon, BattleBackground bg_type);
-
-// Versão com controle explícito de selvagem vs treinador (para fuga e captura)
-void run_gui_battle_wild(Pokemon player_mon, Pokemon enemy_mon, BattleBackground bg_type, int is_wild);
-
 // Inicia o jogo completo com Tela Inicial, Mapas (Vila, Bosque, Cidade, Ginásio) e Batalhas integradas
 void run_gui_game(void);
 

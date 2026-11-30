@@ -1,5 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <mmsystem.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +46,8 @@ typedef enum {
     MAP_GINASIO,
     MAP_QUARTO,
     MAP_CAVERNA,
+    MAP_LOLOCENTER,
+    MAP_LOLOSTORE,
     MAP_COUNT
 } OverworldMapId;
 
@@ -62,11 +66,18 @@ typedef enum {
     OVW_SUB_POKECENTER,
     OVW_SUB_START_MENU,
     OVW_SUB_TEAM_MENU,
+    OVW_SUB_CARE_MENU,
     OVW_SUB_BAG_MENU,
     OVW_SUB_SAVE_MENU,
     OVW_SUB_PROFILE_MENU,
     OVW_SUB_EXIT_CONFIRM
 } OverworldSubState;
+
+typedef struct {
+    int hunger;     // 0..100 (Alimentacao)
+    int hygiene;    // 0..100 (Higiene / Escovacao)
+    int affection;  // 0..100 (Carinho / Felicidade)
+} CareStats;
 
 // Estados da Interface de Batalha (Design Oficial AOC)
 typedef enum {
@@ -125,6 +136,28 @@ typedef struct {
     int num_frames;
 } EffectAnim;
 
+// Identificadores dos efeitos sonoros (SFX) pré-carregados em memória PCM (waveOut)
+typedef enum {
+    SFX_NONE = 0,
+    SFX_CLICK,
+    SFX_HIT_NORMAL,
+    SFX_HIT_CRIT,
+    SFX_HIT_WEAK,
+    SFX_HIT_SUPER,
+    SFX_DOOR,
+    SFX_STEP_L,
+    SFX_STEP_R,
+    SFX_COUNT
+} SfxId;
+
+// Identificadores das trilhas musicais em loop (MCI winmm)
+typedef enum {
+    BGM_NONE = 0,
+    BGM_TITLE,
+    BGM_OVERWORLD,
+    BGM_BATTLE
+} BgmId;
+
 // Evento de Mensagem / Ação no combate estritamente sequencial
 typedef struct {
     char text[128];
@@ -133,6 +166,7 @@ typedef struct {
     int new_hp;           // HP resultante aplicado exatamente quando a mensagem se torna ativa
     EffectType effect;    // Efeito visual associado a esta ação
     int effect_target;    // 1: Oponente, 2: Jogador
+    int sfx_id;           // Efeito sonoro sincronizado com a mensagem (SfxId)
 } BattleMessage;
 
 #define MAX_MESSAGES 16
@@ -158,7 +192,6 @@ typedef enum {
 // Contexto Global do Jogo e Batalha
 typedef struct {
     AppMode app_mode;
-    int standalone_battle;      // 1 se chamado por run_gui_battle_wild, 0 se no modo jogo completo
     int game_started;           // 1 se o jogador já iniciou uma aventura
 
     // Estado do Overworld (Mapa / Cidade)
@@ -187,8 +220,6 @@ typedef struct {
     // Texturas do Overworld
     HBITMAP map_bitmaps[MAP_COUNT];
     int map_w[MAP_COUNT], map_h[MAP_COUNT];
-    HBITMAP player_dir_sprites[4];
-    int player_dir_w[4], player_dir_h[4];
 
     // Sprites e Objetos do Bosque Selvagem (MAP_BOSQUE)
     HBITMAP bosque_tree_hbm;
@@ -237,8 +268,6 @@ typedef struct {
     int vila_pier_w, vila_pier_h;
     HBITMAP vila_border_trees_hbm;
     int vila_border_trees_w, vila_border_trees_h;
-    HBITMAP vila_tree_hbm;
-    int vila_tree_w, vila_tree_h;
     HBITMAP vila_water_lake_hbm[4];
     int vila_water_lake_w[4], vila_water_lake_h[4];
 
@@ -298,6 +327,42 @@ typedef struct {
     int quarto_wardrobe_portal_w, quarto_wardrobe_portal_h;
     HBITMAP caverna_giralolo_hbm;
     int caverna_giralolo_w, caverna_giralolo_h;
+    HBITMAP cave_wardrobe_hbm;
+    int cave_wardrobe_w, cave_wardrobe_h;
+    // Cidade do Ginasio: portas animadas (Lolo Store & Lolo Center) + fonte central animada (8 frames)
+    #define CIDADE_FOUNTAIN_FRAMES 8
+    HBITMAP cidade_store_door_hbm[VILA_DOOR_FRAMES];
+    int cidade_store_door_w[VILA_DOOR_FRAMES], cidade_store_door_h[VILA_DOOR_FRAMES];
+    HBITMAP cidade_center_door_hbm[VILA_DOOR_FRAMES];
+    int cidade_center_door_w[VILA_DOOR_FRAMES], cidade_center_door_h[VILA_DOOR_FRAMES];
+    HBITMAP cidade_fountain_hbm[CIDADE_FOUNTAIN_FRAMES];
+    int cidade_fountain_w[CIDADE_FOUNTAIN_FRAMES], cidade_fountain_h[CIDADE_FOUNTAIN_FRAMES];
+    // NPCs do Ginasio de Terra (Lider + 2 Discipulos + retratos)
+    HBITMAP gym_leader_hbm;
+    int gym_leader_w, gym_leader_h;
+    HBITMAP gym_disciple_east_hbm;
+    int gym_disciple_east_w, gym_disciple_east_h;
+    HBITMAP gym_disciple_west_hbm;
+    int gym_disciple_west_w, gym_disciple_west_h;
+    HBITMAP gym_leader_portrait_hbm;
+    int gym_leader_portrait_w, gym_leader_portrait_h;
+    HBITMAP gym_disciple_portrait_hbm;
+    int gym_disciple_portrait_w, gym_disciple_portrait_h;
+    // Menu de aprender golpes (Giralolo): 0 fechado, 1 escolhendo slot, 2 escolhendo golpe
+    int learn_stage;
+    int learn_mon_idx;
+    int learn_slot_cursor;
+    int learn_move_cursor;
+    char learn_msg[96];
+
+    // Sistema Cuidar (estilo Pou: alimentar, escovar e dar carinho nos Lolomons)
+    CareStats care_stats[MAX_TEAM];
+    int care_mon_idx;
+    int care_cursor;       // 0: ALIMENTAR, 1: ESCOVAR, 2: CARINHO, 3: VOLTAR
+    int care_anim_type;    // 0: nenhuma, 1: comida, 2: escova, 3: carinho
+    int care_anim_timer;   // contagem regressiva de animacao (~38 frames)
+    int care_step_accum;   // contador de passos para decaimento leve
+    char care_feedback[128];
 
     int stair_exit_steps_left;      // Passos automaticos ao sair de uma escada
     PlayerDir stair_exit_dir;       // Direcao em que o personagem esta andando ao sair da escada
@@ -305,8 +370,6 @@ typedef struct {
     // Seleção de Personagem e Animação de Caminhada Dinâmica
     PlayerGender player_gender; // GENDER_MALE (0) ou GENDER_FEMALE (1)
     int player_walk_frame;      // 0: parado, 1: pé esquerdo, 2: pé direito
-    int player_step_counter;    // contador de passos para alternar 1 -> 0 -> 2 -> 0
-    int player_idle_timer;      // contagem regressiva para voltar ao frame 0 quando parado
     int char_select_cursor;     // 0: Bruno (M), 1: Bianca (F)
 
     // Movimentação Fluida entre Tiles estilo Fire Red / Emerald
@@ -321,7 +384,6 @@ typedef struct {
     int max_step_frames;        // Duração total do passo (10 frames andando, 5 correndo)
     int walk_anim_cycle;        // Alterna entre 0 (perna esquerda) e 1 (perna direita)
     int is_running;             // 1 se estiver correndo com tênis de corrida (Shift/X)
-    int player_bob_offset;      // Deslocamento vertical do passo (bobbing 1px/2px)
     float cam_x;                // Câmera do mundo X (em pixels para interpolação suave)
     float cam_y;                // Câmera do mundo Y (em pixels para interpolação suave)
 
@@ -330,6 +392,10 @@ typedef struct {
     int player_idle_w[2][4], player_idle_h[2][4];
 
     // Sprites de Caminhada dos Protagonistas [Gênero 0..1][Direção 0..3][Frame 0..7]
+    // Toggle para testar os sprites atualizados em assets/sprites/sprites atualizados/
+    // Alterar para 0 e recompilar reverte para os sprites legados assets/sprites/player_*.png
+    // (Set to 0 and recompile to cleanly revert to legacy assets/sprites/player_*.png sprites)
+    #define USE_UPDATED_PLAYER_SPRITES 1
     #define PLAYER_WALK_FRAMES 8
     #define PLAYER_RUN_FRAMES  8
     HBITMAP player_walk_sprites[2][4][PLAYER_WALK_FRAMES];
@@ -417,7 +483,6 @@ typedef struct {
     int hovered_move_idx;
     int hovered_bag_idx;
     int hovered_team_idx;
-    int selected_starter_idx;   // 1: Bearso, 2: Lavitite, 3: Tubarina
 
     int exit_target_mode;       // 1: Menu Principal (APP_MODE_TITLE), 2: Fechar Jogo
     int release_confirm_idx;    // -1: nenhum, 0..5: índice do mon a liberar, -2: aviso último mon
@@ -425,7 +490,6 @@ typedef struct {
 
     // Cursores de Navegação por Botões (GBA Style - 100% jogável sem mouse)
     int title_cursor;           // 0: Continuar/Iniciar, 1: Novo Jogo, 2: Sair
-    int starter_cursor;         // 0: Bearso, 1: Lavitite, 2: Tubarina
     int start_menu_cursor;      // 0: POKEMONS, 1: BOLSA, 2: SALVAR, 3: PERFIL, 4: MENU PRINCIPAL, 5: FECHAR, 6: VOLTAR
     int pokecenter_cursor;      // 0: Curar, 1: Pokébola, 2: Poção, 3: Revive, 4: Sair
     int team_menu_cursor;       // 0..5: cards de pokémon, 6: [VOLTAR AO MENU]
@@ -457,8 +521,6 @@ typedef struct {
     int capture_will_succeed;    // 1 se captura confirmada, 0 se falhará
     int capture_fail_reaction;   // 0: Irritado (ataca), 1: Com Medo (foge), 2: Normal
     int capture_enemy_hidden;    // 1 se pokémon está contido dentro da caixa
-    float capture_box_x;
-    float capture_box_y;
 
     HBITMAP capture_sprites[5];
     int capture_w[5];
@@ -481,11 +543,270 @@ typedef struct {
     HFONT font_tiny_pixel;
     int font_loaded;
 
+    // Nova capa oficial da Tela de Título (800x600) e aviso de save inexistente
+    HBITMAP title_cover_hbm;
+    int title_cover_w, title_cover_h;
+    int title_notice_timer;
+    char title_notice[96];
+
+    // Trilha sonora atual em loop (MCI)
+    BgmId current_bgm;
+
     int frame_count;
 } BattleContext;
 
 static BattleContext g_ctx;
 static HWND g_hwnd = NULL;
+
+// Resolve caminho relativo ao diretório do executável (garante 1 único savegame.bin e assets consistentes)
+static void get_exe_rel_path(const char* rel, char* out, size_t out_sz) {
+    char exe_path[MAX_PATH];
+    DWORD len = GetModuleFileNameA(NULL, exe_path, MAX_PATH);
+    if (len > 0 && len < MAX_PATH) {
+        char* slash = strrchr(exe_path, '\\');
+        if (!slash) slash = strrchr(exe_path, '/');
+        if (slash) *(slash + 1) = '\0';
+        snprintf(out, out_sz, "%s%s", exe_path, rel);
+    } else {
+        snprintf(out, out_sz, "%s", rel);
+    }
+}
+
+// =========================================================================
+// MOTOR DE ÁUDIO NATIVO WIN32 (-lwinmm):
+// - SFX: Mixer PCM polifônico persistente via waveOutOpen (~11ms latência)
+// - BGM: Trilhas em loop via mciSendStringA (WAV/MP3 simultâneo aos SFX)
+// =========================================================================
+#define AUDIO_SR         44100
+#define AUDIO_BUF_FRAMES 512
+#define AUDIO_NUM_BUFS   3
+#define AUDIO_MAX_VOICES 8
+
+typedef struct {
+    const int16_t* data;
+    int len;
+    int pos;
+    int active;
+} SfxVoice;
+
+static int16_t*         g_sfx_pcm[SFX_COUNT];
+static int              g_sfx_len[SFX_COUNT];
+static SfxVoice         g_sfx_voices[AUDIO_MAX_VOICES];
+static HWAVEOUT         g_hwo = NULL;
+static WAVEHDR          g_whdr[AUDIO_NUM_BUFS];
+static int16_t          g_mix_buf[AUDIO_NUM_BUFS][AUDIO_BUF_FRAMES];
+static HANDLE           g_audio_event = NULL;
+static HANDLE           g_audio_thread = NULL;
+static CRITICAL_SECTION g_audio_cs;
+static volatile int     g_audio_running = 0;
+
+static int load_wav_pcm_mono16(const char* rel_path, int16_t** out_pcm, int* out_len) {
+    *out_pcm = NULL;
+    *out_len = 0;
+    char full[MAX_PATH];
+    get_exe_rel_path(rel_path, full, sizeof(full));
+    FILE* f = fopen(full, "rb");
+    if (!f) f = fopen(rel_path, "rb");
+    if (!f) return 0;
+
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return 0; }
+    long sz = ftell(f);
+    if (sz <= 44) { fclose(f); return 0; }
+    rewind(f);
+
+    unsigned char* raw = (unsigned char*)malloc((size_t)sz);
+    if (!raw) { fclose(f); return 0; }
+    if (fread(raw, 1, (size_t)sz, f) != (size_t)sz) { free(raw); fclose(f); return 0; }
+    fclose(f);
+
+    if (memcmp(raw, "RIFF", 4) != 0 || memcmp(raw + 8, "WAVE", 4) != 0) { free(raw); return 0; }
+
+    long pos = 12;
+    while (pos + 8 <= sz) {
+        uint32_t csz = (uint32_t)raw[pos + 4] | ((uint32_t)raw[pos + 5] << 8) |
+                       ((uint32_t)raw[pos + 6] << 16) | ((uint32_t)raw[pos + 7] << 24);
+        if (memcmp(raw + pos, "data", 4) == 0 && pos + 8 + (long)csz <= sz) {
+            int samples = (int)(csz / 2);
+            int16_t* pcm = (int16_t*)malloc((size_t)samples * sizeof(int16_t));
+            if (!pcm) { free(raw); return 0; }
+            memcpy(pcm, raw + pos + 8, (size_t)samples * sizeof(int16_t));
+            *out_pcm = pcm;
+            *out_len = samples;
+            free(raw);
+            return 1;
+        }
+        pos += 8 + (long)csz + (csz & 1);
+    }
+    free(raw);
+    return 0;
+}
+
+static void fill_mix_buffer(int16_t* dst) {
+    EnterCriticalSection(&g_audio_cs);
+    for (int i = 0; i < AUDIO_BUF_FRAMES; i++) {
+        int acc = 0;
+        for (int v = 0; v < AUDIO_MAX_VOICES; v++) {
+            if (g_sfx_voices[v].active) {
+                acc += g_sfx_voices[v].data[g_sfx_voices[v].pos++];
+                if (g_sfx_voices[v].pos >= g_sfx_voices[v].len) {
+                    g_sfx_voices[v].active = 0;
+                }
+            }
+        }
+        if (acc > 32767) acc = 32767;
+        else if (acc < -32768) acc = -32768;
+        dst[i] = (int16_t)acc;
+    }
+    LeaveCriticalSection(&g_audio_cs);
+}
+
+static DWORD WINAPI audio_mixer_thread(LPVOID param) {
+    (void)param;
+    while (g_audio_running) {
+        WaitForSingleObject(g_audio_event, 20);
+        if (!g_audio_running) break;
+        for (int i = 0; i < AUDIO_NUM_BUFS; i++) {
+            if (g_whdr[i].dwFlags & WHDR_DONE) {
+                fill_mix_buffer(g_mix_buf[i]);
+                waveOutWrite(g_hwo, &g_whdr[i], sizeof(WAVEHDR));
+            }
+        }
+    }
+    return 0;
+}
+
+static void audio_engine_init(void) {
+    InitializeCriticalSection(&g_audio_cs);
+    memset(g_sfx_voices, 0, sizeof(g_sfx_voices));
+
+    load_wav_pcm_mono16("assets/audio/sfx_click.wav",      &g_sfx_pcm[SFX_CLICK],      &g_sfx_len[SFX_CLICK]);
+    load_wav_pcm_mono16("assets/audio/sfx_hit_normal.wav", &g_sfx_pcm[SFX_HIT_NORMAL], &g_sfx_len[SFX_HIT_NORMAL]);
+    load_wav_pcm_mono16("assets/audio/sfx_hit_crit.wav",   &g_sfx_pcm[SFX_HIT_CRIT],   &g_sfx_len[SFX_HIT_CRIT]);
+    load_wav_pcm_mono16("assets/audio/sfx_hit_weak.wav",   &g_sfx_pcm[SFX_HIT_WEAK],   &g_sfx_len[SFX_HIT_WEAK]);
+    load_wav_pcm_mono16("assets/audio/sfx_hit_super.wav",  &g_sfx_pcm[SFX_HIT_SUPER],  &g_sfx_len[SFX_HIT_SUPER]);
+    load_wav_pcm_mono16("assets/audio/sfx_door.wav",       &g_sfx_pcm[SFX_DOOR],       &g_sfx_len[SFX_DOOR]);
+    load_wav_pcm_mono16("assets/audio/sfx_step_l.wav",     &g_sfx_pcm[SFX_STEP_L],     &g_sfx_len[SFX_STEP_L]);
+    load_wav_pcm_mono16("assets/audio/sfx_step_r.wav",     &g_sfx_pcm[SFX_STEP_R],     &g_sfx_len[SFX_STEP_R]);
+
+    WAVEFORMATEX wfx;
+    memset(&wfx, 0, sizeof(wfx));
+    wfx.wFormatTag = WAVE_FORMAT_PCM;
+    wfx.nChannels = 1;
+    wfx.nSamplesPerSec = AUDIO_SR;
+    wfx.wBitsPerSample = 16;
+    wfx.nBlockAlign = 2;
+    wfx.nAvgBytesPerSec = AUDIO_SR * 2;
+
+    g_audio_event = CreateEventA(NULL, FALSE, FALSE, NULL);
+    if (waveOutOpen(&g_hwo, WAVE_MAPPER, &wfx, (DWORD_PTR)g_audio_event, 0, CALLBACK_EVENT) == MMSYSERR_NOERROR) {
+        g_audio_running = 1;
+        for (int i = 0; i < AUDIO_NUM_BUFS; i++) {
+            memset(g_mix_buf[i], 0, sizeof(g_mix_buf[i]));
+            memset(&g_whdr[i], 0, sizeof(WAVEHDR));
+            g_whdr[i].lpData = (LPSTR)g_mix_buf[i];
+            g_whdr[i].dwBufferLength = AUDIO_BUF_FRAMES * sizeof(int16_t);
+            waveOutPrepareHeader(g_hwo, &g_whdr[i], sizeof(WAVEHDR));
+            waveOutWrite(g_hwo, &g_whdr[i], sizeof(WAVEHDR));
+        }
+        g_audio_thread = CreateThread(NULL, 0, audio_mixer_thread, NULL, 0, NULL);
+    }
+}
+
+static void bgm_stop(void) {
+    mciSendStringA("stop bgm_cur", NULL, 0, NULL);
+    mciSendStringA("close bgm_cur", NULL, 0, NULL);
+    g_ctx.current_bgm = BGM_NONE;
+}
+
+static void bgm_play(BgmId id) {
+    if (g_ctx.current_bgm == id) return;
+    bgm_stop();
+    if (id == BGM_NONE) return;
+
+    const char* rel = NULL;
+    int vol = 620;
+    if (id == BGM_TITLE)          { rel = "assets\\audio\\bgm_title.wav";     vol = 640; }
+    else if (id == BGM_OVERWORLD) { rel = "assets\\audio\\bgm_overworld.wav"; vol = 700; }
+    else if (id == BGM_BATTLE)    { rel = "assets\\audio\\bgm_battle.mp3";    vol = 480; }
+    if (!rel) return;
+
+    char full[MAX_PATH];
+    get_exe_rel_path(rel, full, sizeof(full));
+    char cmd[MAX_PATH + 96];
+    snprintf(cmd, sizeof(cmd), "open \"%s\" type mpegvideo alias bgm_cur", full);
+    if (mciSendStringA(cmd, NULL, 0, NULL) != 0) {
+        snprintf(cmd, sizeof(cmd), "open \"%s\" type mpegvideo alias bgm_cur", rel);
+        if (mciSendStringA(cmd, NULL, 0, NULL) != 0) return;
+    }
+    snprintf(cmd, sizeof(cmd), "setaudio bgm_cur volume to %d", vol);
+    mciSendStringA(cmd, NULL, 0, NULL);
+    mciSendStringA("play bgm_cur repeat", NULL, 0, NULL);
+    g_ctx.current_bgm = id;
+}
+
+static void update_bgm_for_current_mode(void) {
+    BgmId want = BGM_OVERWORLD;
+    if (g_ctx.app_mode == APP_MODE_BATTLE) {
+        want = BGM_BATTLE;
+    } else if (g_ctx.app_mode == APP_MODE_TITLE || g_ctx.app_mode == APP_MODE_CHARACTER_SELECT) {
+        want = BGM_TITLE;
+    } else {
+        want = BGM_OVERWORLD;
+    }
+    if (want != g_ctx.current_bgm) {
+        bgm_play(want);
+    }
+}
+
+static void audio_engine_shutdown(void) {
+    bgm_stop();
+    if (g_audio_running) {
+        g_audio_running = 0;
+        if (g_audio_event) SetEvent(g_audio_event);
+        if (g_audio_thread) {
+            WaitForSingleObject(g_audio_thread, 500);
+            CloseHandle(g_audio_thread);
+            g_audio_thread = NULL;
+        }
+    }
+    if (g_hwo) {
+        waveOutReset(g_hwo);
+        for (int i = 0; i < AUDIO_NUM_BUFS; i++) {
+            waveOutUnprepareHeader(g_hwo, &g_whdr[i], sizeof(WAVEHDR));
+        }
+        waveOutClose(g_hwo);
+        g_hwo = NULL;
+    }
+    if (g_audio_event) {
+        CloseHandle(g_audio_event);
+        g_audio_event = NULL;
+    }
+    DeleteCriticalSection(&g_audio_cs);
+    for (int i = 1; i < SFX_COUNT; i++) {
+        if (g_sfx_pcm[i]) {
+            free(g_sfx_pcm[i]);
+            g_sfx_pcm[i] = NULL;
+            g_sfx_len[i] = 0;
+        }
+    }
+}
+
+// Dispara um efeito sonoro no mixer waveOut com latência ~11ms sem cortar a música de fundo
+static void play_sfx(SfxId id) {
+    if (id <= SFX_NONE || id >= SFX_COUNT) return;
+    if (!g_sfx_pcm[id] || g_sfx_len[id] <= 0 || !g_audio_running) return;
+    EnterCriticalSection(&g_audio_cs);
+    int slot = -1;
+    for (int v = 0; v < AUDIO_MAX_VOICES; v++) {
+        if (!g_sfx_voices[v].active) { slot = v; break; }
+    }
+    if (slot < 0) slot = 0; // Rouba voz mais antiga se saturar 8 simultâneos
+    g_sfx_voices[slot].data = g_sfx_pcm[id];
+    g_sfx_voices[slot].len = g_sfx_len[id];
+    g_sfx_voices[slot].pos = 0;
+    g_sfx_voices[slot].active = 1;
+    LeaveCriticalSection(&g_audio_cs);
+}
 
 // Mapeamento e detecção de botões oficiais estilo Game Boy Advance (GBA)
 static int is_gba_up(WPARAM k)     { return (k == VK_UP || k == 'W' || k == 'w'); }
@@ -498,18 +819,6 @@ static int is_gba_start(WPARAM k)  { return (k == VK_RETURN || k == 'M' || k == 
 static int is_gba_select(WPARAM k) { return (k == VK_TAB || k == VK_SHIFT || k == 'L' || k == 'l'); }
 
 static void sync_player_screen_pos(void);
-
-const char* get_background_name(BattleBackground bg) {
-    switch (bg) {
-        case BG_FIELD:    return "Campo Aberto / Bosque";
-        case BG_LAKE:     return "Lago Sereno (Vitorias-regias)";
-        case BG_FOREST:   return "Bosque Mistico (Gramados)";
-        case BG_MOUNTAIN: return "Montanha Alta (Mar de Nuvens)";
-        case BG_CAVE:     return "Caverna Subterranea de Cristais";
-        case BG_GYM:      return "Ginasio de Terra Oficial";
-        default:          return "Arena Padrao";
-    }
-}
 
 // Retorna o tipo de efeito visual para cada golpe
 static EffectType get_move_effect_type(const Move* m) {
@@ -733,6 +1042,14 @@ static void enqueue_message_fx(const char* text, int shake_target, int update_hp
         m->new_hp = new_hp;
         m->effect = effect;
         m->effect_target = effect_target;
+        m->sfx_id = SFX_NONE;
+    }
+}
+
+static void enqueue_message_sfx(const char* text, int shake_target, int update_hp_target, int new_hp, SfxId sfx_id) {
+    enqueue_message_fx(text, shake_target, update_hp_target, new_hp, FX_NONE, 0);
+    if (g_ctx.message_count > 0) {
+        g_ctx.messages[g_ctx.message_count - 1].sfx_id = (int)sfx_id;
     }
 }
 
@@ -743,6 +1060,10 @@ static void enqueue_message(const char* text, int shake_target, int update_hp_ta
 // Aplica os efeitos associados à mensagem no momento exato em que ela passa a ser exibida
 static void apply_message_effects(const BattleMessage* m) {
     if (!m) return;
+
+    if (m->sfx_id != SFX_NONE) {
+        play_sfx((SfxId)m->sfx_id);
+    }
 
     if (m->effect != FX_NONE) {
         g_ctx.anim_active = 1;
@@ -947,7 +1268,8 @@ static void process_enemy_turn(void) {
     if (new_hp < 0) new_hp = 0;
 
     snprintf(msg_buf, sizeof(msg_buf), "%s sofreu %d de dano!", g_ctx.player.name, dmg);
-    enqueue_message(msg_buf, 2, 2, new_hp);
+    SfxId hit_sfx = crit ? SFX_HIT_CRIT : (shift < 0 ? SFX_HIT_WEAK : (shift > 0 ? SFX_HIT_SUPER : SFX_HIT_NORMAL));
+    enqueue_message_sfx(msg_buf, 2, 2, new_hp, hit_sfx);
 
     if (crit) enqueue_message("Acerto critico! (Shift << 1)", 0, 0, 0);
     if (shift > 0) enqueue_message("Foi super efetivo!", 0, 0, 0);
@@ -963,6 +1285,7 @@ static void process_enemy_turn(void) {
 static void switch_player_active_pokemon(int new_team_idx) {
     if (new_team_idx < 0 || new_team_idx >= g_ctx.player_state.team_count) return;
     if (new_team_idx == g_ctx.player_state.active_idx) return;
+    play_sfx(SFX_CLICK);
 
     if (is_fainted(&g_ctx.player_state.team[new_team_idx])) {
         enqueue_message("Essa criatura esta desmaiada!", 0, 0, 0);
@@ -1085,7 +1408,8 @@ static void process_turn(int player_move_idx) {
         if (*def_sim_hp < 0) *def_sim_hp = 0;
 
         snprintf(msg_buf, sizeof(msg_buf), "%s sofreu %d de dano!", defender->name, dmg);
-        enqueue_message(msg_buf, def_target, def_target, *def_sim_hp);
+        SfxId hit_sfx = crit ? SFX_HIT_CRIT : (shift < 0 ? SFX_HIT_WEAK : (shift > 0 ? SFX_HIT_SUPER : SFX_HIT_NORMAL));
+        enqueue_message_sfx(msg_buf, def_target, def_target, *def_sim_hp, hit_sfx);
 
         if (crit) {
             enqueue_message("Acerto critico! (Shift << 1)", 0, 0, 0);
@@ -2336,8 +2660,6 @@ static void start_capture_sequence(void) {
     g_ctx.capture_timer = 0;
     g_ctx.capture_wobble_count = 0;
     g_ctx.capture_enemy_hidden = 0;
-    g_ctx.capture_box_x = 150.0f;
-    g_ctx.capture_box_y = 310.0f;
     g_ctx.capture_shard_count = 0;
 
     // Regra oficial de captura: (HP_atual * 4) < HP_max
@@ -2445,7 +2767,11 @@ static void update_capture_animation(void) {
 
                 int added = 0;
                 if (g_ctx.player_state.team_count < MAX_TEAM) {
-                    g_ctx.player_state.team[g_ctx.player_state.team_count++] = g_ctx.enemy;
+                    int new_idx = g_ctx.player_state.team_count++;
+                    g_ctx.player_state.team[new_idx] = g_ctx.enemy;
+                    g_ctx.care_stats[new_idx].hunger = 65;
+                    g_ctx.care_stats[new_idx].hygiene = 65;
+                    g_ctx.care_stats[new_idx].affection = 65;
                     added = 1;
                 }
 
@@ -2542,6 +2868,7 @@ static void update_capture_animation(void) {
 
 // Execução unificada de ações da batalha (acionadas tanto por Botões GBA quanto por Clique)
 static void execute_battle_menu_action(void) {
+    play_sfx(SFX_CLICK);
     if (g_ctx.battle_menu_cursor == 0) {
         g_ctx.state = GUI_STATE_MOVE_SELECT;
         g_ctx.hovered_move_idx = 0;
@@ -2571,16 +2898,19 @@ static void execute_battle_menu_action(void) {
 
 static void execute_battle_move_action(int idx) {
     if (idx == 4) {
+        play_sfx(SFX_CLICK);
         g_ctx.state = GUI_STATE_MAIN_MENU;
     } else if (idx >= 0 && idx < g_ctx.player.num_moves) {
         Move* m = &g_ctx.player.moves[idx];
         if (can_use_move(m, g_ctx.player.level)) {
+            play_sfx(SFX_CLICK);
             process_turn(idx);
         }
     }
 }
 
 static void execute_battle_bag_action(int idx) {
+    play_sfx(SFX_CLICK);
     if (idx == 3) {
         g_ctx.state = GUI_STATE_MAIN_MENU;
         return;
@@ -2671,87 +3001,92 @@ static void execute_battle_bag_action(int idx) {
 
 static void finish_battle_and_exit(void) {
     g_ctx.player_state.team[g_ctx.player_state.active_idx] = g_ctx.player;
-    if (g_ctx.standalone_battle) {
-        DestroyWindow(g_hwnd);
-    } else {
-        int all_dead = 1;
-        for (int k = 0; k < g_ctx.player_state.team_count; k++) {
-            if (!is_fainted(&g_ctx.player_state.team[k])) {
-                all_dead = 0;
-                break;
-            }
+    int all_dead = 1;
+    for (int k = 0; k < g_ctx.player_state.team_count; k++) {
+        if (!is_fainted(&g_ctx.player_state.team[k])) {
+            all_dead = 0;
+            break;
         }
-        g_ctx.app_mode = APP_MODE_OVERWORLD;
-        if (all_dead) {
-            heal_player_team(&g_ctx.player_state);
-            g_ctx.player_state.active_idx = 0;
-            if (g_ctx.player_state.team_count > 0) {
-                g_ctx.player = g_ctx.player_state.team[0];
-            }
-            g_ctx.current_map = MAP_QUARTO;
-            g_ctx.player_tx = 15;
-            g_ctx.player_ty = 7;
-            g_ctx.player_dir = DIR_LEFT;
-            g_ctx.stair_exit_steps_left = 0;
-            g_ctx.overworld_fade_in_alpha = 220;
-            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "Que susto! Seus Lolomons desmaiaram, mas eu te trouxe para descansar no seu quarto e restaurei 100%% de HP e PP!");
-            g_ctx.ovw_dialog_queue_count = 1;
-            g_ctx.ovw_dialog_queue_idx = 0;
-            g_ctx.ovw_dialog_speaker[0] = 3;
-            g_ctx.ovw_dialog_on_complete = 0;
-            g_ctx.ovw_sub = OVW_SUB_DIALOG;
-        } else if (g_ctx.captured || is_fainted(&g_ctx.enemy)) {
-            if (g_ctx.active_battle_tag == 7) {
-                if (g_ctx.captured) {
-                    g_ctx.giralolo_done = 1;
-                    snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                             "INCRIVEL! O lendario mestre Giralolo reconheceu sua forca e se juntou a sua equipe!");
-                } else {
-                    snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                             "Giralolo dissipou sua ilusao na nevoa da caverna! Volte quando quiser tentar captura-lo novamente.");
-                }
-                g_ctx.ovw_dialog_queue_count = 0;
-                g_ctx.ovw_sub = OVW_SUB_DIALOG;
-            } else if (g_ctx.active_battle_tag == 2) {
-                g_ctx.fixed_bosque_done = 1;
-                g_ctx.player_state.credits += 60;
+    }
+    g_ctx.app_mode = APP_MODE_OVERWORLD;
+    // Decaimento leve dos medidores de cuidado apos batalha (nunca pune nem zera abaixo de 15)
+    for (int ci = 0; ci < g_ctx.player_state.team_count && ci < MAX_TEAM; ci++) {
+        g_ctx.care_stats[ci].hunger -= 4;
+        if (g_ctx.care_stats[ci].hunger < 15) g_ctx.care_stats[ci].hunger = 15;
+        g_ctx.care_stats[ci].hygiene -= 3;
+        if (g_ctx.care_stats[ci].hygiene < 15) g_ctx.care_stats[ci].hygiene = 15;
+        g_ctx.care_stats[ci].affection -= 2;
+        if (g_ctx.care_stats[ci].affection < 15) g_ctx.care_stats[ci].affection = 15;
+    }
+    if (all_dead) {
+        heal_player_team(&g_ctx.player_state);
+        g_ctx.player_state.active_idx = 0;
+        if (g_ctx.player_state.team_count > 0) {
+            g_ctx.player = g_ctx.player_state.team[0];
+        }
+        g_ctx.current_map = MAP_QUARTO;
+        g_ctx.player_tx = 15;
+        g_ctx.player_ty = 7;
+        g_ctx.player_dir = DIR_LEFT;
+        g_ctx.stair_exit_steps_left = 0;
+        g_ctx.overworld_fade_in_alpha = 220;
+        snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                 "Que susto! Seus Lolomons desmaiaram, mas eu te trouxe para descansar no seu quarto e restaurei 100%% de HP e PP!");
+        g_ctx.ovw_dialog_queue_count = 1;
+        g_ctx.ovw_dialog_queue_idx = 0;
+        g_ctx.ovw_dialog_speaker[0] = 3;
+        g_ctx.ovw_dialog_on_complete = 0;
+        g_ctx.ovw_sub = OVW_SUB_DIALOG;
+    } else if (g_ctx.captured || is_fainted(&g_ctx.enemy)) {
+        if (g_ctx.active_battle_tag == 7) {
+            if (g_ctx.captured) {
+                g_ctx.giralolo_done = 1;
                 snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                         "TREINADOR DO CAMPO: Bela batalha! Tome +60 Creditos pela vitoria! Siga para o NORTE rumo a Cidade Principal!");
-                g_ctx.ovw_sub = OVW_SUB_DIALOG;
-            } else if (g_ctx.active_battle_tag == 3) {
-                g_ctx.gym_trainer1_done = 1;
-                g_ctx.player_state.credits += 80;
-                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                         "DISCIPULO 1: Voce e muito forte! Receba +80 Creditos pela vitoria!");
-                g_ctx.ovw_sub = OVW_SUB_DIALOG;
-            } else if (g_ctx.active_battle_tag == 4) {
-                g_ctx.gym_trainer2_done = 1;
-                g_ctx.player_state.credits += 80;
-                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                         "DISCIPULO 2: Impressionante! +80 Creditos! O Lider aguarda no altar ao norte!");
-                g_ctx.ovw_sub = OVW_SUB_DIALOG;
-            } else if (g_ctx.active_battle_tag == 5) {
-                g_ctx.gym_leader_defeated = 1;
-                g_ctx.has_earth_badge = 1;
-                g_ctx.player_state.credits += 250;
-                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                         "LIDER DO GINASIO: Incrivel! Voce venceu Rocky e Richterino! Receba a INSIGNIA DA TERRA e +250 Creditos!");
-                g_ctx.ovw_sub = OVW_SUB_DIALOG;
-            } else if (g_ctx.active_battle_tag == 6) {
-                g_ctx.player_state.credits += 60;
-                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                         "MENTOR DA CIDADE: Otimo treino! Tome +60 Creditos para comprar itens na Lolostore!");
-                g_ctx.ovw_sub = OVW_SUB_DIALOG;
+                         "INCRIVEL! O lendario mestre Giralolo reconheceu sua forca e se juntou a sua equipe!");
             } else {
-                g_ctx.ovw_sub = OVW_SUB_NONE;
+                snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                         "Giralolo dissipou sua ilusao na nevoa da caverna! Volte quando quiser tentar captura-lo novamente.");
             }
+            g_ctx.ovw_dialog_queue_count = 0;
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (g_ctx.active_battle_tag == 2) {
+            g_ctx.fixed_bosque_done = 1;
+            g_ctx.player_state.credits += 60;
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "TREINADOR DO CAMPO: Bela batalha! Tome +60 Creditos pela vitoria! Siga para o NORTE rumo a Cidade Principal!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (g_ctx.active_battle_tag == 3) {
+            g_ctx.gym_trainer1_done = 1;
+            g_ctx.player_state.credits += 80;
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "DISCIPULO 1: Voce e muito forte! Receba +80 Creditos pela vitoria!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (g_ctx.active_battle_tag == 4) {
+            g_ctx.gym_trainer2_done = 1;
+            g_ctx.player_state.credits += 80;
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "DISCIPULO 2: Impressionante! +80 Creditos! O Lider aguarda no altar ao norte!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (g_ctx.active_battle_tag == 5) {
+            g_ctx.gym_leader_defeated = 1;
+            g_ctx.has_earth_badge = 1;
+            g_ctx.player_state.credits += 250;
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "LIDER DO GINASIO: Incrivel! Voce venceu Rocky e Richterino! Receba a INSIGNIA DA TERRA e +250 Creditos!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (g_ctx.active_battle_tag == 6) {
+            g_ctx.player_state.credits += 60;
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "MENTOR DA CIDADE: Otimo treino! Tome +60 Creditos para comprar itens na Lolostore!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
         } else {
             g_ctx.ovw_sub = OVW_SUB_NONE;
         }
-        g_ctx.active_battle_tag = 0;
-        sync_player_screen_pos();
+    } else {
+        g_ctx.ovw_sub = OVW_SUB_NONE;
     }
+    g_ctx.active_battle_tag = 0;
+    sync_player_screen_pos();
 }
 
 // Renderiza toda a cena da batalha
@@ -3186,11 +3521,13 @@ static void render_scene(HDC hdc) {
                 snprintf(info_pow, sizeof(info_pow), "STATUS / AGI");
             }
 
-            SelectObject(hdc, g_ctx.font_dialog);
+            SelectObject(hdc, g_ctx.font_info);
             SetTextColor(hdc, RGB(255, 230, 80));
-            TextOutA(hdc, panel_x + 145, panel_y + 18, info_pp, (int)strlen(info_pp));
+            RECT rPPInfo = { panel_x + 138, panel_y + 14, panel_x + 242, panel_y + 38 };
+            DrawTextA(hdc, info_pp, -1, &rPPInfo, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             SetTextColor(hdc, RGB(230, 235, 245));
-            TextOutA(hdc, panel_x + 250, panel_y + 18, info_pow, (int)strlen(info_pow));
+            RECT rPowInfo = { panel_x + 236, panel_y + 14, panel_x + panel_w - 16, panel_y + 38 };
+            DrawTextA(hdc, info_pow, -1, &rPowInfo, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
             SelectObject(hdc, g_ctx.font_small_pixel);
             SetTextColor(hdc, RGB(180, 200, 220));
@@ -3411,6 +3748,7 @@ static void render_scene(HDC hdc) {
         DrawTextA(hdc, is_back ? "> VOLTAR [B] <" : "VOLTAR [B]", -1, &rB, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (mouse_back && g_ctx.mouse_clicked) {
+            play_sfx(SFX_CLICK);
             g_ctx.state = GUI_STATE_MAIN_MENU;
             g_ctx.mouse_clicked = 0;
         }
@@ -3503,8 +3841,10 @@ static const char* get_map_title(OverworldMapId map_id) {
         case MAP_QUARTO:      return "MEU QUARTO (2o ANDAR)";
         case MAP_LABORATORIO: return "LABORATORIO DO PROF. CARVALHO";
         case MAP_BOSQUE:      return "BOSQUE SELVAGEM";
-        case MAP_CIDADE:      return "CIDADE PRINCIPAL";
+        case MAP_CIDADE:      return "CIDADE DO GINASIO";
         case MAP_GINASIO:     return "GINASIO OFICIAL DE TERRA";
+        case MAP_LOLOCENTER:  return "LOLO CENTER - CURA 24H";
+        case MAP_LOLOSTORE:   return "LOLO STORE - LOJA DE ITENS";
         case MAP_CAVERNA:     return "CAVERNA SECRETA DO GIRALOLO";
         default:              return "MAPA";
     }
@@ -3701,40 +4041,40 @@ static int get_map_rows(OverworldMapId map_id) {
 }
 
 // Grade de colisão da Caverna Secreta do Giralolo (24 colunas x 32 linhas):
-// '#' bloqueado, '.' livre, 'P' portal azul (entrada/retorno), 'G' Giralolo no platô superior
+// '#' bloqueado, '.' livre, 'W' armario de entrada/saida, 'G' Giralolo no platô superior
 static const char CAVERNA_GRID[32][25] = {
     "########################", // 00
     "########################", // 01
     "########################", // 02
-    "############....########", // 03
-    "############..G....#####", // 04
-    "###########.........####", // 05
-    "#############..###..####", // 06
-    "#############..###..####", // 07
-    "#############..###..####", // 08
-    "#############...##..####", // 09
-    "##########..........####", // 10
-    "##########.........#####", // 11
+    "############...#########", // 03
+    "###########...G...######", // 04
+    "############........####", // 05
+    "#############...##..####", // 06
+    "##################..####", // 07
+    "##################..####", // 08
+    "##################..####", // 09
+    "##############......####", // 10
+    "##############..########", // 11
     "#############...########", // 12
     "############...#########", // 13
-    "#####.######...#...#####", // 14
-    "#####.#####....#...#####", // 15
-    "#####.........##...#####", // 16
-    "######.....######.######", // 17
-    "######......#####.######", // 18
-    "######......####..######", // 19
-    "######.............#####", // 20
-    "######.............#####", // 21
-    "######..#########...####", // 22
-    "##################..####", // 23
-    "##################..####", // 24
-    "#############...#..#####", // 25
-    "#############.......####", // 26
-    "#############.##########", // 27
-    "#############P##########", // 28
-    "#############P##########", // 29
-    "########################", // 30
-    "########################"  // 31
+    "############..##########", // 14
+    "##########....##########", // 15
+    "#######.....############", // 16
+    "######..################", // 17
+    "######..################", // 18
+    "######.........#########", // 19
+    "#######.........########", // 20
+    "##############......####", // 21
+    "##################..####", // 22
+    "##################....##", // 23
+    "###################...##", // 24
+    "####################..##", // 25
+    "#############.........##", // 26
+    "############...#########", // 27
+    "############WWW#########", // 28
+    "############WWW#########", // 29
+    "############WWW#########", // 30
+    "########################" // 31
 };
 
 // Grade de colisão do Bosque (24 colunas x 32 linhas): '#' bloqueado, '.' livre, 'g' mato alto (livre)
@@ -3820,10 +4160,10 @@ static void update_camera(void) {
     }
 
     // Margem superior dinâmica absoluta: garante que draw_y seja sempre >= 8px
-    // em qualquer mapa e sob qualquer offset de movimento/bobbing.
-    // draw_y = player_screen_y - cam_y + player_bob_offset - 8
-    // Para que draw_y >= 8, cam_y deve ser <= player_screen_y + player_bob_offset - 16
-    float max_allowed_cam_y = g_ctx.player_screen_y + (float)g_ctx.player_bob_offset - 16.0f;
+    // em qualquer mapa.
+    // draw_y = player_screen_y - cam_y - 8
+    // Para que draw_y >= 8, cam_y deve ser <= player_screen_y - 16
+    float max_allowed_cam_y = g_ctx.player_screen_y - 16.0f;
     if (g_ctx.cam_y > max_allowed_cam_y) {
         g_ctx.cam_y = max_allowed_cam_y;
     }
@@ -3958,39 +4298,67 @@ static int is_tile_walkable(OverworldMapId map_id, int tx, int ty) {
             return BOSQUE_GRID[ty][tx] != '#';
 
         case MAP_CAVERNA:
-            return (CAVERNA_GRID[ty][tx] != '#' &&
+            return (CAVERNA_GRID[ty][tx] != '#' && CAVERNA_GRID[ty][tx] != 'W' &&
                     !(CAVERNA_GRID[ty][tx] == 'G' && !g_ctx.giralolo_done));
 
         case MAP_CIDADE:
-            if (tx == 0 || tx == 19) return 0;
-            if (ty <= 1) return 0;
-            if (ty >= 13 && !(tx == 9 || tx == 10)) return 0;
-            // Prédio Azul (porta em 2,4)
-            if (tx >= 1 && tx <= 4 && ty >= 2 && ty <= 4) {
-                return (tx == 2 && ty == 4);
-            }
-            // Ginásio Central (portas em 9,4 e 10,4)
-            if (tx >= 6 && tx <= 13 && ty >= 0 && ty <= 4) {
+            if (tx <= 0 || tx >= 19 || ty <= 2) return 0; // Arvores de borda e topo
+            if (ty >= 13 && !(tx == 9 || tx == 10)) return 0; // Arvores inferiores (saida sul em 9..10)
+            if (tx <= 4 && ty <= 4) return 0;  // Arvores canto superior esquerdo
+            if (tx >= 15 && ty <= 4) return 0; // Arvores canto superior direito
+            // Ginasio de Terra (centro superior: arco aberto em 9,4 e 10,4, sem animacao de porta)
+            if (tx >= 5 && tx <= 14 && ty >= 1 && ty <= 4) {
                 return ((tx == 9 || tx == 10) && ty == 4);
             }
-            // Centro Pokémon & Loja (porta em 17,4)
-            if (tx >= 15 && tx <= 18 && ty >= 2 && ty <= 4) {
-                return (tx == 17 && ty == 4);
-            }
-            if (tx == 8 && ty == 5) return 0; // Placa do Ginásio
-            if ((tx == 3 || tx == 16) && ty == 8) return 0; // Arbustos
-            if ((tx == 9 || tx == 10) && (ty == 7 || ty == 8)) return 0; // Fonte
-            if ((tx == 7 || tx == 12) && (ty == 9 || ty == 10)) return 0; // Postes
-            if (tx == 12 && ty == 8) return 0; // NPC Moradora
+            // Lolo Store (esquerda: porta azul em 2,8 abre via animacao ao andar UP de 2,9)
+            if (tx >= 1 && tx <= 5 && ty >= 6 && ty <= 8) return 0;
+            // Lolo Center (direita: porta rosa em 17,8 abre via animacao ao andar UP de 17,9)
+            if (tx >= 14 && tx <= 18 && ty >= 6 && ty <= 8) return 0;
+            // Fonte Central animada na praca de areia
+            if ((tx == 9 || tx == 10) && (ty == 8 || ty == 9)) return 0;
+            // Arbustos e pedras decorativas
+            if (tx == 4 && ty == 10) return 0;
+            if (tx == 1 && ty == 12) return 0;
+            if (tx == 18 && (ty == 11 || ty == 12)) return 0;
             return 1;
 
         case MAP_GINASIO:
-            if (tx <= 1 || tx >= 17 || ty <= 2) return 0;
-            if (ty >= 13) return (tx == 9 && ty == 13);
-            if (tx >= 6 && tx <= 12 && (ty == 3 || ty == 4)) return 0; // Altar do Líder e tochas
-            if ((tx == 3 || tx == 15) && (ty == 6 || ty == 7 || ty == 10 || ty == 11)) return 0; // Pilares
-            if (tx == 6 && ty == 8) return 0;   // Discípulo 1
-            if (tx == 12 && ty == 10) return 0; // Discípulo 2
+            if (tx <= 0 || tx >= 19 || ty <= 3) return 0; // Paredes de tijolo
+            if (ty >= 14) return ((tx == 9 || tx == 10) && ty == 14); // Porta dupla de saida
+            if (tx >= 7 && tx <= 12 && ty <= 5) return 0; // Altar/Trono do Lider do Ginasio
+            if ((tx == 5 || tx == 14) && (ty == 4 || ty == 5)) return 0; // Braseiros de fogo
+            if ((tx == 3 || tx == 16) && (ty == 5 || ty == 6 || ty == 9 || ty == 10)) return 0; // 4 Pilares
+            if ((tx == 8 || tx == 11) && (ty == 12 || ty == 13)) return 0; // 2 Obeliscos da entrada
+            if ((tx <= 2 || tx >= 17) && ty == 4) return 0; // Pedras/balde superiores
+            if (tx == 1 && (ty == 8 || ty == 10 || ty == 13)) return 0;
+            if (tx >= 17 && (ty == 8 || ty == 9 || ty == 13)) return 0;
+            if (tx == 6 && ty == 8) return 0;   // Discipulo 1
+            if (tx == 13 && ty == 10) return 0; // Discipulo 2
+            return 1;
+
+        case MAP_LOLOCENTER:
+            if (tx <= 0 || tx >= 19 || ty <= 3) return 0; // Paredes externas e moldura
+            if (ty >= 14) return ((tx == 9 || tx == 10) && ty == 14); // Porta dupla de saida
+            if (tx >= 6 && tx <= 13 && (ty == 4 || ty == 5)) return 0; // Balcao principal de cura (+)
+            if (tx <= 4 && ty == 4) return 0; // Estante, bebedouro e planta esquerda
+            if (tx >= 15 && tx <= 18 && ty >= 4 && ty <= 6) return 0; // Mesas de computadores direita
+            if (tx >= 2 && tx <= 5 && ty >= 7 && ty <= 10) return 0; // Sofas rosas e mesinha de centro
+            if (tx >= 14 && tx <= 16 && ty >= 8 && ty <= 11) return 0; // Bancos de espera
+            if (tx >= 17 && tx <= 18 && ty >= 7 && ty <= 9) return 0; // Maquina de suco
+            if ((tx == 1 || tx == 18) && ty >= 12) return 0; // Vasos de arvore grandes
+            if ((tx == 8 || tx == 11) && ty == 13) return 0; // Plantinhas da entrada
+            return 1;
+
+        case MAP_LOLOSTORE:
+            if (tx <= 0 || tx >= 19 || ty <= 3) return 0; // Paredes externas e prateleiras de fundo
+            if (ty >= 14) return ((tx == 9 || tx == 10) && ty == 14); // Porta dupla de saida
+            if (tx >= 1 && tx <= 5 && (ty == 5 || ty == 6)) return 0; // Balcao azul da loja ($5)
+            if (tx >= 7 && tx <= 9 && (ty == 6 || ty == 7 || ty == 9 || ty == 10)) return 0; // Prateleiras esq. (corredor livre em tx=6)
+            if (tx >= 12 && tx <= 16 && (ty == 6 || ty == 7 || ty == 9 || ty == 10)) return 0; // Prateleiras dir.
+            if (tx == 1 && ty >= 7 && ty <= 9) return 0; // Vaso de arvore esquerdo
+            if (tx >= 1 && tx <= 4 && ty >= 11 && ty <= 13) return 0; // Caixas com gatinho e barril
+            if (tx == 18 && (ty == 5 || ty == 6 || ty >= 11)) return 0; // Plantas direitas
+            if (tx == 12 && ty == 13) return 0; // Cestinha vermelha
             return 1;
 
         default:
@@ -4002,7 +4370,6 @@ static int is_tile_walkable(OverworldMapId map_id, int tx, int ty) {
 static void sync_player_screen_pos(void) {
     g_ctx.player_screen_x = (float)(g_ctx.player_tx * TILE_SIZE);
     g_ctx.player_screen_y = (float)(g_ctx.player_ty * TILE_SIZE - 16);
-    g_ctx.player_bob_offset = 0;
     g_ctx.player_moving = 0;
     g_ctx.move_step_frame = 0;
     update_camera();
@@ -4014,6 +4381,7 @@ static void check_continuous_input(void);
 // Inicia a coreografia autêntica da porta: abre primeiro, depois o personagem entra
 static void start_vila_door_entry(int door_type, OverworldMapId target_map, int entry_tx) {
     if (g_ctx.vila_door_anim_active != 0) return;
+    play_sfx(SFX_DOOR);
     g_ctx.vila_door_anim_active = door_type; // 1 = Casa, 2 = Laboratorio
     g_ctx.vila_door_phase = DOOR_PHASE_OPENING;
     g_ctx.vila_door_frame = 0;
@@ -4026,6 +4394,7 @@ static void start_vila_door_entry(int door_type, OverworldMapId target_map, int 
     g_ctx.player_ty = 9;
     g_ctx.player_dir = DIR_UP;
     g_ctx.player_moving = 0;
+    g_ctx.is_running = 0;
     g_ctx.player_walk_frame = 0;
     g_ctx.player_render_alpha = 255;
     sync_player_screen_pos();
@@ -4070,6 +4439,7 @@ static int check_overworld_tile_triggers(void) {
             return 1;
         } else if (nty == 13 && (ntx == 9 || ntx == 10)) {
             // Saindo da Casa da Mãe -> surge no vão aberto (ty=8), dá 1 passo para fora e a porta fecha atrás!
+            play_sfx(SFX_DOOR);
             g_ctx.current_map = MAP_VILA;
             g_ctx.player_tx = 8;
             g_ctx.player_ty = 8;
@@ -4083,6 +4453,7 @@ static int check_overworld_tile_triggers(void) {
             g_ctx.vila_door_fade_alpha = 0;
             g_ctx.vila_door_entry_tx = 8;
             g_ctx.player_moving = 1;
+            g_ctx.is_running = 0;
             g_ctx.player_walk_frame = 0;
             g_ctx.player_render_alpha = 80;
             g_ctx.overworld_fade_in_alpha = 220;
@@ -4102,7 +4473,7 @@ static int check_overworld_tile_triggers(void) {
             return 1;
         }
     } else if (g_ctx.current_map == MAP_CAVERNA) {
-        if (CAVERNA_GRID[nty][ntx] == 'P') {
+        if (CAVERNA_GRID[nty][ntx] == 'W') {
             // Retorna pelo portal azul da Caverna de volta para o Quarto
             g_ctx.current_map = MAP_QUARTO;
             g_ctx.player_tx = 11;
@@ -4116,6 +4487,7 @@ static int check_overworld_tile_triggers(void) {
     } else if (g_ctx.current_map == MAP_LABORATORIO) {
         if (nty == 13 && (ntx == 9 || ntx == 10)) {
             // Saindo do Laboratório -> surge no vão central das portas abertas, sai e fecha suavemente!
+            play_sfx(SFX_DOOR);
             g_ctx.current_map = MAP_VILA;
             g_ctx.player_tx = 24;
             g_ctx.player_ty = 8;
@@ -4131,6 +4503,7 @@ static int check_overworld_tile_triggers(void) {
             g_ctx.vila_door_fade_alpha = 0;
             g_ctx.vila_door_entry_tx = 24;
             g_ctx.player_moving = 1;
+            g_ctx.is_running = 0;
             g_ctx.player_walk_frame = 0;
             g_ctx.player_render_alpha = 80;
             g_ctx.overworld_fade_in_alpha = 220;
@@ -4173,28 +4546,14 @@ static int check_overworld_tile_triggers(void) {
         }
     } else if (g_ctx.current_map == MAP_CIDADE) {
         if (nty == 4 && (ntx == 9 || ntx == 10)) {
+            // Entrada direta no Ginasio de Terra (sem animacao de porta)
+            play_sfx(SFX_DOOR);
             g_ctx.current_map = MAP_GINASIO;
-            g_ctx.player_tx = 9;
+            g_ctx.player_tx = ntx;
             g_ctx.player_ty = 12;
             g_ctx.player_dir = DIR_UP;
             sync_player_screen_pos();
-            return 1;
-        } else if (ntx == 17 && nty == 4) {
-            // Porta do Centro Pokémon & Loja
-            g_ctx.player_ty = 5;
-            g_ctx.player_dir = DIR_DOWN;
-            sync_player_screen_pos();
-            g_ctx.ovw_sub = OVW_SUB_POKECENTER;
-            return 1;
-        } else if (ntx == 2 && nty == 4) {
-            // Porta da Casa Azul (Mentor da Cidade)
-            g_ctx.player_ty = 5;
-            g_ctx.player_dir = DIR_DOWN;
-            sync_player_screen_pos();
-            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "MENTOR LOLOMON: Quer testar suas habilidades em um duelo amistoso valendo +60 Creditos?");
-            g_ctx.ovw_pending_battle = 6;
-            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+            g_ctx.overworld_fade_in_alpha = 220;
             return 1;
         } else if (nty == 14 && (ntx == 9 || ntx == 10)) {
             g_ctx.current_map = MAP_BOSQUE;
@@ -4205,12 +4564,61 @@ static int check_overworld_tile_triggers(void) {
             return 1;
         }
     } else if (g_ctx.current_map == MAP_GINASIO) {
-        if (nty == 13 && ntx == 9) {
+        if (nty == 14 && (ntx == 9 || ntx == 10)) {
+            // Saida direta do Ginasio de Terra para a Cidade (sem animacao de porta)
+            play_sfx(SFX_DOOR);
             g_ctx.current_map = MAP_CIDADE;
-            g_ctx.player_tx = 9;
+            g_ctx.player_tx = ntx;
             g_ctx.player_ty = 5;
             g_ctx.player_dir = DIR_DOWN;
             sync_player_screen_pos();
+            g_ctx.overworld_fade_in_alpha = 220;
+            return 1;
+        }
+    } else if (g_ctx.current_map == MAP_LOLOSTORE) {
+        if (nty == 14 && (ntx == 9 || ntx == 10)) {
+            // Saindo da Lolo Store -> surge no vao aberto (2,8), sai para (2,9) e porta azul fecha atras!
+            play_sfx(SFX_DOOR);
+            g_ctx.current_map = MAP_CIDADE;
+            g_ctx.player_tx = 2;
+            g_ctx.player_ty = 8;
+            g_ctx.player_dir = DIR_DOWN;
+            sync_player_screen_pos();
+            g_ctx.vila_door_anim_active = 3;
+            g_ctx.vila_door_phase = DOOR_PHASE_EXIT_WALK_OUT;
+            g_ctx.vila_door_frame = VILA_DOOR_FRAMES - 1;
+            g_ctx.vila_door_timer = 0;
+            g_ctx.vila_door_walk_frame = 0;
+            g_ctx.vila_door_fade_alpha = 0;
+            g_ctx.vila_door_entry_tx = 2;
+            g_ctx.player_moving = 1;
+            g_ctx.is_running = 0;
+            g_ctx.player_walk_frame = 0;
+            g_ctx.player_render_alpha = 80;
+            g_ctx.overworld_fade_in_alpha = 220;
+            return 1;
+        }
+    } else if (g_ctx.current_map == MAP_LOLOCENTER) {
+        if (nty == 14 && (ntx == 9 || ntx == 10)) {
+            // Saindo do Lolo Center -> surge no vao aberto (17,8), sai para (17,9) e porta rosa fecha atras!
+            play_sfx(SFX_DOOR);
+            g_ctx.current_map = MAP_CIDADE;
+            g_ctx.player_tx = 17;
+            g_ctx.player_ty = 8;
+            g_ctx.player_dir = DIR_DOWN;
+            sync_player_screen_pos();
+            g_ctx.vila_door_anim_active = 4;
+            g_ctx.vila_door_phase = DOOR_PHASE_EXIT_WALK_OUT;
+            g_ctx.vila_door_frame = VILA_DOOR_FRAMES - 1;
+            g_ctx.vila_door_timer = 0;
+            g_ctx.vila_door_walk_frame = 0;
+            g_ctx.vila_door_fade_alpha = 0;
+            g_ctx.vila_door_entry_tx = 17;
+            g_ctx.player_moving = 1;
+            g_ctx.is_running = 0;
+            g_ctx.player_walk_frame = 0;
+            g_ctx.player_render_alpha = 80;
+            g_ctx.overworld_fade_in_alpha = 220;
             return 1;
         }
     }
@@ -4280,14 +4688,40 @@ static int start_player_step(int dx, int dy, PlayerDir new_dir) {
             return 1;
         }
     }
+    // Na Cidade do Ginasio, Lolo Store (2,8) e Lolo Center (17,8) abrem a porta animada antes de entrar (Ginasio entra direto sem animacao)
+    if (g_ctx.current_map == MAP_CIDADE && dy == -1 && g_ctx.player_ty == 9) {
+        if (g_ctx.player_tx == 2) {
+            start_vila_door_entry(3, MAP_LOLOSTORE, 2);
+            return 1;
+        }
+        if (g_ctx.player_tx == 17) {
+            start_vila_door_entry(4, MAP_LOLOCENTER, 17);
+            return 1;
+        }
+    }
 
     // No Quarto apos derrotar o Ginasio, caminhar PARA CIMA no guarda-roupa aberto atravessa o portal para a Caverna do Giralolo
     if (g_ctx.current_map == MAP_QUARTO && g_ctx.gym_leader_defeated &&
         dy == -1 && g_ctx.player_ty == 5 && (g_ctx.player_tx == 11 || g_ctx.player_tx == 12)) {
+        play_sfx(SFX_DOOR);
         g_ctx.current_map = MAP_CAVERNA;
         g_ctx.player_tx = 13;
         g_ctx.player_ty = 27;
         g_ctx.player_dir = DIR_UP;
+        sync_player_screen_pos();
+        g_ctx.stair_exit_steps_left = 0;
+        g_ctx.overworld_fade_in_alpha = 255;
+        return 1;
+    }
+
+    // Na Caverna, caminhar PARA BAIXO em direcao ao armario (parte inferior) leva de volta ao Quarto
+    if (g_ctx.current_map == MAP_CAVERNA && dy == 1 &&
+        g_ctx.player_ty == 27 && g_ctx.player_tx >= 12 && g_ctx.player_tx <= 14) {
+        play_sfx(SFX_DOOR);
+        g_ctx.current_map = MAP_QUARTO;
+        g_ctx.player_tx = 11;
+        g_ctx.player_ty = 5;
+        g_ctx.player_dir = DIR_DOWN;
         sync_player_screen_pos();
         g_ctx.stair_exit_steps_left = 0;
         g_ctx.overworld_fade_in_alpha = 255;
@@ -4300,12 +4734,12 @@ static int start_player_step(int dx, int dy, PlayerDir new_dir) {
     if (!is_tile_walkable(g_ctx.current_map, ntx, nty)) {
         // Colisão com obstáculo: apenas vira para a direção mantendo pose estática
         g_ctx.player_walk_frame = 0;
-        g_ctx.player_bob_offset = 0;
         return 0;
     }
 
-    // Inicia movimento suave entre tiles
+    // Inicia movimento suave entre tiles + passo leve alternado (pé esquerdo / direito)
     g_ctx.player_moving = 1;
+    play_sfx((g_ctx.walk_anim_cycle & 1) ? SFX_STEP_R : SFX_STEP_L);
     g_ctx.player_start_tx = g_ctx.player_tx;
     g_ctx.player_start_ty = g_ctx.player_ty;
     g_ctx.player_target_tx = ntx;
@@ -4325,7 +4759,6 @@ static int start_player_step(int dx, int dy, PlayerDir new_dir) {
 
     // Inicia no início do ciclo (Pose 0)
     g_ctx.player_walk_frame = 0;
-    g_ctx.player_bob_offset = 0;
 
     return 1;
 }
@@ -4356,8 +4789,8 @@ static void update_overworld_movement(void) {
         if (g_ctx.overworld_fade_in_alpha < 0) g_ctx.overworld_fade_in_alpha = 0;
     }
 
-    // Coreografia completa das portas da Vila Inicial (estilo Fire Red)
-    if (g_ctx.current_map == MAP_VILA && g_ctx.vila_door_anim_active > 0) {
+    // Coreografia completa das portas (Vila Inicial + Lolo Store e Lolo Center na Cidade)
+    if ((g_ctx.current_map == MAP_VILA || g_ctx.current_map == MAP_CIDADE) && g_ctx.vila_door_anim_active > 0) {
         if (g_ctx.vila_door_phase == DOOR_PHASE_OPENING) {
             // Fase 1: Jogador parado fora em ty=9 enquanto a porta abre suavemente (0 -> 5)
             g_ctx.player_moving = 0;
@@ -4452,6 +4885,18 @@ static void update_overworld_movement(void) {
                     } else {
                         g_ctx.lab_intro_phase = LAB_INTRO_NONE;
                     }
+                } else if (target == MAP_LOLOSTORE) {
+                    g_ctx.current_map = MAP_LOLOSTORE;
+                    g_ctx.player_tx = 9;
+                    g_ctx.player_ty = 12;
+                    g_ctx.player_dir = DIR_UP;
+                    sync_player_screen_pos();
+                } else if (target == MAP_LOLOCENTER) {
+                    g_ctx.current_map = MAP_LOLOCENTER;
+                    g_ctx.player_tx = 9;
+                    g_ctx.player_ty = 12;
+                    g_ctx.player_dir = DIR_UP;
+                    sync_player_screen_pos();
                 }
             }
         } else if (g_ctx.vila_door_phase == DOOR_PHASE_EXIT_WALK_OUT) {
@@ -4651,7 +5096,6 @@ static void update_overworld_movement(void) {
         if (g_ctx.player_moving) {
             sync_player_screen_pos();
             g_ctx.player_walk_frame = 0;
-            g_ctx.player_bob_offset = 0;
         }
         return;
     }
@@ -4676,7 +5120,6 @@ static void update_overworld_movement(void) {
         if (anim_f < 0) anim_f = 0;
         if (anim_f > 7) anim_f = 7;
         g_ctx.player_walk_frame = anim_f;
-        g_ctx.player_bob_offset = 0;
 
         if (g_ctx.move_step_frame >= g_ctx.max_step_frames) {
             // Pouso final no centro do tile de destino
@@ -4684,8 +5127,16 @@ static void update_overworld_movement(void) {
             g_ctx.player_ty = g_ctx.player_target_ty;
             sync_player_screen_pos();
             g_ctx.walk_anim_cycle++; // Alterna perna na passada seguinte
+            g_ctx.care_step_accum++;
+            if (g_ctx.care_step_accum >= 12) {
+                g_ctx.care_step_accum = 0;
+                for (int ci = 0; ci < g_ctx.player_state.team_count && ci < MAX_TEAM; ci++) {
+                    if (g_ctx.care_stats[ci].hunger > 15)    g_ctx.care_stats[ci].hunger--;
+                    if (g_ctx.care_stats[ci].hygiene > 15)   g_ctx.care_stats[ci].hygiene--;
+                    if (g_ctx.care_stats[ci].affection > 15) g_ctx.care_stats[ci].affection--;
+                }
+            }
             g_ctx.player_walk_frame = 0;
-            g_ctx.player_bob_offset = 0;
             g_ctx.player_moving = 0;
 
             int triggered = check_overworld_tile_triggers();
@@ -4887,7 +5338,7 @@ static void trigger_overworld_interaction(void) {
                      "GIRALOLO! O lendario sabio mistico da Caverna dos Cristais despertou com poder maximo (Nivel 13)! Prepare suas Capsulas AOC para captura-lo!");
             g_ctx.ovw_pending_battle = 7;
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
-        } else if (in_cav_bounds && CAVERNA_GRID[fty][ftx] == 'P') {
+        } else if (in_cav_bounds && CAVERNA_GRID[fty][ftx] == 'W') {
             g_ctx.current_map = MAP_QUARTO;
             g_ctx.player_tx = 11;
             g_ctx.player_ty = 5;
@@ -4918,7 +5369,6 @@ static void trigger_overworld_interaction(void) {
                 } else {
                     g_ctx.starter_inspect_idx = cap_idx;
                     g_ctx.starter_btn_cursor = 0;
-                    g_ctx.starter_cursor = cap_idx;
                     g_ctx.app_mode = APP_MODE_STARTER_SELECT;
                 }
             } else {
@@ -4982,30 +5432,87 @@ static void trigger_overworld_interaction(void) {
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
         }
     } else if (g_ctx.current_map == MAP_CIDADE) {
-        if (ftx == 8 && fty == 5) {
+        if (g_ctx.player_tx == 2 && g_ctx.player_ty == 9 && ftx == 2 && fty == 8) {
+            start_vila_door_entry(3, MAP_LOLOSTORE, 2);
+            return;
+        } else if (g_ctx.player_tx == 17 && g_ctx.player_ty == 9 && ftx == 17 && fty == 8) {
+            start_vila_door_entry(4, MAP_LOLOCENTER, 17);
+            return;
+        } else if ((ftx == 9 || ftx == 10) && (fty == 8 || fty == 9)) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "PLACA OFICIAL: Ginasio de Terra da Cidade - Lider especialista em criaturas do tipo TERRA (Rocky e Richterino)!");
+                     "FONTE CENTRAL: Aguas cristalinas jorram sem parar no coracao da Cidade do Ginasio!");
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
-        } else if (abs(g_ctx.player_tx - 12) + abs(g_ctx.player_ty - 8) <= 1) {
+        } else if (fty == 4 && ftx >= 6 && ftx <= 13 && ftx != 9 && ftx != 10) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "MORADORA: Bem-vindo a Cidade! O predio vermelho a direita e o Lolocenter & Lolostore. No centro fica o Ginasio de Terra!");
+                     "GINASIO DE TERRA: Entre pelo arco de pedra central para desafiar os discipulos e o Lider da Terra!");
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
         }
     } else if (g_ctx.current_map == MAP_GINASIO) {
         if (abs(g_ctx.player_tx - 6) + abs(g_ctx.player_ty - 8) <= 1) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "DISCIPULO 1: Ninguem passa pelo Ginasio de Terra sem enfrentar meu Rocky (Nivel 6)!");
+                     "Ninguem passa pelo Ginasio de Terra sem enfrentar meu Rocky (Nivel 6)!");
+            g_ctx.ovw_dialog_queue_count = 1;
+            g_ctx.ovw_dialog_queue_idx = 0;
+            g_ctx.ovw_dialog_speaker[0] = 5;
+            g_ctx.ovw_dialog_on_complete = 0;
             g_ctx.ovw_pending_battle = 3;
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
-        } else if (abs(g_ctx.player_tx - 12) + abs(g_ctx.player_ty - 10) <= 1) {
+        } else if (abs(g_ctx.player_tx - 13) + abs(g_ctx.player_ty - 10) <= 1) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "DISCIPULO 2: Sinta o peso da terra! Vamos batalhar com meu Rocky (Nivel 7)!");
+                     "Sinta o peso da terra! Vamos batalhar com meu Rocky (Nivel 7)!");
+            g_ctx.ovw_dialog_queue_count = 1;
+            g_ctx.ovw_dialog_queue_idx = 0;
+            g_ctx.ovw_dialog_speaker[0] = 5;
+            g_ctx.ovw_dialog_on_complete = 0;
             g_ctx.ovw_pending_battle = 4;
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
-        } else if (g_ctx.player_ty <= 5 && g_ctx.player_tx >= 8 && g_ctx.player_tx <= 10) {
+        } else if (g_ctx.player_ty <= 6 && g_ctx.player_tx >= 8 && g_ctx.player_tx <= 11) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
-                     "LIDER DO GINASIO DE TERRA: Eu sou o Mestre da Terra! Enfrente minha dupla suprema: Rocky (Nv.8) e Richterino (Nv.9)!");
+                     "Eu sou o Mestre da Terra! Enfrente minha dupla suprema: Rocky (Nv.8) e Richterino (Nv.9)!");
+            g_ctx.ovw_dialog_queue_count = 1;
+            g_ctx.ovw_dialog_queue_idx = 0;
+            g_ctx.ovw_dialog_speaker[0] = 4;
+            g_ctx.ovw_dialog_on_complete = 0;
             g_ctx.ovw_pending_battle = 5;
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        }
+    } else if (g_ctx.current_map == MAP_LOLOCENTER) {
+        if ((fty == 5 && ftx >= 6 && ftx <= 13) || (g_ctx.player_ty == 6 && g_ctx.player_tx >= 8 && g_ctx.player_tx <= 11)) {
+            heal_player_team(&g_ctx.player_state);
+            if (g_ctx.player_state.team_count > 0) {
+                g_ctx.player = g_ctx.player_state.team[g_ctx.player_state.active_idx];
+            }
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "LOLO CENTER (CURA 24H): Bem-vindo! Seus Lolomons descansaram e estao com 100%% de HP e PP restaurados gratuitamente!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (ftx >= 2 && ftx <= 5 && fty >= 7 && fty <= 10) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "AREA DE DESCANSO: Um gatinho laranja cochila no sofa rosa enquanto os Lolomons recuperam as energias.");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (ftx >= 15 && ftx <= 18 && fty >= 4 && fty <= 6) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "TERMINAIS MEDICOS: Monitoramento 24h de saude e vitalidade para todos os Lolomons da regiao.");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (ftx >= 17 && ftx <= 18 && fty >= 7 && fty <= 9) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "MAQUINA DE SUCO: Bebidas geladinhas! Para comprar Capsulas AOC, Pocoes e Revives, visite a Lolo Store a esquerda da praca.");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        }
+    } else if (g_ctx.current_map == MAP_LOLOSTORE) {
+        if ((fty == 6 && ftx >= 1 && ftx <= 5) ||
+            (ftx == 5 && (fty == 5 || fty == 6)) ||
+            (fty == 3 && ftx >= 8 && ftx <= 16) ||
+            (ftx >= 7 && ftx <= 9 && (fty == 6 || fty == 7 || fty == 9 || fty == 10)) ||
+            (ftx >= 12 && ftx <= 16 && (fty == 6 || fty == 7 || fty == 9 || fty == 10))) {
+            g_ctx.pokecenter_cursor = 0;
+            g_ctx.ovw_sub = OVW_SUB_POKECENTER;
+        } else if (ftx >= 1 && ftx <= 4 && fty >= 11 && fty <= 13) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "ESTOQUE DA LOJA: O gatinho preto mascote da Lolo Store vigia atentamente as caixas de suprimentos!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+        } else if (ftx >= 16 && ftx <= 18 && fty == 3) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "GELADEIRA: Sucos e energeticos gelados! Fale no balcao azul ou nas prateleiras para comprar itens de batalha.");
             g_ctx.ovw_sub = OVW_SUB_DIALOG;
         }
     }
@@ -5082,8 +5589,41 @@ typedef struct {
     PlayerState player_state;
     int player_gender; // 0: Bruno, 1: Bianca
     int giralolo_done;
+} SaveGameDataV4;
+
+typedef struct {
+    char magic[4]; // "AOCP"
+    int version;   // 5
+    unsigned long total_play_time_seconds;
+    int current_map;
+    int player_tx;
+    int player_ty;
+    int player_dir;
+    int fixed_bosque_done;
+    int gym_trainer1_done;
+    int gym_trainer2_done;
+    int gym_leader_defeated;
+    int has_earth_badge;
+    PlayerState player_state;
+    int player_gender; // 0: Bruno, 1: Bianca
+    int giralolo_done;
+    CareStats care_stats[MAX_TEAM];
 } SaveGameData;
 #pragma pack(pop)
+
+static void init_default_care_stats(void) {
+    for (int i = 0; i < MAX_TEAM; i++) {
+        g_ctx.care_stats[i].hunger = 65;
+        g_ctx.care_stats[i].hygiene = 65;
+        g_ctx.care_stats[i].affection = 65;
+    }
+    g_ctx.care_mon_idx = 0;
+    g_ctx.care_cursor = 0;
+    g_ctx.care_anim_type = 0;
+    g_ctx.care_anim_timer = 0;
+    g_ctx.care_step_accum = 0;
+    g_ctx.care_feedback[0] = '\0';
+}
 
 static unsigned long get_total_play_seconds(void) {
     time_t now = time(NULL);
@@ -5102,8 +5642,18 @@ static void format_play_time(char* out_buf, size_t buf_size) {
     snprintf(out_buf, buf_size, "%02dh %02dm %02ds", h, m, s);
 }
 
+static void resolve_save_path(const char* filename, char* out, size_t out_sz) {
+    if (filename && (strchr(filename, '\\') || strchr(filename, '/') || strchr(filename, ':'))) {
+        snprintf(out, out_sz, "%s", filename);
+    } else {
+        get_exe_rel_path(filename ? filename : "savegame.bin", out, out_sz);
+    }
+}
+
 static int does_save_file_exist(const char* filename) {
-    FILE* f = fopen(filename, "rb");
+    char full[MAX_PATH];
+    resolve_save_path(filename, full, sizeof(full));
+    FILE* f = fopen(full, "rb");
     if (!f) return 0;
     char magic[4];
     size_t r = fread(magic, 1, 4, f);
@@ -5112,13 +5662,22 @@ static int does_save_file_exist(const char* filename) {
 }
 
 static int save_game_to_file(const char* filename) {
-    FILE* f = fopen(filename, "wb");
-    if (!f) return 0;
+    char full[MAX_PATH];
+    char tmp[MAX_PATH + 8];
+    resolve_save_path(filename, full, sizeof(full));
+    snprintf(tmp, sizeof(tmp), "%s.tmp", full);
+
+    // Garante sincronia do Lolomon ativo antes de gravar o slot único
+    if (g_ctx.player_state.team_count > 0 &&
+        g_ctx.player_state.active_idx >= 0 &&
+        g_ctx.player_state.active_idx < g_ctx.player_state.team_count) {
+        g_ctx.player_state.team[g_ctx.player_state.active_idx] = g_ctx.player;
+    }
 
     SaveGameData data;
     memset(&data, 0, sizeof(data));
     memcpy(data.magic, "AOCP", 4);
-    data.version = 4;
+    data.version = 5;
     data.total_play_time_seconds = get_total_play_seconds();
     data.current_map = (int)g_ctx.current_map;
     data.player_tx = g_ctx.player_tx;
@@ -5132,11 +5691,39 @@ static int save_game_to_file(const char* filename) {
     data.player_state = g_ctx.player_state;
     data.player_gender = (int)g_ctx.player_gender;
     data.giralolo_done = g_ctx.giralolo_done;
+    for (int ci = 0; ci < MAX_TEAM; ci++) {
+        data.care_stats[ci] = g_ctx.care_stats[ci];
+    }
 
-    size_t written = fwrite(&data, sizeof(data), 1, f);
-    fclose(f);
+    // Escrita atômica: grava em .tmp e substitui o único savegame.bin (evita corrupção ou trava do OneDrive)
+    FILE* f = fopen(tmp, "wb");
+    int ok = 0;
+    if (f) {
+        size_t written = fwrite(&data, sizeof(data), 1, f);
+        fflush(f);
+        fclose(f);
+        if (written == 1) {
+            if (MoveFileExA(tmp, full, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                ok = 1;
+            } else {
+                DeleteFileA(tmp);
+            }
+        } else {
+            DeleteFileA(tmp);
+        }
+    }
+    if (!ok) {
+        // Fallback direto em caso de restrição de rename no sistema de arquivos
+        FILE* f2 = fopen(full, "wb");
+        if (f2) {
+            size_t written = fwrite(&data, sizeof(data), 1, f2);
+            fflush(f2);
+            fclose(f2);
+            ok = (written == 1);
+        }
+    }
 
-    if (written == 1) {
+    if (ok) {
         g_ctx.total_play_time_seconds = data.total_play_time_seconds;
         g_ctx.session_start_time = time(NULL);
         return 1;
@@ -5145,7 +5732,9 @@ static int save_game_to_file(const char* filename) {
 }
 
 static int load_game_from_file(const char* filename) {
-    FILE* f = fopen(filename, "rb");
+    char full[MAX_PATH];
+    resolve_save_path(filename, full, sizeof(full));
+    FILE* f = fopen(full, "rb");
     if (!f) return 0;
 
     fseek(f, 0, SEEK_END);
@@ -5227,6 +5816,37 @@ static int load_game_from_file(const char* filename) {
         data.player_state = v3.player_state;
         data.player_gender = v3.player_gender;
         data.giralolo_done = 0;
+        for (int ci = 0; ci < MAX_TEAM; ci++) {
+            data.care_stats[ci].hunger = 65;
+            data.care_stats[ci].hygiene = 65;
+            data.care_stats[ci].affection = 65;
+        }
+        migrated_save = 1;
+    } else if (fsize == (long)sizeof(SaveGameDataV4)) {
+        SaveGameDataV4 v4;
+        size_t r = fread(&v4, sizeof(v4), 1, f);
+        fclose(f);
+        if (r != 1 || memcmp(v4.magic, "AOCP", 4) != 0) return 0;
+
+        data.version = 5;
+        data.total_play_time_seconds = v4.total_play_time_seconds;
+        data.current_map = v4.current_map;
+        data.player_tx = v4.player_tx;
+        data.player_ty = v4.player_ty;
+        data.player_dir = v4.player_dir;
+        data.fixed_bosque_done = v4.fixed_bosque_done;
+        data.gym_trainer1_done = v4.gym_trainer1_done;
+        data.gym_trainer2_done = v4.gym_trainer2_done;
+        data.gym_leader_defeated = v4.gym_leader_defeated;
+        data.has_earth_badge = v4.has_earth_badge;
+        data.player_state = v4.player_state;
+        data.player_gender = v4.player_gender;
+        data.giralolo_done = v4.giralolo_done;
+        for (int ci = 0; ci < MAX_TEAM; ci++) {
+            data.care_stats[ci].hunger = 65;
+            data.care_stats[ci].hygiene = 65;
+            data.care_stats[ci].affection = 65;
+        }
         migrated_save = 1;
     } else if (fsize == (long)sizeof(SaveGameData)) {
         size_t r = fread(&data, sizeof(data), 1, f);
@@ -5258,6 +5878,12 @@ static int load_game_from_file(const char* filename) {
     }
     g_ctx.player_gender = (PlayerGender)data.player_gender;
     g_ctx.giralolo_done = data.giralolo_done;
+    init_default_care_stats();
+    for (int ci = 0; ci < MAX_TEAM; ci++) {
+        if (data.care_stats[ci].hunger > 0 || data.care_stats[ci].hygiene > 0 || data.care_stats[ci].affection > 0) {
+            g_ctx.care_stats[ci] = data.care_stats[ci];
+        }
+    }
     g_ctx.stair_exit_steps_left = 0;
 
     if (migrated_save) {
@@ -5293,12 +5919,14 @@ static int load_game_from_file(const char* filename) {
     g_ctx.game_started = 1;
     g_ctx.app_mode = APP_MODE_OVERWORLD;
     g_ctx.ovw_sub = OVW_SUB_NONE;
+    g_ctx.learn_stage = 0;
     sync_player_screen_pos();
     return 1;
 }
 
 // Funções de execução unificadas (acionadas tanto por botões GBA quanto por clique)
 static void execute_character_select_action(int gender) {
+    play_sfx(SFX_CLICK);
     if (gender < 0 || gender > 1) gender = 0;
     g_ctx.player_gender = (PlayerGender)gender;
 
@@ -5312,8 +5940,6 @@ static void execute_character_select_action(int gender) {
     g_ctx.player_dir = DIR_LEFT;
     sync_player_screen_pos();
     g_ctx.player_walk_frame = 0;
-    g_ctx.player_step_counter = 0;
-    g_ctx.player_idle_timer = 0;
 
     g_ctx.fixed_bosque_done = 0;
     g_ctx.gym_trainer1_done = 0;
@@ -5321,6 +5947,7 @@ static void execute_character_select_action(int gender) {
     g_ctx.gym_leader_defeated = 0;
     g_ctx.has_earth_badge = 0;
     g_ctx.giralolo_done = 0;
+    g_ctx.learn_stage = 0;
     g_ctx.stair_exit_steps_left = 0;
     g_ctx.lab_prof_chat_done = 0;
     g_ctx.lab_chosen_starter = -1;
@@ -5341,30 +5968,34 @@ static void execute_character_select_action(int gender) {
              "Bom dia, %s! Desca as escadas para a sala e va ate o Laboratorio do Prof. Carvalho ao lado para escolher seu primeiro Lolomon!",
              p_name);
     g_ctx.ovw_pending_battle = 0;
+    init_default_care_stats();
     g_ctx.ovw_sub = OVW_SUB_DIALOG;
     g_ctx.app_mode = APP_MODE_OVERWORLD;
 }
 
 static void execute_title_screen_action(void) {
-    int has_save = does_save_file_exist("savegame.bin");
+    play_sfx(SFX_CLICK);
     if (g_ctx.title_cursor == 0) {
-        if (has_save && !g_ctx.game_started) {
-            load_game_from_file("savegame.bin");
-        } else if (g_ctx.game_started) {
-            g_ctx.app_mode = APP_MODE_OVERWORLD;
-        } else {
-            g_ctx.char_select_cursor = 0;
-            g_ctx.app_mode = APP_MODE_CHARACTER_SELECT;
-        }
-    } else if (g_ctx.title_cursor == 1) {
+        // 0: NOVO JOGO -> inicia nova jornada (sobrescreverá o único savegame.bin ao salvar)
+        g_ctx.title_notice_timer = 0;
         g_ctx.char_select_cursor = 0;
         g_ctx.app_mode = APP_MODE_CHARACTER_SELECT;
+    } else if (g_ctx.title_cursor == 1) {
+        // 1: CARREGAR JOGO -> carrega o único arquivo savegame.bin ou avisa se não existir
+        if (does_save_file_exist("savegame.bin") && load_game_from_file("savegame.bin")) {
+            g_ctx.title_notice_timer = 0;
+        } else {
+            snprintf(g_ctx.title_notice, sizeof(g_ctx.title_notice), "Nenhum jogo salvo encontrado!");
+            g_ctx.title_notice_timer = 150;
+        }
     } else if (g_ctx.title_cursor == 2) {
+        // 2: SAIR DO JOGO
         DestroyWindow(g_hwnd);
     }
 }
 
 static void execute_starter_select_action(int idx) {
+    play_sfx(SFX_CLICK);
     Pokemon starters[3] = {
         create_bearso(5),
         create_lavitite(5),
@@ -5377,6 +6008,9 @@ static void execute_starter_select_action(int idx) {
     g_ctx.player_state.team_count = 1;
     g_ctx.player_state.active_idx = 0;
     g_ctx.player = p;
+    g_ctx.care_stats[0].hunger = 65;
+    g_ctx.care_stats[0].hygiene = 65;
+    g_ctx.care_stats[0].affection = 65;
 
     g_ctx.lab_chosen_starter = idx;
     g_ctx.lab_prof_chat_done = 1;
@@ -5410,7 +6044,47 @@ static void execute_starter_select_action(int idx) {
     g_ctx.app_mode = APP_MODE_OVERWORLD;
 }
 
+static void execute_care_action(int idx) {
+    play_sfx(SFX_CLICK);
+    if (idx == 3) {
+        g_ctx.care_anim_type = 0;
+        g_ctx.care_anim_timer = 0;
+        g_ctx.ovw_sub = OVW_SUB_START_MENU;
+        return;
+    }
+    if (g_ctx.player_state.team_count <= 0) return;
+    if (g_ctx.care_mon_idx < 0 || g_ctx.care_mon_idx >= g_ctx.player_state.team_count) {
+        g_ctx.care_mon_idx = 0;
+    }
+    Pokemon* mon = &g_ctx.player_state.team[g_ctx.care_mon_idx];
+    CareStats* cs = &g_ctx.care_stats[g_ctx.care_mon_idx];
+
+    if (idx == 0) { // ALIMENTAR
+        cs->hunger += 25;
+        if (cs->hunger > 100) cs->hunger = 100;
+        g_ctx.care_anim_type = 1;
+        g_ctx.care_anim_timer = 38;
+        snprintf(g_ctx.care_feedback, sizeof(g_ctx.care_feedback),
+                 "%s devorou o petisco com muita alegria!", mon->name);
+    } else if (idx == 1) { // ESCOVAR
+        cs->hygiene += 25;
+        if (cs->hygiene > 100) cs->hygiene = 100;
+        g_ctx.care_anim_type = 2;
+        g_ctx.care_anim_timer = 38;
+        snprintf(g_ctx.care_feedback, sizeof(g_ctx.care_feedback),
+                 "%s ficou brilhando e super cheiroso!", mon->name);
+    } else if (idx == 2) { // CARINHO
+        cs->affection += 25;
+        if (cs->affection > 100) cs->affection = 100;
+        g_ctx.care_anim_type = 3;
+        g_ctx.care_anim_timer = 38;
+        snprintf(g_ctx.care_feedback, sizeof(g_ctx.care_feedback),
+                 "%s adorou o carinho e deu um pulinho feliz!", mon->name);
+    }
+}
+
 static void execute_start_menu_action(int idx) {
+    play_sfx(SFX_CLICK);
     if (idx == 0) {
         if (g_ctx.player_state.team_count == 0) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
@@ -5423,54 +6097,76 @@ static void execute_start_menu_action(int idx) {
         g_ctx.team_lib_focus = 0;
         g_ctx.release_confirm_idx = -1;
         g_ctx.release_msg[0] = '\0';
+        g_ctx.learn_stage = 0;
     } else if (idx == 1) {
+        if (g_ctx.player_state.team_count == 0) {
+            snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
+                     "Voce ainda nao possui nenhum Lolomon para cuidar! Escolha o primeiro no Laboratorio!");
+            g_ctx.ovw_sub = OVW_SUB_DIALOG;
+            return;
+        }
+        g_ctx.care_mon_idx = g_ctx.player_state.active_idx;
+        if (g_ctx.care_mon_idx < 0 || g_ctx.care_mon_idx >= g_ctx.player_state.team_count) {
+            g_ctx.care_mon_idx = 0;
+        }
+        g_ctx.care_cursor = 0;
+        g_ctx.care_anim_type = 0;
+        g_ctx.care_anim_timer = 0;
+        snprintf(g_ctx.care_feedback, sizeof(g_ctx.care_feedback),
+                 "Escolha Alimentar, Escovar ou Carinho (ou clique no Lolomon)!");
+        g_ctx.ovw_sub = OVW_SUB_CARE_MENU;
+    } else if (idx == 2) {
         g_ctx.ovw_sub = OVW_SUB_BAG_MENU;
         g_ctx.bag_ovw_cursor = 0;
-    } else if (idx == 2) {
+    } else if (idx == 3) {
         g_ctx.ovw_sub = OVW_SUB_SAVE_MENU;
         g_ctx.save_cursor = 0;
         g_ctx.save_success_flag = 0;
-    } else if (idx == 3) {
-        g_ctx.ovw_sub = OVW_SUB_PROFILE_MENU;
     } else if (idx == 4) {
+        g_ctx.ovw_sub = OVW_SUB_PROFILE_MENU;
+    } else if (idx == 5) {
         g_ctx.exit_target_mode = 1; // Voltar ao Menu Principal (Title)
         g_ctx.exit_cursor = 0;
         g_ctx.ovw_sub = OVW_SUB_EXIT_CONFIRM;
-    } else if (idx == 5) {
+    } else if (idx == 6) {
         g_ctx.exit_target_mode = 2; // Fechar o Jogo
         g_ctx.exit_cursor = 0;
         g_ctx.ovw_sub = OVW_SUB_EXIT_CONFIRM;
-    } else if (idx == 6) {
+    } else if (idx == 7) {
         g_ctx.ovw_sub = OVW_SUB_NONE;
     }
 }
 
 static void execute_pokecenter_action(int idx) {
-    if (idx == 0) {
-        heal_player_team(&g_ctx.player_state);
-        if (g_ctx.player_state.team_count > 0) {
-            g_ctx.player = g_ctx.player_state.team[g_ctx.player_state.active_idx];
-        }
-    } else if (idx >= 1 && idx <= 3) {
-        Item* itm = &g_ctx.player_state.bag[idx - 1];
+    play_sfx(SFX_CLICK);
+    // Lolo Store: exclusivamente compra de itens (cura acontece apenas no Lolo Center!)
+    if (idx >= 0 && idx <= 2) {
+        Item* itm = &g_ctx.player_state.bag[idx];
         if (g_ctx.player_state.credits >= itm->price) {
             g_ctx.player_state.credits -= itm->price;
             itm->count++;
         }
-    } else if (idx == 4) {
+    } else if (idx == 3) {
         g_ctx.ovw_sub = OVW_SUB_NONE;
     }
 }
 
 static void execute_release_pokemon(int target) {
     if (target < 0 || target >= g_ctx.player_state.team_count) return;
+    play_sfx(SFX_CLICK);
     char rName[32];
     strncpy(rName, g_ctx.player_state.team[target].name, sizeof(rName) - 1);
     rName[sizeof(rName) - 1] = '\0';
     for (int k = target; k < g_ctx.player_state.team_count - 1; k++) {
         g_ctx.player_state.team[k] = g_ctx.player_state.team[k + 1];
+        g_ctx.care_stats[k] = g_ctx.care_stats[k + 1];
     }
     g_ctx.player_state.team_count--;
+    if (g_ctx.player_state.team_count < MAX_TEAM) {
+        g_ctx.care_stats[g_ctx.player_state.team_count].hunger = 65;
+        g_ctx.care_stats[g_ctx.player_state.team_count].hygiene = 65;
+        g_ctx.care_stats[g_ctx.player_state.team_count].affection = 65;
+    }
     if (g_ctx.player_state.active_idx == target) {
         g_ctx.player_state.active_idx = 0;
     } else if (g_ctx.player_state.active_idx > target) {
@@ -5486,6 +6182,7 @@ static void execute_release_pokemon(int target) {
 }
 
 static void execute_exit_confirm_action(int idx) {
+    play_sfx(SFX_CLICK);
     if (idx == 0) { // SALVAR E SAIR
         save_game_to_file("savegame.bin");
         if (g_ctx.exit_target_mode == 1) {
@@ -5509,6 +6206,7 @@ static void execute_exit_confirm_action(int idx) {
 }
 
 static void execute_bag_ovw_action(int idx) {
+    play_sfx(SFX_CLICK);
     if (idx == 0) { // Poção
         Item* itm = &g_ctx.player_state.bag[ITEM_POCAO];
         Pokemon* active_p = &g_ctx.player_state.team[g_ctx.player_state.active_idx];
@@ -5537,103 +6235,71 @@ static void execute_bag_ovw_action(int idx) {
 }
 
 static void execute_save_menu_action(int idx) {
-    if (idx == 0) { // Salvar
-        save_game_to_file("savegame.bin");
-        g_ctx.save_success_flag = 1;
+    play_sfx(SFX_CLICK);
+    if (idx == 0) { // Salvar (sobrescreve o único slot savegame.bin)
+        g_ctx.save_success_flag = save_game_to_file("savegame.bin") ? 1 : -1;
     } else if (idx == 1) { // Voltar
         g_ctx.ovw_sub = OVW_SUB_START_MENU;
     }
 }
 
-// Renderiza a Tela Inicial do Jogo
+// Renderiza a Nova Capa Oficial do Jogo (com botões rúnicos interativos: NOVO JOGO / CARREGAR JOGO / SAIR DO JOGO)
 static void render_title_screen(HDC hdc) {
-    if (g_ctx.bg_bitmap) {
-        HDC hdcMemBg = CreateCompatibleDC(hdc);
-        HGDIOBJ oldBmpBg = SelectObject(hdcMemBg, g_ctx.bg_bitmap);
+    if (g_ctx.title_cover_hbm) {
+        HDC hdcMemCov = CreateCompatibleDC(hdc);
+        HGDIOBJ oldBmpCov = SelectObject(hdcMemCov, g_ctx.title_cover_hbm);
         SetStretchBltMode(hdc, COLORONCOLOR);
-        StretchBlt(hdc, 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, hdcMemBg, 0, 0, g_ctx.bg_w, g_ctx.bg_h, SRCCOPY);
-        SelectObject(hdcMemBg, oldBmpBg);
-        DeleteDC(hdcMemBg);
+        StretchBlt(hdc, 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT,
+                   hdcMemCov, 0, 0, g_ctx.title_cover_w, g_ctx.title_cover_h, SRCCOPY);
+        SelectObject(hdcMemCov, oldBmpCov);
+        DeleteDC(hdcMemCov);
     } else {
         RECT r = { 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT };
-        HBRUSH b = CreateSolidBrush(RGB(25, 45, 35));
+        HBRUSH b = CreateSolidBrush(RGB(14, 18, 28));
         FillRect(hdc, &r, b);
         DeleteObject(b);
     }
 
-    // Painel superior do título
-    HBRUSH bannerBg = CreateSolidBrush(RGB(22, 32, 48));
-    HPEN bannerPen = CreatePen(PS_SOLID, 3, RGB(240, 180, 40));
-    SelectObject(hdc, bannerBg); SelectObject(hdc, bannerPen);
-    RoundRect(hdc, 90, 28, 710, 155, 16, 16);
-    DeleteObject(bannerBg); DeleteObject(bannerPen);
-
-    const char* title_face = (g_ctx.font_loaded > 0) ? "Press Start 2P" : "Segoe UI";
-    HFONT fCover = CreateFontA(28, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                               OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, title_face);
-    SetBkMode(hdc, TRANSPARENT);
-    SelectObject(hdc, fCover);
-    SetTextColor(hdc, RGB(180, 40, 30));
-    RECT rT1 = { 93, 41, 713, 83 };
-    DrawTextA(hdc, "LOLOMON", -1, &rT1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    SetTextColor(hdc, RGB(255, 220, 60));
-    RECT rT2 = { 90, 38, 710, 80 };
-    DrawTextA(hdc, "LOLOMON", -1, &rT2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    SelectObject(hdc, g_ctx.font_info);
-    DeleteObject(fCover);
-
-    SetTextColor(hdc, RGB(210, 230, 250));
-    RECT rSub = { 90, 86, 710, 115 };
-    DrawTextA(hdc, "Aventura Completa: Vila, Bosque, Cidade e Ginasio", -1, &rSub, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-
-    SelectObject(hdc, g_ctx.font_small_pixel);
-    SetTextColor(hdc, RGB(140, 220, 160));
-    RECT rSub2 = { 90, 118, 710, 145 };
-    DrawTextA(hdc, "6 Tipos | 11 Lolomons | Sistema de Combate por Shifts", -1, &rSub2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-
-    // Exibe os 3 iniciais no centro (Bearso, Lavitite, Tubarina)
-    int sx[3] = { 135, 330, 525 };
-    for (int i = 0; i < 3; i++) {
-        int id = i + 1;
-        draw_contact_shadow(hdc, sx[i] + 70, 315, 52, 12, 125);
-        if (g_ctx.front_sprites[id]) {
-            draw_alpha_bitmap(hdc, sx[i], 175, 140, 140, g_ctx.front_sprites[id], g_ctx.front_w[id], g_ctx.front_h[id]);
-        }
-    }
-
-    // Botões do menu principal
-    int has_save = does_save_file_exist("savegame.bin");
-    const char* labels[3] = {
-        g_ctx.game_started ? "CONTINUAR AVENTURA" : (has_save ? "CONTINUAR JOGO SALVO" : "INICIAR JOGO (NOVA JORNADA)"),
-        "NOVO JOGO (ESCOLHER PERSONAGEM)",
-        "SAIR DO JOGO"
-    };
-
-    int bx = 210, bw = 380, bh = 50;
-    int by[3] = { 355, 420, 485 };
+    // Hitboxes exatos alinhados às 3 opções desenhadas na placa rúnica (800x600)
+    // 0: NOVO JOGO (y=493..515), 1: CARREGAR JOGO (y=516..538), 2: SAIR DO JOGO (y=539..561)
+    const int bx = 308, bw = 186;
+    const int row_y0[3] = { 493, 516, 539 };
+    const int row_h = 22;
+    const int row_cy[3] = { 504, 527, 550 };
 
     for (int i = 0; i < 3; i++) {
         int hover = (g_ctx.mouse_x >= bx && g_ctx.mouse_x <= bx + bw &&
-                     g_ctx.mouse_y >= by[i] && g_ctx.mouse_y <= by[i] + bh);
+                     g_ctx.mouse_y >= row_y0[i] && g_ctx.mouse_y <= row_y0[i] + row_h);
         if (hover && g_ctx.mouse_active) g_ctx.title_cursor = i;
         int is_focused = (g_ctx.title_cursor == i);
 
-        COLORREF fill = (i == 0) ? (is_focused ? RGB(40, 175, 75) : RGB(30, 140, 60))
-                      : (i == 1) ? (is_focused ? RGB(55, 115, 195) : RGB(40, 88, 155))
-                                 : (is_focused ? RGB(200, 55, 45) : RGB(155, 40, 35));
+        if (is_focused) {
+            // Sutil linha luminosa ciano sob a opção ativa + cursor triangular animado estilo cristal
+            HPEN hlPen = CreatePen(PS_SOLID, 1, RGB(95, 225, 255));
+            HGDIOBJ oldP = SelectObject(hdc, hlPen);
+            MoveToEx(hdc, 333, row_y0[i] + row_h - 2, NULL);
+            LineTo(hdc, 480, row_y0[i] + row_h - 2);
+            SelectObject(hdc, oldP);
+            DeleteObject(hlPen);
 
-        HBRUSH bBrush = CreateSolidBrush(fill);
-        HPEN bPen = CreatePen(PS_SOLID, is_focused ? 3 : 2, is_focused ? RGB(255, 240, 120) : RGB(230, 230, 230));
-        SelectObject(hdc, bBrush); SelectObject(hdc, bPen);
-        RoundRect(hdc, bx, by[i], bx + bw, by[i] + bh, 10, 10);
-        DeleteObject(bBrush); DeleteObject(bPen);
-
-        SelectObject(hdc, g_ctx.font_info);
-        SetTextColor(hdc, RGB(255, 255, 255));
-        RECT rBtn = { bx, by[i], bx + bw, by[i] + bh };
-        char b_lbl[64];
-        snprintf(b_lbl, sizeof(b_lbl), is_focused ? "> %s <" : "%s", labels[i]);
-        DrawTextA(hdc, b_lbl, -1, &rBtn, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            int pulse = ((g_ctx.frame_count / 14) % 2 == 0) ? 0 : 2;
+            int tx = 319 + pulse;
+            int cy = row_cy[i];
+            POINT tri[3] = {
+                { tx,     cy - 6 },
+                { tx + 9, cy     },
+                { tx,     cy + 6 }
+            };
+            HBRUSH triBr = CreateSolidBrush(RGB(115, 238, 255));
+            HPEN triPen = CreatePen(PS_SOLID, 1, RGB(225, 252, 255));
+            HGDIOBJ oB = SelectObject(hdc, triBr);
+            HGDIOBJ oP = SelectObject(hdc, triPen);
+            Polygon(hdc, tri, 3);
+            SelectObject(hdc, oB);
+            SelectObject(hdc, oP);
+            DeleteObject(triBr);
+            DeleteObject(triPen);
+        }
 
         if (hover && g_ctx.mouse_clicked) {
             g_ctx.title_cursor = i;
@@ -5642,10 +6308,26 @@ static void render_title_screen(HDC hdc) {
         }
     }
 
-    SelectObject(hdc, g_ctx.font_small_pixel);
-    SetTextColor(hdc, RGB(235, 235, 225));
-    RECT rFoot = { 0, 555, WINDOW_WIDTH, 585 };
-    DrawTextA(hdc, "Controles: [Setas/WASD] Mover | [A/Z/Espaco/Enter] Selecionar | [B/X/Esc] Sair | [START] Iniciar", -1, &rFoot, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    // Aviso discreto caso clique em CARREGAR JOGO sem existir savegame.bin
+    if (g_ctx.title_notice_timer > 0) {
+        g_ctx.title_notice_timer--;
+        int nx = 240, ny = 569, nw = 320, nh = 24;
+        HBRUSH nBg = CreateSolidBrush(RGB(22, 28, 44));
+        HPEN nPen = CreatePen(PS_SOLID, 2, RGB(240, 110, 95));
+        HGDIOBJ oB = SelectObject(hdc, nBg);
+        HGDIOBJ oP = SelectObject(hdc, nPen);
+        RoundRect(hdc, nx, ny, nx + nw, ny + nh, 8, 8);
+        SelectObject(hdc, oB);
+        SelectObject(hdc, oP);
+        DeleteObject(nBg);
+        DeleteObject(nPen);
+
+        SetBkMode(hdc, TRANSPARENT);
+        SelectObject(hdc, g_ctx.font_small_pixel);
+        SetTextColor(hdc, RGB(255, 210, 195));
+        RECT rNot = { nx, ny, nx + nw, ny + nh };
+        DrawTextA(hdc, g_ctx.title_notice, -1, &rNot, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
 }
 
 // Renderiza a Tela de Escolha do Protagonista (Bruno / Bianca)
@@ -6115,6 +6797,7 @@ static void render_starter_select(HDC hdc) {
         execute_starter_select_action(idx);
         g_ctx.mouse_clicked = 0;
     } else if (hov1 && g_ctx.mouse_clicked) {
+        play_sfx(SFX_CLICK);
         g_ctx.starter_btn_cursor = 1;
         g_ctx.app_mode = APP_MODE_OVERWORLD;
         g_ctx.ovw_sub = OVW_SUB_NONE;
@@ -6252,7 +6935,7 @@ static void draw_player_sprite(HDC hdc) {
 
     int px = (int)(g_ctx.player_screen_x - g_ctx.cam_x);
     int base_py = (int)(g_ctx.player_screen_y - g_ctx.cam_y);
-    int py = base_py + g_ctx.player_bob_offset;
+    int py = base_py;
     int g = (g_ctx.player_gender == GENDER_FEMALE) ? 1 : 0;
     int d = (int)g_ctx.player_dir;
     if (d < 0 || d > 3) d = 0;
@@ -6285,17 +6968,17 @@ static void draw_player_sprite(HDC hdc) {
             sp_h = g_ctx.player_walk_h[g][d][0];
         }
     }
-    if (!hPlayer) {
-        hPlayer = g_ctx.player_dir_sprites[d];
-        sp_w = g_ctx.player_dir_w[d];
-        sp_h = g_ctx.player_dir_h[d];
-    }
     if (hPlayer) {
         // Escala proporcional perfeita: 184x316 mapeado para largura 40px e altura 68px (sem distorcao)
         int draw_h = 68;
         int draw_w = (sp_h > 0) ? (int)((float)draw_h * ((float)sp_w / (float)sp_h) + 0.5f) : 40;
         int draw_x = px + (TILE_SIZE - draw_w) / 2;
         int draw_y = py + 55 - draw_h;
+#if USE_UPDATED_PLAYER_SPRITES
+        if (!g_ctx.player_moving && g_ctx.player_dir == DIR_DOWN) {
+            draw_y += 1;
+        }
+#endif
         if (draw_y < 0) draw_y = 0; // Garantia absoluta contra fatiamento no topo da cabeça
         if (render_alpha < 255) {
             BYTE shadow_a = (BYTE)((110 * render_alpha) / 255);
@@ -6309,6 +6992,214 @@ static void draw_player_sprite(HDC hdc) {
 }
 
 // Renderiza o Mapa 2D (Overworld), Jogador, Barra Superior e Modais (Centro Pokémon / Equipe / Diálogo)
+// ---------------------------------------------------------------------------
+// Menu de Aprender Golpes (exclusivo do Giralolo): troca qualquer um dos 3 golpes por qualquer golpe do jogo
+// ---------------------------------------------------------------------------
+#define LEARN_POOL_SIZE 15
+static const int LEARN_POOL[LEARN_POOL_SIZE] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16 };
+
+static int find_giralolo_in_team(void) {
+    for (int i = 0; i < g_ctx.player_state.team_count; i++) {
+        if (g_ctx.player_state.team[i].id == 6) return i;
+    }
+    return -1;
+}
+
+static void open_learn_menu(void) {
+    int gi = find_giralolo_in_team();
+    if (gi < 0) return;
+    play_sfx(SFX_CLICK);
+    g_ctx.learn_mon_idx = gi;
+    g_ctx.learn_stage = 1;
+    g_ctx.learn_slot_cursor = 0;
+    g_ctx.learn_move_cursor = 0;
+    g_ctx.learn_msg[0] = '\0';
+}
+
+static void execute_learn_move(void) {
+    if (g_ctx.learn_mon_idx < 0 || g_ctx.learn_mon_idx >= g_ctx.player_state.team_count) return;
+    play_sfx(SFX_CLICK);
+    Pokemon* mon = &g_ctx.player_state.team[g_ctx.learn_mon_idx];
+    int slot = g_ctx.learn_slot_cursor;
+    if (slot < 0 || slot > 2) return;
+    int mid = LEARN_POOL[g_ctx.learn_move_cursor];
+    for (int k = 0; k < mon->num_moves; k++) {
+        if (mon->moves[k].id == mid) {
+            snprintf(g_ctx.learn_msg, sizeof(g_ctx.learn_msg), "%s ja conhece esse golpe!", mon->name);
+            return;
+        }
+    }
+    mon->moves[slot] = get_move_by_id(mid);
+    snprintf(g_ctx.learn_msg, sizeof(g_ctx.learn_msg), "%s aprendeu %s!", mon->name, mon->moves[slot].name);
+    if (g_ctx.learn_mon_idx == g_ctx.player_state.active_idx) {
+        g_ctx.player = g_ctx.player_state.team[g_ctx.player_state.active_idx];
+    }
+    g_ctx.learn_stage = 1;
+}
+
+static void learn_menu_handle_key(WPARAM k) {
+    if (g_ctx.learn_stage == 1) {
+        if (is_gba_left(k)) g_ctx.learn_slot_cursor = (g_ctx.learn_slot_cursor + 2) % 3;
+        else if (is_gba_right(k)) g_ctx.learn_slot_cursor = (g_ctx.learn_slot_cursor + 1) % 3;
+        else if (is_gba_btn_a(k)) { play_sfx(SFX_CLICK); g_ctx.learn_stage = 2; g_ctx.learn_msg[0] = '\0'; }
+        else if (is_gba_btn_b(k) || is_gba_start(k)) { play_sfx(SFX_CLICK); g_ctx.learn_stage = 0; }
+    } else if (g_ctx.learn_stage == 2) {
+        int col = g_ctx.learn_move_cursor / 8;
+        int row = g_ctx.learn_move_cursor % 8;
+        int rows = (col == 0) ? 8 : (LEARN_POOL_SIZE - 8);
+        if (is_gba_up(k)) { row = (row + rows - 1) % rows; }
+        else if (is_gba_down(k)) { row = (row + 1) % rows; }
+        else if (is_gba_left(k) || is_gba_right(k)) {
+            col = 1 - col;
+            rows = (col == 0) ? 8 : (LEARN_POOL_SIZE - 8);
+            if (row >= rows) row = rows - 1;
+        } else if (is_gba_btn_a(k)) { execute_learn_move(); return; }
+        else if (is_gba_btn_b(k) || is_gba_start(k)) { play_sfx(SFX_CLICK); g_ctx.learn_stage = 1; return; }
+        g_ctx.learn_move_cursor = col * 8 + row;
+        g_ctx.learn_msg[0] = '\0';
+    }
+}
+
+static void render_learn_move_modal(HDC hdc) {
+    if (g_ctx.learn_stage <= 0 || g_ctx.learn_mon_idx < 0 || g_ctx.learn_mon_idx >= g_ctx.player_state.team_count) return;
+    Pokemon* mon = &g_ctx.player_state.team[g_ctx.learn_mon_idx];
+    int bx = 50, by = 30, bw = 700, bh = 540;
+
+    HBRUSH bBg = CreateSolidBrush(RGB(16, 20, 38));
+    HPEN bPen = CreatePen(PS_SOLID, 3, RGB(176, 96, 232));
+    HGDIOBJ oB = SelectObject(hdc, bBg), oP = SelectObject(hdc, bPen);
+    RoundRect(hdc, bx, by, bx + bw, by + bh, 14, 14);
+    SelectObject(hdc, oB); SelectObject(hdc, oP);
+    DeleteObject(bBg); DeleteObject(bPen);
+
+    SetBkMode(hdc, TRANSPARENT);
+    SelectObject(hdc, g_ctx.font_title);
+    SetTextColor(hdc, RGB(225, 170, 255));
+    char title[96];
+    snprintf(title, sizeof(title), "APRENDER GOLPE - %s", mon->name);
+    RECT rT = { bx, by + 8, bx + bw, by + 38 };
+    DrawTextA(hdc, title, -1, &rT, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+    SelectObject(hdc, g_ctx.font_small_pixel);
+    SetTextColor(hdc, RGB(190, 215, 240));
+    RECT rL1 = { bx + 20, by + 46, bx + bw - 20, by + 64 };
+    DrawTextA(hdc, "1. Golpe a SUBSTITUIR:", -1, &rL1, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+    // Slots dos 3 golpes atuais
+    for (int i = 0; i < 3; i++) {
+        int sx = bx + 20 + i * 223, sy = by + 66, sw = 211, sh = 52;
+        int hov = (g_ctx.mouse_active && g_ctx.mouse_x >= sx && g_ctx.mouse_x <= sx + sw &&
+                   g_ctx.mouse_y >= sy && g_ctx.mouse_y <= sy + sh);
+        if (hov && g_ctx.learn_stage == 1) g_ctx.learn_slot_cursor = i;
+        int sel = (g_ctx.learn_slot_cursor == i);
+        Move* mv = &mon->moves[i];
+        unsigned long th = get_type_color(mv->type);
+        COLORREF tcol = RGB((th >> 16) & 0xFF, (th >> 8) & 0xFF, th & 0xFF);
+        HBRUSH sBg = CreateSolidBrush(sel ? RGB(52, 44, 86) : RGB(30, 36, 60));
+        HPEN sPen = CreatePen(PS_SOLID, sel ? 3 : 2, (sel && g_ctx.learn_stage == 1) ? RGB(255, 240, 120) : (sel ? RGB(176, 96, 232) : tcol));
+        oB = SelectObject(hdc, sBg); oP = SelectObject(hdc, sPen);
+        RoundRect(hdc, sx, sy, sx + sw, sy + sh, 8, 8);
+        SelectObject(hdc, oB); SelectObject(hdc, oP);
+        DeleteObject(sBg); DeleteObject(sPen);
+        HFONT slot_font = (strlen(mv->name) >= 15) ? g_ctx.font_small_pixel
+                        : ((strlen(mv->name) >= 12) ? g_ctx.font_info : g_ctx.font_dialog);
+        SelectObject(hdc, slot_font);
+        SetTextColor(hdc, RGB(255, 255, 255));
+        RECT rN = { sx + 8, sy + 4, sx + sw - 6, sy + 26 };
+        DrawTextA(hdc, mv->name, -1, &rN, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(hdc, g_ctx.font_small_pixel);
+        SetTextColor(hdc, tcol);
+        char info[64];
+        snprintf(info, sizeof(info), "%s  P:%d  PP:%d", get_type_name(mv->type), mv->power, mv->max_pp);
+        RECT rI = { sx + 8, sy + 28, sx + sw - 6, sy + 48 };
+        DrawTextA(hdc, info, -1, &rI, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        if (hov && g_ctx.mouse_clicked && g_ctx.learn_stage == 1) {
+            play_sfx(SFX_CLICK);
+            g_ctx.learn_stage = 2; g_ctx.learn_msg[0] = '\0'; g_ctx.mouse_clicked = 0;
+        }
+    }
+
+    SelectObject(hdc, g_ctx.font_small_pixel);
+    SetTextColor(hdc, g_ctx.learn_stage == 2 ? RGB(255, 240, 120) : RGB(120, 140, 170));
+    RECT rL2 = { bx + 20, by + 124, bx + bw - 20, by + 142 };
+    DrawTextA(hdc, "2. NOVO golpe (qualquer golpe do jogo):", -1, &rL2, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+    // Grade de 15 golpes (2 colunas)
+    for (int n = 0; n < LEARN_POOL_SIZE; n++) {
+        int col = n / 8, row = n % 8;
+        int cx = bx + 20 + col * 340, cy = by + 146 + row * 38, cw = 330, ch = 34;
+        Move mv = get_move_by_id(LEARN_POOL[n]);
+        int hov = (g_ctx.mouse_active && g_ctx.learn_stage == 2 && g_ctx.mouse_x >= cx && g_ctx.mouse_x <= cx + cw &&
+                   g_ctx.mouse_y >= cy && g_ctx.mouse_y <= cy + ch);
+        if (hov) g_ctx.learn_move_cursor = n;
+        int sel = (g_ctx.learn_move_cursor == n) && g_ctx.learn_stage == 2;
+        int known = 0;
+        for (int k = 0; k < mon->num_moves; k++) if (mon->moves[k].id == mv.id) known = 1;
+        unsigned long th = get_type_color(mv.type);
+        COLORREF tcol = RGB((th >> 16) & 0xFF, (th >> 8) & 0xFF, th & 0xFF);
+        HBRUSH cBg = CreateSolidBrush(sel ? RGB(60, 52, 96) : (known ? RGB(26, 44, 40) : RGB(28, 34, 56)));
+        HPEN cPen = CreatePen(PS_SOLID, sel ? 3 : 1, sel ? RGB(255, 240, 120) : tcol);
+        oB = SelectObject(hdc, cBg); oP = SelectObject(hdc, cPen);
+        RoundRect(hdc, cx, cy, cx + cw, cy + ch, 6, 6);
+        SelectObject(hdc, oB); SelectObject(hdc, oP);
+        DeleteObject(cBg); DeleteObject(cPen);
+        SelectObject(hdc, g_ctx.font_small_pixel);
+        SetTextColor(hdc, known ? RGB(130, 200, 150) : RGB(255, 255, 255));
+        RECT rA = { cx + 8, cy, cx + 190, cy + ch };
+        DrawTextA(hdc, mv.name, -1, &rA, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        char info[48];
+        snprintf(info, sizeof(info), "%s P:%d", get_type_name(mv.type), mv.power);
+        SetTextColor(hdc, tcol);
+        RECT rB2 = { cx + 150, cy, cx + cw - 8, cy + ch };
+        DrawTextA(hdc, info, -1, &rB2, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        if (hov && g_ctx.mouse_clicked) {
+            g_ctx.learn_move_cursor = n;
+            execute_learn_move();
+            g_ctx.mouse_clicked = 0;
+        }
+    }
+
+    // Descricao do golpe em foco (alinhada exatamente a Coluna 1: x = bx+360 .. bx+690)
+    if (g_ctx.learn_stage == 2) {
+        Move fm = get_move_by_id(LEARN_POOL[g_ctx.learn_move_cursor]);
+        SelectObject(hdc, g_ctx.font_small_pixel);
+        SetTextColor(hdc, RGB(210, 225, 245));
+        RECT rD = { bx + 360, by + 146 + 7 * 38, bx + bw - 10, by + 146 + 7 * 38 + 38 };
+        DrawTextA(hdc, fm.description, -1, &rD, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+    }
+
+    // Mensagem / dicas
+    SelectObject(hdc, g_ctx.font_small_pixel);
+    RECT rM = { bx + 20, by + bh - 40, bx + bw - 150, by + bh - 14 };
+    if (g_ctx.learn_msg[0] != '\0') {
+        SetTextColor(hdc, RGB(110, 245, 150));
+        DrawTextA(hdc, g_ctx.learn_msg, -1, &rM, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    } else {
+        SetTextColor(hdc, RGB(150, 170, 200));
+        DrawTextA(hdc, g_ctx.learn_stage == 1 ? "[Setas] Escolher slot  [A] Confirmar  [B] Fechar"
+                                              : "[Setas] Escolher golpe  [A] Aprender  [B] Voltar",
+                  -1, &rM, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
+
+    // Botao VOLTAR
+    int vx = bx + bw - 130, vy = by + bh - 42, vw = 110, vh = 30;
+    int hv = (g_ctx.mouse_active && g_ctx.mouse_x >= vx && g_ctx.mouse_x <= vx + vw &&
+              g_ctx.mouse_y >= vy && g_ctx.mouse_y <= vy + vh);
+    HBRUSH vBg = CreateSolidBrush(hv ? RGB(195, 60, 50) : RGB(145, 40, 35));
+    HPEN vPen = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
+    oB = SelectObject(hdc, vBg); oP = SelectObject(hdc, vPen);
+    RoundRect(hdc, vx, vy, vx + vw, vy + vh, 8, 8);
+    SelectObject(hdc, oB); SelectObject(hdc, oP);
+    DeleteObject(vBg); DeleteObject(vPen);
+    SetTextColor(hdc, RGB(255, 255, 255));
+    RECT rV = { vx, vy, vx + vw, vy + vh };
+    DrawTextA(hdc, "VOLTAR [B]", -1, &rV, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if (hv && g_ctx.mouse_clicked) {
+        play_sfx(SFX_CLICK);
+        g_ctx.learn_stage = (g_ctx.learn_stage == 2) ? 1 : 0;
+        g_ctx.mouse_clicked = 0;
+    }
+}
 static void render_overworld_scene(HDC hdc) {
     // 0. Limpa a tela com fundo escuro elegante para que margens de câmera suave e headroom fiquem perfeitas
     RECT rBg = { 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT };
@@ -6622,9 +7513,9 @@ static void render_overworld_scene(HDC hdc) {
         int player_base_world_y = (int)g_ctx.player_screen_y + 54;
 
         // 7. Y-Sorting Fase 1: Árvores Internas cujo tronco fica atrás do jogador (tree_base_y <= player_base_world_y)
-        HBITMAP hTree = g_ctx.vila_tree_hbm ? g_ctx.vila_tree_hbm : g_ctx.bosque_tree_hbm;
-        int tree_w = g_ctx.vila_tree_w > 0 ? g_ctx.vila_tree_w : g_ctx.bosque_tree_w;
-        int tree_h = g_ctx.vila_tree_h > 0 ? g_ctx.vila_tree_h : g_ctx.bosque_tree_h;
+        HBITMAP hTree = g_ctx.bosque_tree_hbm;
+        int tree_w = g_ctx.bosque_tree_w;
+        int tree_h = g_ctx.bosque_tree_h;
         if (hTree) {
             for (size_t t = 0; t < VILA_INTERIOR_TREES_COUNT; t++) {
                 int tree_base_y = VILA_INTERIOR_TREES[t].world_y + 110;
@@ -6823,23 +7714,115 @@ static void render_overworld_scene(HDC hdc) {
         int cam_ix = (int)g_ctx.cam_x;
         int cam_iy = (int)g_ctx.cam_y;
         int player_base_world_y = (int)g_ctx.player_screen_y + 54;
-        int gira_base_y = 196;
+        int gira_base_y = 198;
         int hover = (int)(sin((double)g_ctx.frame_count * 0.11) * 3.0);
+        int show_gira = (!g_ctx.giralolo_done && g_ctx.caverna_giralolo_hbm);
 
-        if (!g_ctx.giralolo_done && g_ctx.caverna_giralolo_hbm && gira_base_y <= player_base_world_y) {
-            draw_contact_shadow(hdc, 579 - cam_ix, 192 - cam_iy, 20, 6, 130);
-            draw_alpha_bitmap(hdc, 554 - cam_ix, 115 + hover - cam_iy, 51, 81,
+        // Giralolo meditando levitando no platô (sprite 72x90 centrado no tile 14,4)
+        if (show_gira && gira_base_y <= player_base_world_y) {
+            draw_alpha_bitmap(hdc, 544 - cam_ix, 108 + hover - cam_iy, 72, 90,
                               g_ctx.caverna_giralolo_hbm,
                               g_ctx.caverna_giralolo_w, g_ctx.caverna_giralolo_h);
         }
 
         draw_player_sprite(hdc);
 
-        if (!g_ctx.giralolo_done && g_ctx.caverna_giralolo_hbm && gira_base_y > player_base_world_y) {
-            draw_contact_shadow(hdc, 579 - cam_ix, 192 - cam_iy, 20, 6, 130);
-            draw_alpha_bitmap(hdc, 554 - cam_ix, 115 + hover - cam_iy, 51, 81,
+        if (show_gira && gira_base_y > player_base_world_y) {
+            draw_alpha_bitmap(hdc, 544 - cam_ix, 108 + hover - cam_iy, 72, 90,
                               g_ctx.caverna_giralolo_hbm,
                               g_ctx.caverna_giralolo_w, g_ctx.caverna_giralolo_h);
+        }
+
+        // Armario de entrada/saída na parte inferior (desenhado à frente do jogador, brilho sobre o vórtice)
+        if (g_ctx.cave_wardrobe_hbm) {
+            draw_alpha_bitmap(hdc, 475 - cam_ix, 1089 - cam_iy, 130, 151,
+                              g_ctx.cave_wardrobe_hbm,
+                              g_ctx.cave_wardrobe_w, g_ctx.cave_wardrobe_h);
+        }
+    } else if (g_ctx.current_map == MAP_CIDADE) {
+        int cam_ix = (int)g_ctx.cam_x;
+        int cam_iy = (int)g_ctx.cam_y;
+        int player_base_world_y = (int)g_ctx.player_screen_y + 54;
+        int ff = (g_ctx.frame_count / 6) % CIDADE_FOUNTAIN_FRAMES;
+        int fountain_base_y = 398;
+
+        // Portas animadas da Lolo Store (3) e do Lolo Center (4) desenhadas ANTES do jogador
+        if (g_ctx.vila_door_anim_active == 3) {
+            int df = g_ctx.vila_door_frame;
+            if (df >= 0 && df < VILA_DOOR_FRAMES && g_ctx.cidade_store_door_hbm[df]) {
+                draw_alpha_bitmap(hdc, 80 - cam_ix, 303 - cam_iy, 40, 57,
+                                  g_ctx.cidade_store_door_hbm[df],
+                                  g_ctx.cidade_store_door_w[df], g_ctx.cidade_store_door_h[df]);
+            }
+        } else if (g_ctx.vila_door_anim_active == 4) {
+            int df = g_ctx.vila_door_frame;
+            if (df >= 0 && df < VILA_DOOR_FRAMES && g_ctx.cidade_center_door_hbm[df]) {
+                draw_alpha_bitmap(hdc, 680 - cam_ix, 303 - cam_iy, 40, 57,
+                                  g_ctx.cidade_center_door_hbm[df],
+                                  g_ctx.cidade_center_door_w[df], g_ctx.cidade_center_door_h[df]);
+            }
+        }
+
+        // Fonte central animada (Y-sorting com o jogador)
+        if (g_ctx.cidade_fountain_hbm[ff] && fountain_base_y <= player_base_world_y) {
+            draw_alpha_bitmap(hdc, 340 - cam_ix, 290 - cam_iy, 120, 110,
+                              g_ctx.cidade_fountain_hbm[ff],
+                              g_ctx.cidade_fountain_w[ff], g_ctx.cidade_fountain_h[ff]);
+        }
+
+        draw_player_sprite(hdc);
+
+        if (g_ctx.cidade_fountain_hbm[ff] && fountain_base_y > player_base_world_y) {
+            draw_alpha_bitmap(hdc, 340 - cam_ix, 290 - cam_iy, 120, 110,
+                              g_ctx.cidade_fountain_hbm[ff],
+                              g_ctx.cidade_fountain_w[ff], g_ctx.cidade_fountain_h[ff]);
+        }
+    } else if (g_ctx.current_map == MAP_GINASIO) {
+        int cam_ix = (int)g_ctx.cam_x;
+        int cam_iy = (int)g_ctx.cam_y;
+        int player_base_world_y = (int)g_ctx.player_screen_y + 54;
+        int lead_base_y = 232, disc1_base_y = 356, disc2_base_y = 436;
+        int lw = g_ctx.gym_leader_w > 0 ? g_ctx.gym_leader_w : 54;
+        int lh = g_ctx.gym_leader_h > 0 ? g_ctx.gym_leader_h : 88;
+        int dw1 = g_ctx.gym_disciple_east_w > 0 ? g_ctx.gym_disciple_east_w : 31;
+        int dh1 = g_ctx.gym_disciple_east_h > 0 ? g_ctx.gym_disciple_east_h : 78;
+        int dw2 = g_ctx.gym_disciple_west_w > 0 ? g_ctx.gym_disciple_west_w : 31;
+        int dh2 = g_ctx.gym_disciple_west_h > 0 ? g_ctx.gym_disciple_west_h : 78;
+
+        // Passagem 1: NPCs atras do jogador
+        if (g_ctx.gym_leader_hbm && lead_base_y <= player_base_world_y) {
+            draw_contact_shadow(hdc, 400 - cam_ix, lead_base_y - cam_iy, 24, 6, 115);
+            draw_alpha_bitmap(hdc, 400 - lw / 2 - cam_ix, lead_base_y - lh - cam_iy, lw, lh,
+                              g_ctx.gym_leader_hbm, g_ctx.gym_leader_w, g_ctx.gym_leader_h);
+        }
+        if (g_ctx.gym_disciple_east_hbm && disc1_base_y <= player_base_world_y) {
+            draw_contact_shadow(hdc, 260 - cam_ix, disc1_base_y - cam_iy, 15, 5, 110);
+            draw_alpha_bitmap(hdc, 260 - dw1 / 2 - cam_ix, disc1_base_y - dh1 - cam_iy, dw1, dh1,
+                              g_ctx.gym_disciple_east_hbm, g_ctx.gym_disciple_east_w, g_ctx.gym_disciple_east_h);
+        }
+        if (g_ctx.gym_disciple_west_hbm && disc2_base_y <= player_base_world_y) {
+            draw_contact_shadow(hdc, 540 - cam_ix, disc2_base_y - cam_iy, 15, 5, 110);
+            draw_alpha_bitmap(hdc, 540 - dw2 / 2 - cam_ix, disc2_base_y - dh2 - cam_iy, dw2, dh2,
+                              g_ctx.gym_disciple_west_hbm, g_ctx.gym_disciple_west_w, g_ctx.gym_disciple_west_h);
+        }
+
+        draw_player_sprite(hdc);
+
+        // Passagem 2: NPCs na frente do jogador
+        if (g_ctx.gym_leader_hbm && lead_base_y > player_base_world_y) {
+            draw_contact_shadow(hdc, 400 - cam_ix, lead_base_y - cam_iy, 24, 6, 115);
+            draw_alpha_bitmap(hdc, 400 - lw / 2 - cam_ix, lead_base_y - lh - cam_iy, lw, lh,
+                              g_ctx.gym_leader_hbm, g_ctx.gym_leader_w, g_ctx.gym_leader_h);
+        }
+        if (g_ctx.gym_disciple_east_hbm && disc1_base_y > player_base_world_y) {
+            draw_contact_shadow(hdc, 260 - cam_ix, disc1_base_y - cam_iy, 15, 5, 110);
+            draw_alpha_bitmap(hdc, 260 - dw1 / 2 - cam_ix, disc1_base_y - dh1 - cam_iy, dw1, dh1,
+                              g_ctx.gym_disciple_east_hbm, g_ctx.gym_disciple_east_w, g_ctx.gym_disciple_east_h);
+        }
+        if (g_ctx.gym_disciple_west_hbm && disc2_base_y > player_base_world_y) {
+            draw_contact_shadow(hdc, 540 - cam_ix, disc2_base_y - cam_iy, 15, 5, 110);
+            draw_alpha_bitmap(hdc, 540 - dw2 / 2 - cam_ix, disc2_base_y - dh2 - cam_iy, dw2, dh2,
+                              g_ctx.gym_disciple_west_hbm, g_ctx.gym_disciple_west_w, g_ctx.gym_disciple_west_h);
         }
     } else {
         // Demais mapas: renderiza o jogador normalmente
@@ -6868,6 +7851,7 @@ static void render_overworld_scene(HDC hdc) {
         DrawTextA(hdc, "MENU [ENTER]", -1, &rS, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (h_s && g_ctx.mouse_clicked) {
+            play_sfx(SFX_CLICK);
             g_ctx.ovw_sub = OVW_SUB_START_MENU;
             g_ctx.mouse_clicked = 0;
         }
@@ -6897,13 +7881,17 @@ static void render_overworld_scene(HDC hdc) {
         DeleteObject(dInner);
 
         int text_left = 56;
-        if (speaker == 1 || speaker == 2 || speaker == 3) {
+        if (speaker >= 1 && speaker <= 5) {
             const char* spk_name = (speaker == 1) ? "PROF. CARVALHO"
                 : ((speaker == 3) ? "MAE"
-                : ((g_ctx.player_gender == GENDER_MALE) ? "BRUNO" : "BIANCA"));
+                : ((speaker == 4) ? "LIDER DA TERRA"
+                : ((speaker == 5) ? "DISCIPULO"
+                : ((g_ctx.player_gender == GENDER_MALE) ? "BRUNO" : "BIANCA"))));
             COLORREF spk_bg = (speaker == 1) ? RGB(196, 126, 26)
                 : ((speaker == 3) ? RGB(196, 86, 112)
-                : ((g_ctx.player_gender == GENDER_MALE) ? RGB(36, 126, 72) : RGB(44, 118, 178)));
+                : ((speaker == 4) ? RGB(142, 84, 38)
+                : ((speaker == 5) ? RGB(166, 108, 48)
+                : ((g_ctx.player_gender == GENDER_MALE) ? RGB(36, 126, 72) : RGB(44, 118, 178)))));
 
             HBRUSH spBg = CreateSolidBrush(spk_bg);
             HPEN spPen = CreatePen(PS_SOLID, 2, RGB(255, 240, 170));
@@ -6934,6 +7922,14 @@ static void render_overworld_scene(HDC hdc) {
                 draw_alpha_bitmap(hdc, 53, 477, 78, 78,
                                   g_ctx.casa_mae_portrait_hbm,
                                   g_ctx.casa_mae_portrait_w, g_ctx.casa_mae_portrait_h);
+            } else if (speaker == 4 && g_ctx.gym_leader_portrait_hbm) {
+                draw_alpha_bitmap(hdc, 53, 477, 78, 78,
+                                  g_ctx.gym_leader_portrait_hbm,
+                                  g_ctx.gym_leader_portrait_w, g_ctx.gym_leader_portrait_h);
+            } else if (speaker == 5 && g_ctx.gym_disciple_portrait_hbm) {
+                draw_alpha_bitmap(hdc, 53, 477, 78, 78,
+                                  g_ctx.gym_disciple_portrait_hbm,
+                                  g_ctx.gym_disciple_portrait_w, g_ctx.gym_disciple_portrait_h);
             } else if (speaker == 2 && g_ctx.portrait_gender[g_ctx.player_gender]) {
                 int pw = g_ctx.portrait_w[g_ctx.player_gender];
                 int ph = g_ctx.portrait_h[g_ctx.player_gender];
@@ -6978,45 +7974,43 @@ static void render_overworld_scene(HDC hdc) {
             g_ctx.mouse_clicked = 0;
         }
     }
-    // 5. Sub-Estado: Lolocenter & Lolostore (Cidade)
+    // 5. Sub-Estado: Lolo Store (Loja de Itens exclusiva — cura acontece no Lolo Center)
     else if (g_ctx.ovw_sub == OVW_SUB_POKECENTER) {
         HBRUSH pBg = CreateSolidBrush(RGB(22, 32, 48));
         HPEN pPen = CreatePen(PS_SOLID, 3, RGB(240, 175, 45));
         SelectObject(hdc, pBg); SelectObject(hdc, pPen);
-        RoundRect(hdc, 75, 95, 725, 515, 14, 14);
+        RoundRect(hdc, 75, 115, 725, 490, 14, 14);
         DeleteObject(pBg); DeleteObject(pPen);
 
         SelectObject(hdc, g_ctx.font_title);
         SetTextColor(hdc, RGB(255, 225, 75));
-        RECT rHdr = { 75, 110, 725, 145 };
-        DrawTextA(hdc, "LOLOCENTER & LOLOSTORE OFICIAL", -1, &rHdr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        RECT rHdr = { 75, 130, 725, 165 };
+        DrawTextA(hdc, "LOLOSTORE OFICIAL - ITENS DE BATALHA", -1, &rHdr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
         char cred_str[64];
         snprintf(cred_str, sizeof(cred_str), "Seus Creditos: %d Cr.", g_ctx.player_state.credits);
         SelectObject(hdc, g_ctx.font_dialog);
         SetTextColor(hdc, RGB(130, 240, 160));
-        RECT rCred = { 75, 148, 725, 176 };
-        DrawTextA(hdc, cred_str, -1, &rCred, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        RECT rCred = { 75, 168, 725, 196 };
+        DrawTextA(hdc, cred_str, -1, &rCred, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
-        const char* shop_btns[5] = {
-            "CURAR EQUIPE (100% HP E PP) - GRATIS",
+        const char* shop_btns[4] = {
             "COMPRAR CAPSULA AOC (30 Cr.) - Captura se HP*4 < HP_max",
             "COMPRAR POCAO (50 Cr.) - Cura 40% do HP",
             "COMPRAR REVIVE (150 Cr.) - Revive com 50% do HP",
-            "SAIR DO LOLOCENTER"
+            "SAIR DA LOLOSTORE"
         };
 
-        int sbx = 95, sbw = 610, sbh = 48;
-        int sby[5] = { 190, 250, 310, 370, 440 };
+        int sbx = 95, sbw = 610, sbh = 50;
+        int sby[4] = { 212, 274, 336, 412 };
 
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 4; i++) {
             int hover = (g_ctx.mouse_x >= sbx && g_ctx.mouse_x <= sbx + sbw &&
                          g_ctx.mouse_y >= sby[i] && g_ctx.mouse_y <= sby[i] + sbh);
             if (hover && g_ctx.mouse_active) g_ctx.pokecenter_cursor = i;
             int is_focused = (g_ctx.pokecenter_cursor == i);
 
-            COLORREF col = (i == 0) ? (is_focused ? RGB(40, 170, 80) : RGB(30, 130, 60))
-                         : (i == 4) ? (is_focused ? RGB(190, 55, 45) : RGB(145, 40, 35))
+            COLORREF col = (i == 3) ? (is_focused ? RGB(190, 55, 45) : RGB(145, 40, 35))
                                     : (is_focused ? RGB(55, 95, 155) : RGB(38, 68, 115));
 
             HBRUSH bBrush = CreateSolidBrush(col);
@@ -7032,11 +8026,11 @@ static void render_overworld_scene(HDC hdc) {
             snprintf(shop_text, sizeof(shop_text), is_focused ? "> %s" : "%s", shop_btns[i]);
             DrawTextA(hdc, shop_text, -1, &rB, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
-            if (i >= 1 && i <= 3) {
+            if (i >= 0 && i <= 2) {
                 char own_str[32];
-                snprintf(own_str, sizeof(own_str), "Mochila: x%d", g_ctx.player_state.bag[i - 1].count);
+                snprintf(own_str, sizeof(own_str), "Mochila: x%d", g_ctx.player_state.bag[i].count);
                 SetTextColor(hdc, RGB(255, 230, 110));
-                DrawTextA(hdc, own_str, -1, &rB, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+                DrawTextA(hdc, own_str, -1, &rB, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             }
 
             if (hover && g_ctx.mouse_clicked) {
@@ -7046,9 +8040,9 @@ static void render_overworld_scene(HDC hdc) {
             }
         }
     }
-    // 6. Sub-Estado: Menu de Start (Menu Vertical Classico Estilo Fire Red / GBA)
+    // 6. Sub-Estado: Menu de Start (Menu Vertical Classico Estilo Fire Red / GBA - 8 Opcoes)
     else if (g_ctx.ovw_sub == OVW_SUB_START_MENU) {
-        int mx = 515, my = 25, mw = 260, mh = 410;
+        int mx = 515, my = 20, mw = 260, mh = 456;
         HBRUSH mBg = CreateSolidBrush(RGB(20, 28, 44));
         HPEN mPen = CreatePen(PS_SOLID, 3, RGB(240, 165, 40));
         SelectObject(hdc, mBg); SelectObject(hdc, mPen);
@@ -7067,8 +8061,9 @@ static void render_overworld_scene(HDC hdc) {
         RECT rMTitle = { mx, my + 8, mx + mw, my + 44 };
         DrawTextA(hdc, "MENU DE START", -1, &rMTitle, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-        const char* menu_opts[7] = {
+        const char* menu_opts[8] = {
             "LOLOMONS",
+            "CUIDAR",
             "BOLSA",
             "SALVAR O JOGO",
             "PERFIL",
@@ -7077,7 +8072,7 @@ static void render_overworld_scene(HDC hdc) {
             "VOLTAR AO MAPA"
         };
 
-        for (int i = 0; i < 7; i++) {
+        for (int i = 0; i < 8; i++) {
             int bx = mx + 12;
             int by = my + 50 + i * 48;
             int bw = mw - 24;
@@ -7088,12 +8083,14 @@ static void render_overworld_scene(HDC hdc) {
             if (hover && g_ctx.mouse_active) g_ctx.start_menu_cursor = i;
             int is_focused = (g_ctx.start_menu_cursor == i);
 
-            COLORREF normCol = (i == 4) ? RGB(32, 54, 78) :
-                               (i == 5) ? RGB(62, 32, 32) :
-                               (i == 6) ? RGB(38, 45, 56) : RGB(30, 42, 64);
-            COLORREF hovCol  = (i == 4) ? RGB(55, 110, 175) :
-                               (i == 5) ? RGB(175, 48, 42) :
-                               (i == 6) ? RGB(65, 80, 100) : RGB(55, 115, 185);
+            COLORREF normCol = (i == 1) ? RGB(92, 42, 74) :
+                               (i == 5) ? RGB(32, 54, 78) :
+                               (i == 6) ? RGB(62, 32, 32) :
+                               (i == 7) ? RGB(38, 45, 56) : RGB(30, 42, 64);
+            COLORREF hovCol  = (i == 1) ? RGB(195, 78, 128) :
+                               (i == 5) ? RGB(55, 110, 175) :
+                               (i == 6) ? RGB(175, 48, 42) :
+                               (i == 7) ? RGB(65, 80, 100) : RGB(55, 115, 185);
 
             HBRUSH itmBg = CreateSolidBrush(is_focused ? hovCol : normCol);
             HPEN itmPen = CreatePen(PS_SOLID, 2, is_focused ? RGB(255, 240, 120) : RGB(90, 115, 145));
@@ -7113,6 +8110,317 @@ static void render_overworld_scene(HDC hdc) {
                 execute_start_menu_action(i);
                 g_ctx.mouse_clicked = 0;
             }
+        }
+    }
+    // 6b. Sub-Estado: Sistema CUIDAR (estilo Pou — alimentar, escovar e dar carinho)
+    else if (g_ctx.ovw_sub == OVW_SUB_CARE_MENU) {
+        if (g_ctx.player_state.team_count <= 0) {
+            g_ctx.ovw_sub = OVW_SUB_START_MENU;
+        } else {
+            if (g_ctx.care_mon_idx < 0 || g_ctx.care_mon_idx >= g_ctx.player_state.team_count) {
+                g_ctx.care_mon_idx = 0;
+            }
+            if (g_ctx.care_anim_timer > 0) {
+                g_ctx.care_anim_timer--;
+                if (g_ctx.care_anim_timer == 0) g_ctx.care_anim_type = 0;
+            }
+
+            Pokemon* cm = &g_ctx.player_state.team[g_ctx.care_mon_idx];
+            CareStats* cs = &g_ctx.care_stats[g_ctx.care_mon_idx];
+            int avg_mood = (cs->hunger + cs->hygiene + cs->affection) / 3;
+            const char* mood_label = (avg_mood >= 85) ? "RADIANTE!"
+                                   : (avg_mood >= 60) ? "FELIZ"
+                                   : (avg_mood >= 35) ? "TRANQUILO" : "CARENTE";
+            COLORREF mood_col = (avg_mood >= 85) ? RGB(255, 215, 70)
+                              : (avg_mood >= 60) ? RGB(100, 235, 140)
+                              : (avg_mood >= 35) ? RGB(130, 200, 255) : RGB(255, 130, 145);
+
+            int px = 40, py = 20, pw = 720, ph = 560;
+            HBRUSH pBg = CreateSolidBrush(RGB(22, 30, 48));
+            HPEN pPen = CreatePen(PS_SOLID, 3, RGB(235, 118, 162));
+            HGDIOBJ oB = SelectObject(hdc, pBg), oP = SelectObject(hdc, pPen);
+            RoundRect(hdc, px, py, px + pw, py + ph, 16, 16);
+            SelectObject(hdc, oB); SelectObject(hdc, oP);
+            DeleteObject(pBg); DeleteObject(pPen);
+
+            SetBkMode(hdc, TRANSPARENT);
+            SelectObject(hdc, g_ctx.font_title);
+            SetTextColor(hdc, RGB(255, 195, 220));
+            RECT rHdr = { px, py + 10, px + pw, py + 40 };
+            DrawTextA(hdc, "CUIDAR DO LOLOMON", -1, &rHdr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+            // Seletor de Lolomon da equipe (< NOME >)
+            int sel_y = py + 46, sel_h = 34;
+            int prev_x = px + 140, next_x = px + pw - 190, arr_w = 50;
+            int h_prev = (g_ctx.player_state.team_count > 1 && g_ctx.mouse_active &&
+                          g_ctx.mouse_x >= prev_x && g_ctx.mouse_x <= prev_x + arr_w &&
+                          g_ctx.mouse_y >= sel_y && g_ctx.mouse_y <= sel_y + sel_h);
+            int h_next = (g_ctx.player_state.team_count > 1 && g_ctx.mouse_active &&
+                          g_ctx.mouse_x >= next_x && g_ctx.mouse_x <= next_x + arr_w &&
+                          g_ctx.mouse_y >= sel_y && g_ctx.mouse_y <= sel_y + sel_h);
+
+            if (g_ctx.player_state.team_count > 1) {
+                HBRUSH ab1 = CreateSolidBrush(h_prev ? RGB(85, 125, 190) : RGB(40, 56, 84));
+                HBRUSH ab2 = CreateSolidBrush(h_next ? RGB(85, 125, 190) : RGB(40, 56, 84));
+                HPEN ap = CreatePen(PS_SOLID, 2, RGB(180, 200, 230));
+                oB = SelectObject(hdc, ab1); oP = SelectObject(hdc, ap);
+                RoundRect(hdc, prev_x, sel_y, prev_x + arr_w, sel_y + sel_h, 8, 8);
+                SelectObject(hdc, ab2);
+                RoundRect(hdc, next_x, sel_y, next_x + arr_w, sel_y + sel_h, 8, 8);
+                SelectObject(hdc, oB); SelectObject(hdc, oP);
+                DeleteObject(ab1); DeleteObject(ab2); DeleteObject(ap);
+
+                SelectObject(hdc, g_ctx.font_dialog);
+                SetTextColor(hdc, RGB(255, 255, 255));
+                RECT rP = { prev_x, sel_y, prev_x + arr_w, sel_y + sel_h };
+                RECT rN = { next_x, sel_y, next_x + arr_w, sel_y + sel_h };
+                DrawTextA(hdc, "<", -1, &rP, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                DrawTextA(hdc, ">", -1, &rN, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+                if (h_prev && g_ctx.mouse_clicked) {
+                    play_sfx(SFX_CLICK);
+                    g_ctx.care_mon_idx = (g_ctx.care_mon_idx + g_ctx.player_state.team_count - 1) % g_ctx.player_state.team_count;
+                    g_ctx.care_anim_type = 0; g_ctx.care_anim_timer = 0;
+                    g_ctx.mouse_clicked = 0;
+                } else if (h_next && g_ctx.mouse_clicked) {
+                    play_sfx(SFX_CLICK);
+                    g_ctx.care_mon_idx = (g_ctx.care_mon_idx + 1) % g_ctx.player_state.team_count;
+                    g_ctx.care_anim_type = 0; g_ctx.care_anim_timer = 0;
+                    g_ctx.mouse_clicked = 0;
+                }
+            }
+
+            char mon_hdr[96];
+            snprintf(mon_hdr, sizeof(mon_hdr), "%s (Lv.%d)  [%d/%d]",
+                     cm->name, cm->level, g_ctx.care_mon_idx + 1, g_ctx.player_state.team_count);
+            SelectObject(hdc, g_ctx.font_dialog);
+            SetTextColor(hdc, RGB(255, 240, 150));
+            RECT rMon = { prev_x + arr_w + 8, sel_y, next_x - 8, sel_y + sel_h };
+            DrawTextA(hdc, mon_hdr, -1, &rMon, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+            // Palco aconchegante a esquerda com o Lolomon
+            int stx = px + 26, sty = py + 94, stw = 320, sth = 304;
+            HBRUSH skyBr = CreateSolidBrush(RGB(44, 72, 112));
+            HPEN stPen = CreatePen(PS_SOLID, 2, RGB(120, 155, 200));
+            oB = SelectObject(hdc, skyBr); oP = SelectObject(hdc, stPen);
+            RoundRect(hdc, stx, sty, stx + stw, sty + sth, 14, 14);
+            SelectObject(hdc, oB); SelectObject(hdc, oP);
+            DeleteObject(skyBr); DeleteObject(stPen);
+
+            // Chao/almofada verde suave dentro do palco
+            HBRUSH flBr = CreateSolidBrush(RGB(68, 128, 92));
+            oB = SelectObject(hdc, flBr); oP = SelectObject(hdc, GetStockObject(NULL_PEN));
+            RoundRect(hdc, stx + 6, sty + 204, stx + stw - 6, sty + sth - 6, 10, 10);
+            HBRUSH shBr = CreateSolidBrush(RGB(42, 82, 58));
+            SelectObject(hdc, shBr);
+            Ellipse(hdc, stx + 86, sty + 236, stx + 234, sty + 268);
+            SelectObject(hdc, oB); SelectObject(hdc, oP);
+            DeleteObject(flBr); DeleteObject(shBr);
+
+            // Sprite grande do Lolomon com respiracao + pulinho feliz durante a animacao
+            int sid = (cm->sprite_id >= 1 && cm->sprite_id <= 11) ? cm->sprite_id : 1;
+            int idle_bob = (int)(sin((double)g_ctx.frame_count * 0.10) * 3.0);
+            int happy_jump = 0;
+            if (g_ctx.care_anim_timer > 0) {
+                double p = (double)(38 - g_ctx.care_anim_timer) / 38.0;
+                happy_jump = (int)(fabs(sin(p * 3.14159 * 2.0)) * 16.0);
+            }
+            int spr_x = stx + (stw - 176) / 2;
+            int spr_y = sty + 78 + idle_bob - happy_jump;
+            if (g_ctx.front_sprites[sid]) {
+                draw_alpha_bitmap(hdc, spr_x, spr_y, 176, 176,
+                                  g_ctx.front_sprites[sid], g_ctx.front_w[sid], g_ctx.front_h[sid]);
+            }
+
+            // Clique direto no Lolomon no palco faz carinho!
+            int h_stage = (g_ctx.mouse_active && g_ctx.mouse_x >= stx + 40 && g_ctx.mouse_x <= stx + stw - 40 &&
+                           g_ctx.mouse_y >= sty + 40 && g_ctx.mouse_y <= sty + sth - 20);
+            if (h_stage && g_ctx.mouse_clicked) {
+                g_ctx.care_cursor = 2;
+                execute_care_action(2);
+                g_ctx.mouse_clicked = 0;
+            }
+
+            // Animacoes GDI das 3 acoes (1: Comida, 2: Escova, 3: Carinho)
+            if (g_ctx.care_anim_timer > 0) {
+                double p = (double)(38 - g_ctx.care_anim_timer) / 38.0;
+                if (g_ctx.care_anim_type == 1) {
+                    // Frutinha voando em arco ate o Lolomon + migalhas douradas
+                    if (p < 0.65) {
+                        double t = p / 0.65;
+                        int fx = stx + 28 + (int)(t * 126.0);
+                        int fy = sty + 220 - (int)(sin(t * 3.14159) * 110.0) - (int)(t * 45.0);
+                        HBRUSH fBr = CreateSolidBrush(RGB(235, 68, 72));
+                        HPEN fPen = CreatePen(PS_SOLID, 2, RGB(120, 20, 25));
+                        oB = SelectObject(hdc, fBr); oP = SelectObject(hdc, fPen);
+                        Ellipse(hdc, fx - 14, fy - 14, fx + 14, fy + 14);
+                        HBRUSH lfBr = CreateSolidBrush(RGB(90, 220, 95));
+                        SelectObject(hdc, lfBr);
+                        Ellipse(hdc, fx - 2, fy - 20, fx + 12, fy - 10);
+                        SelectObject(hdc, oB); SelectObject(hdc, oP);
+                        DeleteObject(fBr); DeleteObject(fPen); DeleteObject(lfBr);
+                    } else {
+                        double t = (p - 0.65) / 0.35;
+                        HBRUSH crBr = CreateSolidBrush(RGB(255, 220, 90));
+                        oB = SelectObject(hdc, crBr); oP = SelectObject(hdc, GetStockObject(NULL_PEN));
+                        for (int k = 0; k < 6; k++) {
+                            double ang = k * 1.047 + 0.3;
+                            int cx = stx + stw / 2 + (int)(cos(ang) * (18.0 + t * 44.0));
+                            int cy = sty + 150 + (int)(sin(ang) * (14.0 + t * 34.0));
+                            Ellipse(hdc, cx - 4, cy - 4, cx + 5, cy + 5);
+                        }
+                        SelectObject(hdc, oB); SelectObject(hdc, oP);
+                        DeleteObject(crBr);
+                    }
+                } else if (g_ctx.care_anim_type == 2) {
+                    // Escovinha passando de um lado para o outro + estrelinhas brilhantes
+                    int bx = stx + stw / 2 + (int)(sin(p * 3.14159 * 4.0) * 58.0);
+                    int by = sty + 112 + (int)(cos(p * 3.14159 * 2.0) * 16.0);
+                    HBRUSH wBr = CreateSolidBrush(RGB(190, 128, 66));
+                    HBRUSH cBr = CreateSolidBrush(RGB(235, 240, 250));
+                    HPEN bPen = CreatePen(PS_SOLID, 2, RGB(60, 36, 18));
+                    oB = SelectObject(hdc, wBr); oP = SelectObject(hdc, bPen);
+                    RoundRect(hdc, bx - 22, by - 10, bx + 22, by + 4, 6, 6);
+                    SelectObject(hdc, cBr);
+                    Rectangle(hdc, bx - 18, by + 3, bx + 18, by + 13);
+                    SelectObject(hdc, oB); SelectObject(hdc, oP);
+                    DeleteObject(wBr); DeleteObject(cBr); DeleteObject(bPen);
+
+                    // Estrelinhas ciano/brancas
+                    HBRUSH spBr = CreateSolidBrush(RGB(165, 245, 255));
+                    oB = SelectObject(hdc, spBr); oP = SelectObject(hdc, GetStockObject(NULL_PEN));
+                    for (int k = 0; k < 6; k++) {
+                        int sx = stx + 70 + ((k * 43 + g_ctx.frame_count * 3) % 180);
+                        int sy = sty + 75 + ((k * 57) % 130) - (int)(p * 18.0);
+                        Rectangle(hdc, sx - 5, sy - 1, sx + 6, sy + 2);
+                        Rectangle(hdc, sx - 1, sy - 5, sx + 2, sy + 6);
+                    }
+                    SelectObject(hdc, oB); SelectObject(hdc, oP);
+                    DeleteObject(spBr);
+                } else if (g_ctx.care_anim_type == 3) {
+                    // Coracoes flutuando para cima
+                    HBRUSH hBr = CreateSolidBrush(RGB(255, 92, 145));
+                    HPEN hPen = CreatePen(PS_SOLID, 1, RGB(155, 25, 68));
+                    oB = SelectObject(hdc, hBr); oP = SelectObject(hdc, hPen);
+                    for (int k = 0; k < 5; k++) {
+                        int hx = stx + 85 + k * 38 + (int)(sin(p * 6.0 + k) * 10.0);
+                        int hy = sty + 175 - (int)(p * 115.0) - (k % 2) * 22;
+                        Ellipse(hdc, hx - 9, hy - 8, hx + 1, hy + 2);
+                        Ellipse(hdc, hx - 1, hy - 8, hx + 9, hy + 2);
+                        POINT htri[3] = { { hx - 9, hy - 1 }, { hx + 9, hy - 1 }, { hx, hy + 10 } };
+                        Polygon(hdc, htri, 3);
+                    }
+                    SelectObject(hdc, oB); SelectObject(hdc, oP);
+                    DeleteObject(hBr); DeleteObject(hPen);
+                }
+            }
+
+            // Painel direito: Humor + 3 Barras (Alimentacao, Higiene, Carinho)
+            int rx = stx + stw + 22, ry = sty, rw = px + pw - 26 - rx;
+            HBRUSH rpBg = CreateSolidBrush(RGB(28, 40, 64));
+            HPEN rpPen = CreatePen(PS_SOLID, 2, RGB(95, 125, 165));
+            oB = SelectObject(hdc, rpBg); oP = SelectObject(hdc, rpPen);
+            RoundRect(hdc, rx, ry, rx + rw, ry + sth, 14, 14);
+            SelectObject(hdc, oB); SelectObject(hdc, oP);
+            DeleteObject(rpBg); DeleteObject(rpPen);
+
+            // Badge de Humor
+            SelectObject(hdc, g_ctx.font_small_pixel);
+            SetTextColor(hdc, RGB(185, 210, 235));
+            RECT rML = { rx + 16, ry + 16, rx + rw - 16, ry + 34 };
+            DrawTextA(hdc, "HUMOR ATUAL:", -1, &rML, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            SelectObject(hdc, g_ctx.font_title);
+            SetTextColor(hdc, mood_col);
+            RECT rMV = { rx + 16, ry + 34, rx + rw - 16, ry + 64 };
+            DrawTextA(hdc, mood_label, -1, &rMV, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+            const char* bar_names[3] = { "ALIMENTACAO", "HIGIENE", "CARINHO" };
+            int bar_vals[3] = { cs->hunger, cs->hygiene, cs->affection };
+            COLORREF bar_cols[3] = { RGB(240, 150, 52), RGB(75, 200, 240), RGB(242, 96, 148) };
+
+            for (int b = 0; b < 3; b++) {
+                int by = ry + 84 + b * 70;
+                SelectObject(hdc, g_ctx.font_small_pixel);
+                SetTextColor(hdc, RGB(235, 242, 255));
+                RECT rBN = { rx + 16, by, rx + rw - 80, by + 20 };
+                DrawTextA(hdc, bar_names[b], -1, &rBN, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+                char pct[16];
+                snprintf(pct, sizeof(pct), "%d%%", bar_vals[b]);
+                SetTextColor(hdc, bar_cols[b]);
+                RECT rBP = { rx + rw - 76, by, rx + rw - 16, by + 20 };
+                DrawTextA(hdc, pct, -1, &rBP, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+                int bx0 = rx + 16, bw_full = rw - 32, bh_bar = 22;
+                HBRUSH trBg = CreateSolidBrush(RGB(16, 22, 36));
+                HPEN trPen = CreatePen(PS_SOLID, 2, RGB(70, 92, 125));
+                oB = SelectObject(hdc, trBg); oP = SelectObject(hdc, trPen);
+                RoundRect(hdc, bx0, by + 24, bx0 + bw_full, by + 24 + bh_bar, 8, 8);
+                SelectObject(hdc, oB); SelectObject(hdc, oP);
+                DeleteObject(trBg); DeleteObject(trPen);
+
+                int fill_w = (bw_full - 4) * bar_vals[b] / 100;
+                if (fill_w > 0) {
+                    HBRUSH flB = CreateSolidBrush(bar_cols[b]);
+                    oB = SelectObject(hdc, flB); oP = SelectObject(hdc, GetStockObject(NULL_PEN));
+                    RoundRect(hdc, bx0 + 2, by + 26, bx0 + 2 + fill_w, by + 22 + bh_bar, 6, 6);
+                    SelectObject(hdc, oB); SelectObject(hdc, oP);
+                    DeleteObject(flB);
+                }
+            }
+
+            // Caixa de reacao textual
+            int fbx = px + 26, fby = sty + sth + 14, fbw = pw - 52, fbh = 44;
+            HBRUSH fbBg = CreateSolidBrush(RGB(244, 242, 230));
+            HPEN fbPen = CreatePen(PS_SOLID, 2, RGB(224, 154, 40));
+            oB = SelectObject(hdc, fbBg); oP = SelectObject(hdc, fbPen);
+            RoundRect(hdc, fbx, fby, fbx + fbw, fby + fbh, 10, 10);
+            SelectObject(hdc, oB); SelectObject(hdc, oP);
+            DeleteObject(fbBg); DeleteObject(fbPen);
+
+            SelectObject(hdc, g_ctx.font_info);
+            SetTextColor(hdc, RGB(32, 36, 48));
+            RECT rFb = { fbx + 14, fby, fbx + fbw - 14, fby + fbh };
+            DrawTextA(hdc, g_ctx.care_feedback, -1, &rFb, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+            // 4 Botoes de acao no rodape
+            const char* care_btns[4] = { "ALIMENTAR", "ESCOVAR", "CARINHO", "VOLTAR [B]" };
+            COLORREF cNorm[4] = { RGB(180, 102, 34), RGB(40, 128, 170), RGB(186, 64, 114), RGB(130, 42, 42) };
+            COLORREF cHov[4]  = { RGB(230, 140, 48), RGB(62, 175, 224), RGB(235, 88, 145), RGB(185, 58, 52) };
+            int cby = fby + fbh + 14, cbh = 48, cgap = 12;
+            int cbw = (fbw - cgap * 3) / 4;
+
+            for (int i = 0; i < 4; i++) {
+                int cbx = fbx + i * (cbw + cgap);
+                int hov = (g_ctx.mouse_active && g_ctx.mouse_x >= cbx && g_ctx.mouse_x <= cbx + cbw &&
+                           g_ctx.mouse_y >= cby && g_ctx.mouse_y <= cby + cbh);
+                if (hov) g_ctx.care_cursor = i;
+                int foc = (g_ctx.care_cursor == i);
+
+                HBRUSH bBr = CreateSolidBrush(foc ? cHov[i] : cNorm[i]);
+                HPEN bPn = CreatePen(PS_SOLID, foc ? 3 : 2, foc ? RGB(255, 245, 130) : RGB(215, 225, 240));
+                oB = SelectObject(hdc, bBr); oP = SelectObject(hdc, bPn);
+                RoundRect(hdc, cbx, cby, cbx + cbw, cby + cbh, 10, 10);
+                SelectObject(hdc, oB); SelectObject(hdc, oP);
+                DeleteObject(bBr); DeleteObject(bPn);
+
+                SelectObject(hdc, g_ctx.font_small_pixel);
+                SetTextColor(hdc, RGB(255, 255, 255));
+                RECT rCB = { cbx + 4, cby, cbx + cbw - 4, cby + cbh };
+                DrawTextA(hdc, care_btns[i], -1, &rCB, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+                if (hov && g_ctx.mouse_clicked) {
+                    g_ctx.care_cursor = i;
+                    execute_care_action(i);
+                    g_ctx.mouse_clicked = 0;
+                }
+            }
+
+            SelectObject(hdc, g_ctx.font_small_pixel);
+            SetTextColor(hdc, RGB(165, 185, 215));
+            RECT rHint = { px, py + ph - 24, px + pw, py + ph - 6 };
+            DrawTextA(hdc, "[Esq/Dir] Acao | [Cima/Baixo] Trocar Lolomon | [Espaco/Enter] Usar | [B/Esc] Voltar",
+                      -1, &rHint, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         }
     }
     // 7. Sub-Estado: Menu de POKEMONS (Equipe Completa de até 6 criaturas e opção de Liberar)
@@ -7160,7 +8468,7 @@ static void render_overworld_scene(HDC hdc) {
             int h_lib = (g_ctx.mouse_x >= lx && g_ctx.mouse_x <= lx + lw &&
                          g_ctx.mouse_y >= ly && g_ctx.mouse_y <= ly + lh);
 
-            if (is_card_hover && g_ctx.mouse_active) {
+            if (is_card_hover && g_ctx.mouse_active && g_ctx.learn_stage == 0 && g_ctx.release_confirm_idx == -1) {
                 g_ctx.team_menu_cursor = i;
                 g_ctx.team_lib_focus = h_lib ? 1 : 0;
             }
@@ -7182,28 +8490,33 @@ static void render_overworld_scene(HDC hdc) {
             }
 
             char line1[128], line2[128], line3[128];
-            snprintf(line1, sizeof(line1), "%s (Lv.%d) %s  |  HP: %d/%d  |  EXP: %d/%d",
-                     tp->name, tp->level, is_lead ? "[LIDER]" : "",
+            snprintf(line1, sizeof(line1), "%s (Lv.%d)%s | HP: %d/%d | EXP: %d/%d",
+                     tp->name, tp->level, is_lead ? " [LIDER]" : "",
                      tp->current_hp, tp->max_hp, tp->current_exp, tp->max_exp);
-            snprintf(line2, sizeof(line2), "Tipo: %s%s%s  |  ATQ: %d  DEF: %d  AGI: %d",
+            snprintf(line2, sizeof(line2), "Tipo: %s%s%s | ATQ:%d DEF:%d AGI:%d",
                      get_type_name(tp->type1),
                      tp->type2 != TYPE_NONE ? "/" : "",
                      tp->type2 != TYPE_NONE ? get_type_name(tp->type2) : "",
                      tp->attack, tp->defense, tp->agility);
-            snprintf(line3, sizeof(line3), "Golpes: %s (%d PP), %s (%d PP), %s (%d PP)",
+            snprintf(line3, sizeof(line3), "Golpes: %s (%d), %s (%d), %s (%d)",
                      tp->moves[0].name, tp->moves[0].current_pp,
                      tp->moves[1].name, tp->moves[1].current_pp,
                      tp->moves[2].name, tp->moves[2].current_pp);
 
-            SelectObject(hdc, g_ctx.font_dialog);
+            SelectObject(hdc, g_ctx.font_info);
             SetTextColor(hdc, RGB(255, 255, 255));
-            TextOutA(hdc, rx + 68, ry + 5, line1, (int)strlen(line1));
+            RECT rLine1 = { rx + 68, ry + 5, lx - 8, ry + 24 };
+            DrawTextA(hdc, line1, -1, &rLine1, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
             SelectObject(hdc, g_ctx.font_small_pixel);
             SetTextColor(hdc, RGB(255, 220, 80));
-            TextOutA(hdc, rx + 68, ry + 27, line2, (int)strlen(line2));
+            RECT rLine2 = { rx + 68, ry + 25, lx - 8, ry + 42 };
+            DrawTextA(hdc, line2, -1, &rLine2, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+            SelectObject(hdc, g_ctx.font_tiny_pixel);
             SetTextColor(hdc, RGB(190, 210, 235));
-            TextOutA(hdc, rx + 68, ry + 45, line3, (int)strlen(line3));
+            RECT rLine3 = { rx + 68, ry + 43, lx - 8, ry + 61 };
+            DrawTextA(hdc, line3, -1, &rLine3, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
             // Desenha Botão [ LIBERAR ]
             HBRUSH libBg = CreateSolidBrush(is_lib_focused ? RGB(220, 50, 45) : RGB(160, 38, 35));
@@ -7216,7 +8529,8 @@ static void render_overworld_scene(HDC hdc) {
             RECT rLib = { lx, ly, lx + lw, ly + lh };
             DrawTextA(hdc, is_lib_focused ? "> LIBERAR <" : "LIBERAR", -1, &rLib, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-            if (is_card_hover && g_ctx.mouse_clicked && g_ctx.release_confirm_idx == -1) {
+            if (is_card_hover && g_ctx.mouse_clicked && g_ctx.release_confirm_idx == -1 && g_ctx.learn_stage == 0) {
+                play_sfx(SFX_CLICK);
                 if (h_lib) {
                     if (g_ctx.player_state.team_count <= 1) {
                         g_ctx.release_confirm_idx = -2; // Aviso de último mon
@@ -7233,9 +8547,9 @@ static void render_overworld_scene(HDC hdc) {
         }
 
         // Botão [ VOLTAR AO MENU ]
-        int bcx = px + (pw - 200) / 2, bcy = py + ph - 46, bcw = 200, bch = 36;
+        int bcx = px + (pw - 320) / 2, bcy = py + ph - 46, bcw = 320, bch = 36;
         int hc = (g_ctx.mouse_active && g_ctx.mouse_x >= bcx && g_ctx.mouse_x <= bcx + bcw && g_ctx.mouse_y >= bcy && g_ctx.mouse_y <= bcy + bch);
-        if (hc && g_ctx.mouse_active) {
+        if (hc && g_ctx.mouse_active && g_ctx.learn_stage == 0 && g_ctx.release_confirm_idx == -1) {
             g_ctx.team_menu_cursor = g_ctx.player_state.team_count;
             g_ctx.team_lib_focus = 0;
         }
@@ -7252,13 +8566,34 @@ static void render_overworld_scene(HDC hdc) {
         RECT rc = { bcx, bcy, bcx + bcw, bcy + bch };
         DrawTextA(hdc, is_back_focused ? "> VOLTAR AO MENU [B] <" : "VOLTAR AO MENU [B]", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-        if (hc && g_ctx.mouse_clicked && g_ctx.release_confirm_idx == -1) {
+        if (hc && g_ctx.mouse_clicked && g_ctx.release_confirm_idx == -1 && g_ctx.learn_stage == 0) {
+            play_sfx(SFX_CLICK);
             g_ctx.team_menu_cursor = g_ctx.player_state.team_count;
             g_ctx.ovw_sub = OVW_SUB_START_MENU;
             g_ctx.mouse_clicked = 0;
         }
 
-        // Modal de Confirmação de Libertação de Pokémon
+        // Botao [APRENDER] do Giralolo + modal de aprender golpes
+        if (find_giralolo_in_team() >= 0) {
+            int ax = px + pw - 170, ay = py + 8, aw = 150, ah = 26;
+            int ha = (g_ctx.mouse_active && g_ctx.mouse_x >= ax && g_ctx.mouse_x <= ax + aw &&
+                      g_ctx.mouse_y >= ay && g_ctx.mouse_y <= ay + ah);
+            HBRUSH aBg = CreateSolidBrush(ha ? RGB(140, 80, 210) : RGB(96, 52, 150));
+            HPEN aPen = CreatePen(PS_SOLID, 2, ha ? RGB(255, 240, 120) : RGB(225, 170, 255));
+            HGDIOBJ oAB = SelectObject(hdc, aBg), oAP = SelectObject(hdc, aPen);
+            RoundRect(hdc, ax, ay, ax + aw, ay + ah, 8, 8);
+            SelectObject(hdc, oAB); SelectObject(hdc, oAP);
+            DeleteObject(aBg); DeleteObject(aPen);
+            SelectObject(hdc, g_ctx.font_small_pixel);
+            SetTextColor(hdc, RGB(255, 255, 255));
+            RECT rAp = { ax, ay, ax + aw, ay + ah };
+            DrawTextA(hdc, "GOLPES [G]", -1, &rAp, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            if (ha && g_ctx.mouse_clicked && g_ctx.learn_stage == 0 && g_ctx.release_confirm_idx == -1) {
+                open_learn_menu();
+                g_ctx.mouse_clicked = 0;
+            }
+        }
+        render_learn_move_modal(hdc);
         if (g_ctx.release_confirm_idx >= 0 && g_ctx.release_confirm_idx < g_ctx.player_state.team_count) {
             int cx = px + (pw - 500) / 2, cy = py + 140, cw = 500, ch = 250;
             HBRUSH cBox = CreateSolidBrush(RGB(18, 24, 38));
@@ -7318,6 +8653,7 @@ static void render_overworld_scene(HDC hdc) {
                 g_ctx.mouse_clicked = 0;
             }
             if (h2 && g_ctx.mouse_clicked) {
+                play_sfx(SFX_CLICK);
                 g_ctx.release_modal_cursor = 1;
                 g_ctx.release_confirm_idx = -1;
                 g_ctx.mouse_clicked = 0;
@@ -7359,6 +8695,7 @@ static void render_overworld_scene(HDC hdc) {
             DrawTextA(hdc, "> ENTENDIDO [A] <", -1, &rOk, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             if (h_ok && g_ctx.mouse_clicked) {
+                play_sfx(SFX_CLICK);
                 g_ctx.release_confirm_idx = -1;
                 g_ctx.mouse_clicked = 0;
             }
@@ -7527,17 +8864,20 @@ static void render_overworld_scene(HDC hdc) {
 
         // Box de confirmação
         int cx = sx + 30, cy = ty + 180, cw = sw - 60, ch = 54;
-        HBRUSH cBox = CreateSolidBrush(g_ctx.save_success_flag ? RGB(30, 85, 50) : RGB(32, 46, 68));
-        HPEN cPen = CreatePen(PS_SOLID, 2, g_ctx.save_success_flag ? RGB(80, 240, 120) : RGB(100, 125, 155));
+        HBRUSH cBox = CreateSolidBrush(g_ctx.save_success_flag > 0 ? RGB(30, 85, 50)
+                                     : (g_ctx.save_success_flag < 0 ? RGB(105, 32, 32) : RGB(32, 46, 68)));
+        HPEN cPen = CreatePen(PS_SOLID, 2, g_ctx.save_success_flag > 0 ? RGB(80, 240, 120)
+                                         : (g_ctx.save_success_flag < 0 ? RGB(240, 90, 80) : RGB(100, 125, 155)));
         SelectObject(hdc, cBox); SelectObject(hdc, cPen);
         RoundRect(hdc, cx, cy, cx + cw, cy + ch, 8, 8);
         DeleteObject(cBox); DeleteObject(cPen);
 
         SelectObject(hdc, g_ctx.font_dialog);
-        SetTextColor(hdc, g_ctx.save_success_flag ? RGB(255, 255, 255) : RGB(200, 220, 240));
+        SetTextColor(hdc, g_ctx.save_success_flag != 0 ? RGB(255, 255, 255) : RGB(200, 220, 240));
         RECT rMsg = { cx, cy, cx + cw, cy + ch };
-        const char* msg = g_ctx.save_success_flag ? "Jogo salvo com sucesso em savegame.bin!"
-                                                  : "Deseja salvar seu progresso atual?";
+        const char* msg = (g_ctx.save_success_flag > 0) ? "Jogo salvo (slot unico) em savegame.bin!"
+                        : (g_ctx.save_success_flag < 0) ? "Erro ao gravar savegame.bin!"
+                                                        : "Deseja sobrescrever o save atual?";
         DrawTextA(hdc, msg, -1, &rMsg, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         // Botões [ SALVAR ] e [ VOLTAR ]
@@ -7726,6 +9066,7 @@ static void render_overworld_scene(HDC hdc) {
         DrawTextA(hdc, hc ? "> VOLTAR AO MENU [A/B] <" : "VOLTAR AO MENU [A/B]", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (hc && g_ctx.mouse_clicked) {
+            play_sfx(SFX_CLICK);
             g_ctx.ovw_sub = OVW_SUB_START_MENU;
             g_ctx.mouse_clicked = 0;
         }
@@ -7907,10 +9248,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     g_ctx.app_mode = APP_MODE_TITLE;
                 }
             } else if (g_ctx.app_mode == APP_MODE_OVERWORLD) {
-                if (g_ctx.ovw_sub == OVW_SUB_TEAM_MENU || g_ctx.ovw_sub == OVW_SUB_BAG_MENU ||
+                if (g_ctx.ovw_sub == OVW_SUB_TEAM_MENU || g_ctx.ovw_sub == OVW_SUB_CARE_MENU ||
+                    g_ctx.ovw_sub == OVW_SUB_BAG_MENU ||
                     g_ctx.ovw_sub == OVW_SUB_SAVE_MENU || g_ctx.ovw_sub == OVW_SUB_PROFILE_MENU ||
                     g_ctx.ovw_sub == OVW_SUB_EXIT_CONFIRM) {
-                    if (g_ctx.release_confirm_idx != -1) {
+                    if (g_ctx.learn_stage > 0) {
+                        g_ctx.learn_stage = 0;
+                    } else if (g_ctx.release_confirm_idx != -1) {
                         g_ctx.release_confirm_idx = -1;
                     } else {
                         g_ctx.ovw_sub = OVW_SUB_START_MENU;
@@ -7943,6 +9287,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 } else if (is_gba_btn_a(wParam) || is_gba_start(wParam)) {
                     execute_character_select_action(g_ctx.char_select_cursor);
                 } else if (is_gba_btn_b(wParam)) {
+                    play_sfx(SFX_CLICK);
                     g_ctx.app_mode = APP_MODE_TITLE;
                 }
             }
@@ -7954,10 +9299,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     if (g_ctx.starter_btn_cursor == 0) {
                         execute_starter_select_action(g_ctx.starter_inspect_idx);
                     } else {
+                        play_sfx(SFX_CLICK);
                         g_ctx.app_mode = APP_MODE_OVERWORLD;
                         g_ctx.ovw_sub = OVW_SUB_NONE;
                     }
                 } else if (is_gba_btn_b(wParam)) {
+                    play_sfx(SFX_CLICK);
                     if (g_ctx.player_state.team_count == 0) {
                         g_ctx.app_mode = APP_MODE_OVERWORLD;
                         g_ctx.ovw_sub = OVW_SUB_NONE;
@@ -7974,49 +9321,78 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                         trigger_overworld_interaction();
                     }
                 }
-                // 3.2 Menu de Start (7 Opções)
+                // 3.2 Menu de Start (8 Opções)
                 else if (g_ctx.ovw_sub == OVW_SUB_START_MENU) {
                     if (is_gba_up(wParam)) {
-                        g_ctx.start_menu_cursor = (g_ctx.start_menu_cursor + 6) % 7;
+                        g_ctx.start_menu_cursor = (g_ctx.start_menu_cursor + 7) % 8;
                     } else if (is_gba_down(wParam)) {
-                        g_ctx.start_menu_cursor = (g_ctx.start_menu_cursor + 1) % 7;
+                        g_ctx.start_menu_cursor = (g_ctx.start_menu_cursor + 1) % 8;
                     } else if (is_gba_btn_a(wParam)) {
                         execute_start_menu_action(g_ctx.start_menu_cursor);
                     } else if (is_gba_btn_b(wParam) || is_gba_start(wParam)) {
+                        play_sfx(SFX_CLICK);
                         g_ctx.ovw_sub = OVW_SUB_NONE;
                     }
                 }
-                // 3.3 Centro Pokémon & Loja (5 Opções)
+                // 3.2b Menu Cuidar (estilo Pou: Alimentar, Escovar, Carinho)
+                else if (g_ctx.ovw_sub == OVW_SUB_CARE_MENU) {
+                    if (is_gba_left(wParam)) {
+                        g_ctx.care_cursor = (g_ctx.care_cursor + 3) % 4;
+                    } else if (is_gba_right(wParam)) {
+                        g_ctx.care_cursor = (g_ctx.care_cursor + 1) % 4;
+                    } else if (is_gba_up(wParam)) {
+                        if (g_ctx.player_state.team_count > 1) {
+                            g_ctx.care_mon_idx = (g_ctx.care_mon_idx + g_ctx.player_state.team_count - 1) % g_ctx.player_state.team_count;
+                            g_ctx.care_anim_type = 0; g_ctx.care_anim_timer = 0;
+                        }
+                    } else if (is_gba_down(wParam)) {
+                        if (g_ctx.player_state.team_count > 1) {
+                            g_ctx.care_mon_idx = (g_ctx.care_mon_idx + 1) % g_ctx.player_state.team_count;
+                            g_ctx.care_anim_type = 0; g_ctx.care_anim_timer = 0;
+                        }
+                    } else if (is_gba_btn_a(wParam)) {
+                        execute_care_action(g_ctx.care_cursor);
+                    } else if (is_gba_btn_b(wParam) || is_gba_start(wParam)) {
+                        execute_care_action(3);
+                    }
+                }
+                // 3.3 Lolo Store (4 Opcoes: 3 itens + Sair)
                 else if (g_ctx.ovw_sub == OVW_SUB_POKECENTER) {
                     if (is_gba_up(wParam)) {
-                        g_ctx.pokecenter_cursor = (g_ctx.pokecenter_cursor + 4) % 5;
+                        g_ctx.pokecenter_cursor = (g_ctx.pokecenter_cursor + 3) % 4;
                     } else if (is_gba_down(wParam)) {
-                        g_ctx.pokecenter_cursor = (g_ctx.pokecenter_cursor + 1) % 5;
+                        g_ctx.pokecenter_cursor = (g_ctx.pokecenter_cursor + 1) % 4;
                     } else if (is_gba_btn_a(wParam)) {
                         execute_pokecenter_action(g_ctx.pokecenter_cursor);
                     } else if (is_gba_btn_b(wParam) || is_gba_start(wParam)) {
+                        play_sfx(SFX_CLICK);
                         g_ctx.ovw_sub = OVW_SUB_NONE;
                     }
                 }
                 // 3.4 Menu da Equipe Pokémon & Libertação
                 else if (g_ctx.ovw_sub == OVW_SUB_TEAM_MENU) {
-                    // Modal de confirmação de libertação
-                    if (g_ctx.release_confirm_idx != -1) {
+                    if (g_ctx.learn_stage > 0) {
+                        learn_menu_handle_key(wParam);
+                    } else if (g_ctx.release_confirm_idx != -1) {
                         if (is_gba_left(wParam) || is_gba_right(wParam) || is_gba_up(wParam) || is_gba_down(wParam)) {
                             g_ctx.release_modal_cursor = 1 - g_ctx.release_modal_cursor;
                         } else if (is_gba_btn_a(wParam)) {
                             if (g_ctx.release_modal_cursor == 0) {
                                 execute_release_pokemon(g_ctx.release_confirm_idx);
                             } else {
+                                play_sfx(SFX_CLICK);
                                 g_ctx.release_confirm_idx = -1;
                             }
                         } else if (is_gba_btn_b(wParam)) {
+                            play_sfx(SFX_CLICK);
                             g_ctx.release_confirm_idx = -1;
                         }
                     } else {
                         // Navegação na lista de Pokémon + botão Voltar
                         int total_opts = g_ctx.player_state.team_count + 1;
-                        if (is_gba_up(wParam)) {
+                        if (wParam == 'G' || wParam == 'g') {
+                            open_learn_menu();
+                        } else if (is_gba_up(wParam)) {
                             g_ctx.team_menu_cursor = (g_ctx.team_menu_cursor + total_opts - 1) % total_opts;
                             g_ctx.team_lib_focus = 0;
                         } else if (is_gba_down(wParam)) {
@@ -8027,6 +9403,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                 g_ctx.team_lib_focus = 1 - g_ctx.team_lib_focus;
                             }
                         } else if (is_gba_btn_a(wParam)) {
+                            play_sfx(SFX_CLICK);
                             if (g_ctx.team_menu_cursor == g_ctx.player_state.team_count) {
                                 g_ctx.ovw_sub = OVW_SUB_START_MENU;
                             } else if (g_ctx.team_lib_focus == 1) {
@@ -8041,6 +9418,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                 g_ctx.player = g_ctx.player_state.team[g_ctx.player_state.active_idx];
                             }
                         } else if (is_gba_btn_b(wParam) || is_gba_start(wParam)) {
+                            play_sfx(SFX_CLICK);
                             g_ctx.ovw_sub = OVW_SUB_START_MENU;
                         }
                     }
@@ -8054,6 +9432,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     } else if (is_gba_btn_a(wParam)) {
                         execute_bag_ovw_action(g_ctx.bag_ovw_cursor);
                     } else if (is_gba_btn_b(wParam) || is_gba_start(wParam)) {
+                        play_sfx(SFX_CLICK);
                         g_ctx.ovw_sub = OVW_SUB_START_MENU;
                     }
                 }
@@ -8064,12 +9443,14 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     } else if (is_gba_btn_a(wParam)) {
                         execute_save_menu_action(g_ctx.save_cursor);
                     } else if (is_gba_btn_b(wParam) || is_gba_start(wParam)) {
+                        play_sfx(SFX_CLICK);
                         g_ctx.ovw_sub = OVW_SUB_START_MENU;
                     }
                 }
                 // 3.7 Menu de Perfil / Cartão de Treinador
                 else if (g_ctx.ovw_sub == OVW_SUB_PROFILE_MENU) {
                     if (is_gba_btn_a(wParam) || is_gba_btn_b(wParam) || is_gba_start(wParam)) {
+                        play_sfx(SFX_CLICK);
                         g_ctx.ovw_sub = OVW_SUB_START_MENU;
                     }
                 }
@@ -8100,18 +9481,23 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     } else if (is_gba_btn_a(wParam) || wParam == 'E' || wParam == 'e') {
                         trigger_overworld_interaction();
                     } else if (is_gba_start(wParam)) {
+                        play_sfx(SFX_CLICK);
                         g_ctx.ovw_sub = OVW_SUB_START_MENU;
                         g_ctx.start_menu_cursor = 0;
                     } else if (wParam == 'T' || wParam == 't') {
+                        play_sfx(SFX_CLICK);
                         g_ctx.ovw_sub = OVW_SUB_TEAM_MENU;
                         g_ctx.team_menu_cursor = 0;
                         g_ctx.team_lib_focus = 0;
                         g_ctx.release_confirm_idx = -1;
                         g_ctx.release_msg[0] = '\0';
+                        g_ctx.learn_stage = 0;
                     } else if (wParam == 'B' || wParam == 'b') {
+                        play_sfx(SFX_CLICK);
                         g_ctx.ovw_sub = OVW_SUB_BAG_MENU;
                         g_ctx.bag_ovw_cursor = 0;
                     } else if (wParam == 'P' || wParam == 'p') {
+                        play_sfx(SFX_CLICK);
                         g_ctx.ovw_sub = OVW_SUB_PROFILE_MENU;
                     }
                 }
@@ -8158,6 +9544,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     } else if (is_gba_btn_a(wParam)) {
                         execute_battle_move_action(g_ctx.hovered_move_idx);
                     } else if (is_gba_btn_b(wParam)) {
+                        play_sfx(SFX_CLICK);
                         g_ctx.state = GUI_STATE_MAIN_MENU;
                     }
                 }
@@ -8170,6 +9557,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     } else if (is_gba_btn_a(wParam)) {
                         execute_battle_bag_action(g_ctx.hovered_bag_idx);
                     } else if (is_gba_btn_b(wParam)) {
+                        play_sfx(SFX_CLICK);
                         g_ctx.state = GUI_STATE_MAIN_MENU;
                     }
                 }
@@ -8184,6 +9572,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                         } else if (is_gba_btn_a(wParam)) {
                             if (g_ctx.hovered_team_idx == g_ctx.player_state.team_count) {
                                 if (!is_fainted(&g_ctx.player)) {
+                                    play_sfx(SFX_CLICK);
                                     g_ctx.state = GUI_STATE_MAIN_MENU;
                                 }
                             } else if (g_ctx.hovered_team_idx != g_ctx.player_state.active_idx) {
@@ -8194,6 +9583,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                             }
                         } else if (is_gba_btn_b(wParam)) {
                             if (!is_fainted(&g_ctx.player)) {
+                                play_sfx(SFX_CLICK);
                                 g_ctx.state = GUI_STATE_MAIN_MENU;
                             }
                         }
@@ -8310,44 +9700,230 @@ static void init_common_window_and_assets(BattleBackground initial_bg) {
         "assets/maps/cenario_cidade.png",
         "assets/maps/cenario_ginasio.png",
         "assets/maps/cenario_quarto.png",
-        "assets/maps/cenario_caverna.png"
+        "assets/maps/cenario_caverna.png",
+        "assets/maps/cenario_lolocenter.png",
+        "assets/maps/cenario_lolostore.png"
     };
     for (int m = 0; m < MAP_COUNT; m++) {
         g_ctx.map_bitmaps[m] = load_png_to_hbitmap(hdcWin, map_files[m], &g_ctx.map_w[m], &g_ctx.map_h[m]);
     }
 
-    const char* dir_files[4] = {
-        "assets/sprites/player_down.png",
-        "assets/sprites/player_up.png",
-        "assets/sprites/player_left.png",
-        "assets/sprites/player_right.png"
-    };
-    for (int d = 0; d < 4; d++) {
-        g_ctx.player_dir_sprites[d] = load_png_to_hbitmap(hdcWin, dir_files[d], &g_ctx.player_dir_w[d], &g_ctx.player_dir_h[d]);
-    }
-
     const char* genders[2] = { "m", "f" };
+#if USE_UPDATED_PLAYER_SPRITES
+    static const char* const updated_idle_paths[2][4] = {
+        { // GENDER_MALE (0)
+            "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_2.png",
+            "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_0.png",
+            "assets/sprites/sprites atualizados/left_m/player_m_left_2.png",
+            "assets/sprites/sprites atualizados/right_m/player_m_right_2.png"
+        },
+        { // GENDER_FEMALE (1)
+            "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_2.png",
+            "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_0.png",
+            "assets/sprites/sprites atualizados/left_fem/player_f_left_5.png",
+            "assets/sprites/sprites atualizados/right_fem/player_f_right_5.png"
+        }
+    };
+    static const char* const updated_walk_paths[2][4][PLAYER_WALK_FRAMES] = {
+        { // GENDER_MALE (0)
+            { // DIR_DOWN (0)
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_2.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_2.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_3.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_3.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_2.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_2.png"
+            },
+            { // DIR_UP (1)
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_0.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_0.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_2.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_2.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_0.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_0.png"
+            },
+            { // DIR_LEFT (2)
+                "assets/sprites/sprites atualizados/left_m/player_m_left_1.png",
+                "assets/sprites/sprites atualizados/left_m/player_m_left_1.png",
+                "assets/sprites/sprites atualizados/left_m/player_m_left_2.png",
+                "assets/sprites/sprites atualizados/left_m/player_m_left_2.png",
+                "assets/sprites/sprites atualizados/left_m/player_m_left_3.png",
+                "assets/sprites/sprites atualizados/left_m/player_m_left_3.png",
+                "assets/sprites/sprites atualizados/left_m/player_m_left_2.png",
+                "assets/sprites/sprites atualizados/left_m/player_m_left_2.png"
+            },
+            { // DIR_RIGHT (3)
+                "assets/sprites/sprites atualizados/right_m/player_m_right_1.png",
+                "assets/sprites/sprites atualizados/right_m/player_m_right_1.png",
+                "assets/sprites/sprites atualizados/right_m/player_m_right_2.png",
+                "assets/sprites/sprites atualizados/right_m/player_m_right_2.png",
+                "assets/sprites/sprites atualizados/right_m/player_m_right_3.png",
+                "assets/sprites/sprites atualizados/right_m/player_m_right_3.png",
+                "assets/sprites/sprites atualizados/right_m/player_m_right_2.png",
+                "assets/sprites/sprites atualizados/right_m/player_m_right_2.png"
+            }
+        },
+        { // GENDER_FEMALE (1)
+            { // DIR_DOWN (0)
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_2.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_2.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_3.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_3.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_2.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_2.png"
+            },
+            { // DIR_UP (1)
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_0.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_0.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_2.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_2.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_0.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_0.png"
+            },
+            { // DIR_LEFT (2)
+                "assets/sprites/sprites atualizados/left_fem/player_f_left_1.png",
+                "assets/sprites/sprites atualizados/left_fem/player_f_left_1.png",
+                "assets/sprites/sprites atualizados/left_fem/player_f_left_5.png",
+                "assets/sprites/sprites atualizados/left_fem/player_f_left_5.png",
+                "assets/sprites/sprites atualizados/left_fem/player_f_left_3.png",
+                "assets/sprites/sprites atualizados/left_fem/player_f_left_3.png",
+                "assets/sprites/sprites atualizados/left_fem/player_f_left_5.png",
+                "assets/sprites/sprites atualizados/left_fem/player_f_left_5.png"
+            },
+            { // DIR_RIGHT (3)
+                "assets/sprites/sprites atualizados/right_fem/player_f_right_1.png",
+                "assets/sprites/sprites atualizados/right_fem/player_f_right_1.png",
+                "assets/sprites/sprites atualizados/right_fem/player_f_right_5.png",
+                "assets/sprites/sprites atualizados/right_fem/player_f_right_5.png",
+                "assets/sprites/sprites atualizados/right_fem/player_f_right_3.png",
+                "assets/sprites/sprites atualizados/right_fem/player_f_right_3.png",
+                "assets/sprites/sprites atualizados/right_fem/player_f_right_5.png",
+                "assets/sprites/sprites atualizados/right_fem/player_f_right_5.png"
+            }
+        }
+    };
+    static const char* const updated_run_paths[2][4][PLAYER_RUN_FRAMES] = {
+        { // GENDER_MALE (0)
+            { // DIR_DOWN (0)
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_3.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_3.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_3.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_3.png"
+            },
+            { // DIR_UP (1)
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_run_up_0.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_run_up_0.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_run_up_0.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_run_up_0.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_run_up_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_run_up_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_run_up_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_m/player_m_run_up_1.png"
+            },
+            { // DIR_LEFT (2)
+                "assets/sprites/sprites atualizados/left_m/player_m_left_4.png",
+                "assets/sprites/sprites atualizados/left_m/player_m_left_4.png",
+                "assets/sprites/sprites atualizados/left_m/player_m_left_run_pass_a.png",
+                "assets/sprites/sprites atualizados/left_m/player_m_left_run_pass_a.png",
+                "assets/sprites/sprites atualizados/left_m/player_m_left_6.png",
+                "assets/sprites/sprites atualizados/left_m/player_m_left_6.png",
+                "assets/sprites/sprites atualizados/left_m/player_m_left_run_pass_b.png",
+                "assets/sprites/sprites atualizados/left_m/player_m_left_run_pass_b.png"
+            },
+            { // DIR_RIGHT (3)
+                "assets/sprites/sprites atualizados/right_m/player_m_right_4.png",
+                "assets/sprites/sprites atualizados/right_m/player_m_right_4.png",
+                "assets/sprites/sprites atualizados/right_m/player_m_right_run_pass_a.png",
+                "assets/sprites/sprites atualizados/right_m/player_m_right_run_pass_a.png",
+                "assets/sprites/sprites atualizados/right_m/player_m_right_6.png",
+                "assets/sprites/sprites atualizados/right_m/player_m_right_6.png",
+                "assets/sprites/sprites atualizados/right_m/player_m_right_run_pass_b.png",
+                "assets/sprites/sprites atualizados/right_m/player_m_right_run_pass_b.png"
+            }
+        },
+        { // GENDER_FEMALE (1)
+            { // DIR_DOWN (0)
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_3.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_3.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_3.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_3.png"
+            },
+            { // DIR_UP (1)
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_run_up_0.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_run_up_0.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_run_up_0.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_run_up_0.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_run_up_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_run_up_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_run_up_1.png",
+                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_run_up_1.png"
+            },
+            { // DIR_LEFT (2)
+                "assets/sprites/sprites atualizados/left_fem/player_f_left_4.png",
+                "assets/sprites/sprites atualizados/left_fem/player_f_left_4.png",
+                "assets/sprites/sprites atualizados/left_fem/player_f_left_run_pass_a.png",
+                "assets/sprites/sprites atualizados/left_fem/player_f_left_run_pass_a.png",
+                "assets/sprites/sprites atualizados/left_fem/player_f_left_6.png",
+                "assets/sprites/sprites atualizados/left_fem/player_f_left_6.png",
+                "assets/sprites/sprites atualizados/left_fem/player_f_left_run_pass_b.png",
+                "assets/sprites/sprites atualizados/left_fem/player_f_left_run_pass_b.png"
+            },
+            { // DIR_RIGHT (3)
+                "assets/sprites/sprites atualizados/right_fem/player_f_right_4.png",
+                "assets/sprites/sprites atualizados/right_fem/player_f_right_4.png",
+                "assets/sprites/sprites atualizados/right_fem/player_f_right_run_pass_a.png",
+                "assets/sprites/sprites atualizados/right_fem/player_f_right_run_pass_a.png",
+                "assets/sprites/sprites atualizados/right_fem/player_f_right_6.png",
+                "assets/sprites/sprites atualizados/right_fem/player_f_right_6.png",
+                "assets/sprites/sprites atualizados/right_fem/player_f_right_run_pass_b.png",
+                "assets/sprites/sprites atualizados/right_fem/player_f_right_run_pass_b.png"
+            }
+        }
+    };
+    for (int g = 0; g < 2; g++) {
+        for (int d = 0; d < 4; d++) {
+            g_ctx.player_idle_sprites[g][d] = load_png_to_hbitmap(hdcWin, updated_idle_paths[g][d],
+                &g_ctx.player_idle_w[g][d], &g_ctx.player_idle_h[g][d]);
+            for (int f = 0; f < PLAYER_WALK_FRAMES; f++) {
+                g_ctx.player_walk_sprites[g][d][f] = load_png_to_hbitmap(hdcWin, updated_walk_paths[g][d][f],
+                    &g_ctx.player_walk_w[g][d][f], &g_ctx.player_walk_h[g][d][f]);
+            }
+            for (int f = 0; f < PLAYER_RUN_FRAMES; f++) {
+                g_ctx.player_run_sprites[g][d][f] = load_png_to_hbitmap(hdcWin, updated_run_paths[g][d][f],
+                    &g_ctx.player_run_w[g][d][f], &g_ctx.player_run_h[g][d][f]);
+            }
+        }
+        snprintf(path_buf, sizeof(path_buf), "assets/sprites/portrait_%s.png", genders[g]);
+        g_ctx.portrait_gender[g] = load_png_to_hbitmap(hdcWin, path_buf,
+            &g_ctx.portrait_w[g], &g_ctx.portrait_h[g]);
+    }
+#else
     const char* dir_names[4] = { "down", "up", "left", "right" };
     for (int g = 0; g < 2; g++) {
         for (int d = 0; d < 4; d++) {
             snprintf(path_buf, sizeof(path_buf), "assets/sprites/player_%s_idle_%s.png", genders[g], dir_names[d]);
             g_ctx.player_idle_sprites[g][d] = load_png_to_hbitmap(hdcWin, path_buf,
                 &g_ctx.player_idle_w[g][d], &g_ctx.player_idle_h[g][d]);
-            if (!g_ctx.player_idle_sprites[g][d]) {
-                snprintf(path_buf, sizeof(path_buf), "assets/sprites/player_%s_%s_0.png", genders[g], dir_names[d]);
-                g_ctx.player_idle_sprites[g][d] = load_png_to_hbitmap(hdcWin, path_buf,
-                    &g_ctx.player_idle_w[g][d], &g_ctx.player_idle_h[g][d]);
-            }
             for (int f = 0; f < PLAYER_WALK_FRAMES; f++) {
                 snprintf(path_buf, sizeof(path_buf), "assets/sprites/player_%s_walk_%s_%d.png", genders[g], dir_names[d], f);
                 g_ctx.player_walk_sprites[g][d][f] = load_png_to_hbitmap(hdcWin, path_buf,
                     &g_ctx.player_walk_w[g][d][f], &g_ctx.player_walk_h[g][d][f]);
-                if (!g_ctx.player_walk_sprites[g][d][f]) {
-                    int legacy_f = (f == 0 || f == 4) ? 0 : (f < 4) ? 1 : 2;
-                    snprintf(path_buf, sizeof(path_buf), "assets/sprites/player_%s_%s_%d.png", genders[g], dir_names[d], legacy_f);
-                    g_ctx.player_walk_sprites[g][d][f] = load_png_to_hbitmap(hdcWin, path_buf,
-                        &g_ctx.player_walk_w[g][d][f], &g_ctx.player_walk_h[g][d][f]);
-                }
             }
             for (int f = 0; f < PLAYER_RUN_FRAMES; f++) {
                 snprintf(path_buf, sizeof(path_buf), "assets/sprites/player_%s_run_%s_%d.png", genders[g], dir_names[d], f);
@@ -8365,6 +9941,7 @@ static void init_common_window_and_assets(BattleBackground initial_bg) {
         g_ctx.portrait_gender[g] = load_png_to_hbitmap(hdcWin, path_buf,
             &g_ctx.portrait_w[g], &g_ctx.portrait_h[g]);
     }
+#endif
 
     g_ctx.ui_bar_bitmap = load_png_to_hbitmap(hdcWin, "assets/ui_bottom_bar.png", &g_ctx.ui_bar_w, &g_ctx.ui_bar_h);
 
@@ -8429,7 +10006,6 @@ static void init_common_window_and_assets(BattleBackground initial_bg) {
     g_ctx.vila_lab_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/vila/lab.png", &g_ctx.vila_lab_w, &g_ctx.vila_lab_h);
     g_ctx.vila_pier_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/vila/pier.png", &g_ctx.vila_pier_w, &g_ctx.vila_pier_h);
     g_ctx.vila_border_trees_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/vila/border_trees_overlay.png", &g_ctx.vila_border_trees_w, &g_ctx.vila_border_trees_h);
-    g_ctx.vila_tree_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/bosque/tree_standard.png", &g_ctx.vila_tree_w, &g_ctx.vila_tree_h);
 
     for (int f = 0; f < 4; f++) {
         snprintf(path_buf, sizeof(path_buf), "assets/sprites/vila/water_lake_%d.png", f);
@@ -8484,6 +10060,42 @@ static void init_common_window_and_assets(BattleBackground initial_bg) {
         &g_ctx.quarto_wardrobe_portal_w, &g_ctx.quarto_wardrobe_portal_h);
     g_ctx.caverna_giralolo_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/casa/giralolo_overworld.png",
         &g_ctx.caverna_giralolo_w, &g_ctx.caverna_giralolo_h);
+    g_ctx.cave_wardrobe_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/casa/cave_wardrobe.png",
+        &g_ctx.cave_wardrobe_w, &g_ctx.cave_wardrobe_h);
+
+    // Carrega Portas Animadas (Lolo Store e Lolo Center) e Fonte Central Animada (8 frames) da Cidade
+    for (int f = 0; f < VILA_DOOR_FRAMES; f++) {
+        snprintf(path_buf, sizeof(path_buf), "assets/sprites/cidade/store_door_%d.png", f);
+        g_ctx.cidade_store_door_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
+            &g_ctx.cidade_store_door_w[f], &g_ctx.cidade_store_door_h[f]);
+        snprintf(path_buf, sizeof(path_buf), "assets/sprites/cidade/center_door_%d.png", f);
+        g_ctx.cidade_center_door_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
+            &g_ctx.cidade_center_door_w[f], &g_ctx.cidade_center_door_h[f]);
+    }
+    for (int f = 0; f < CIDADE_FOUNTAIN_FRAMES; f++) {
+        snprintf(path_buf, sizeof(path_buf), "assets/sprites/cidade/fountain_%d.png", f);
+        g_ctx.cidade_fountain_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
+            &g_ctx.cidade_fountain_w[f], &g_ctx.cidade_fountain_h[f]);
+    }
+
+    // Carrega NPCs do Ginasio de Terra (Lider + Discipulos + retratos)
+    g_ctx.gym_leader_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/cidade/gym_leader.png",
+        &g_ctx.gym_leader_w, &g_ctx.gym_leader_h);
+    g_ctx.gym_disciple_east_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/cidade/gym_disciple_east.png",
+        &g_ctx.gym_disciple_east_w, &g_ctx.gym_disciple_east_h);
+    g_ctx.gym_disciple_west_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/cidade/gym_disciple_west.png",
+        &g_ctx.gym_disciple_west_w, &g_ctx.gym_disciple_west_h);
+    g_ctx.gym_leader_portrait_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/cidade/gym_leader_portrait.png",
+        &g_ctx.gym_leader_portrait_w, &g_ctx.gym_leader_portrait_h);
+    g_ctx.gym_disciple_portrait_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/cidade/gym_disciple_portrait.png",
+        &g_ctx.gym_disciple_portrait_w, &g_ctx.gym_disciple_portrait_h);
+
+    // Nova capa oficial da Tela de Título (800x600)
+    g_ctx.title_cover_hbm = load_png_to_hbitmap(hdcWin, "assets/ui/title_cover.png",
+        &g_ctx.title_cover_w, &g_ctx.title_cover_h);
+
+    // Inicializa motor de áudio nativo (waveOut polifônico baixa latência + BGM via MCI)
+    audio_engine_init();
 
     ReleaseDC(g_hwnd, hdcWin);
 }
@@ -8513,6 +10125,7 @@ static void run_main_window_loop(void) {
         }
 
         g_ctx.frame_count++;
+        update_bgm_for_current_mode();
 
         if (g_ctx.app_mode == APP_MODE_BATTLE) {
             if (g_ctx.capture_active) {
@@ -8666,9 +10279,6 @@ static void run_main_window_loop(void) {
     for (int m = 0; m < MAP_COUNT; m++) {
         if (g_ctx.map_bitmaps[m]) DeleteObject(g_ctx.map_bitmaps[m]);
     }
-    for (int d = 0; d < 4; d++) {
-        if (g_ctx.player_dir_sprites[d]) DeleteObject(g_ctx.player_dir_sprites[d]);
-    }
     for (int g = 0; g < 2; g++) {
         for (int d = 0; d < 4; d++) {
             if (g_ctx.player_idle_sprites[g][d]) DeleteObject(g_ctx.player_idle_sprites[g][d]);
@@ -8723,7 +10333,6 @@ static void run_main_window_loop(void) {
     if (g_ctx.vila_lab_hbm)          DeleteObject(g_ctx.vila_lab_hbm);
     if (g_ctx.vila_pier_hbm)         DeleteObject(g_ctx.vila_pier_hbm);
     if (g_ctx.vila_border_trees_hbm) DeleteObject(g_ctx.vila_border_trees_hbm);
-    if (g_ctx.vila_tree_hbm)         DeleteObject(g_ctx.vila_tree_hbm);
 
     for (int f = 0; f < 4; f++) {
         if (g_ctx.vila_water_lake_hbm[f]) DeleteObject(g_ctx.vila_water_lake_hbm[f]);
@@ -8747,6 +10356,19 @@ static void run_main_window_loop(void) {
     if (g_ctx.casa_floor_lamp_hbm)        DeleteObject(g_ctx.casa_floor_lamp_hbm);
     if (g_ctx.quarto_wardrobe_portal_hbm) DeleteObject(g_ctx.quarto_wardrobe_portal_hbm);
     if (g_ctx.caverna_giralolo_hbm)       DeleteObject(g_ctx.caverna_giralolo_hbm);
+    if (g_ctx.cave_wardrobe_hbm)          DeleteObject(g_ctx.cave_wardrobe_hbm);
+    for (int f = 0; f < VILA_DOOR_FRAMES; f++) {
+        if (g_ctx.cidade_store_door_hbm[f])  DeleteObject(g_ctx.cidade_store_door_hbm[f]);
+        if (g_ctx.cidade_center_door_hbm[f]) DeleteObject(g_ctx.cidade_center_door_hbm[f]);
+    }
+    for (int f = 0; f < CIDADE_FOUNTAIN_FRAMES; f++) {
+        if (g_ctx.cidade_fountain_hbm[f])    DeleteObject(g_ctx.cidade_fountain_hbm[f]);
+    }
+    if (g_ctx.gym_leader_hbm)            DeleteObject(g_ctx.gym_leader_hbm);
+    if (g_ctx.gym_disciple_east_hbm)     DeleteObject(g_ctx.gym_disciple_east_hbm);
+    if (g_ctx.gym_disciple_west_hbm)     DeleteObject(g_ctx.gym_disciple_west_hbm);
+    if (g_ctx.gym_leader_portrait_hbm)   DeleteObject(g_ctx.gym_leader_portrait_hbm);
+    if (g_ctx.gym_disciple_portrait_hbm) DeleteObject(g_ctx.gym_disciple_portrait_hbm);
 
     if (g_ctx.enemy_silhouette_black) DeleteObject(g_ctx.enemy_silhouette_black);
     if (g_ctx.enemy_silhouette_cyan)  DeleteObject(g_ctx.enemy_silhouette_cyan);
@@ -8760,45 +10382,13 @@ static void run_main_window_loop(void) {
     DeleteObject(g_ctx.font_small_pixel);
     DeleteObject(g_ctx.font_tiny_pixel);
 
+    if (g_ctx.title_cover_hbm) DeleteObject(g_ctx.title_cover_hbm);
+
     if (g_ctx.font_loaded > 0) {
         RemoveFontResourceExA("assets/fonts/pokemon_pixel.ttf", FR_PRIVATE, 0);
     }
-}
 
-void run_gui_battle(Pokemon player_mon, Pokemon enemy_mon, BattleBackground bg_type) {
-    run_gui_battle_wild(player_mon, enemy_mon, bg_type, (bg_type == BG_GYM ? 0 : 1));
-}
-
-void run_gui_battle_wild(Pokemon player_mon, Pokemon enemy_mon, BattleBackground bg_type, int is_wild) {
-    memset(&g_ctx, 0, sizeof(BattleContext));
-    g_ctx.lab_chosen_starter = -1;
-    g_ctx.player_render_alpha = 255;
-
-    init_player_state(&g_ctx.player_state);
-    g_ctx.player_state.team[0] = player_mon;
-    g_ctx.player = player_mon;
-    g_ctx.enemy = enemy_mon;
-
-    g_ctx.app_mode = APP_MODE_BATTLE;
-    g_ctx.standalone_battle = 1;
-    g_ctx.is_wild = is_wild;
-    g_ctx.captured = 0;
-
-    g_ctx.player.battle_agility = player_mon.agility;
-    g_ctx.enemy.battle_agility = enemy_mon.agility;
-
-    g_ctx.player_display_hp = (float)player_mon.current_hp;
-    g_ctx.enemy_display_hp = (float)enemy_mon.current_hp;
-    g_ctx.state = GUI_STATE_INTRO;
-    g_ctx.bg_type = bg_type;
-    g_ctx.hovered_move_idx = 0;
-
-    g_ctx.map_transition_active = 1;
-    g_ctx.map_transition_frame = 20;
-    g_ctx.map_transition_dir = -1;
-
-    init_common_window_and_assets(bg_type);
-    run_main_window_loop();
+    audio_engine_shutdown();
 }
 
 void run_gui_game(void) {
@@ -8809,7 +10399,6 @@ void run_gui_game(void) {
     g_ctx.enemy = create_rabito(5);
 
     g_ctx.app_mode = APP_MODE_TITLE;
-    g_ctx.standalone_battle = 0;
     g_ctx.game_started = 0;
     g_ctx.current_map = MAP_VILA;
     g_ctx.player_tx = 15;
@@ -8817,6 +10406,7 @@ void run_gui_game(void) {
     g_ctx.player_dir = DIR_DOWN;
     g_ctx.player_render_alpha = 255;
     g_ctx.lab_chosen_starter = -1;
+    init_default_care_stats();
     sync_player_screen_pos();
     g_ctx.session_start_time = time(NULL);
     g_ctx.total_play_time_seconds = 0;
