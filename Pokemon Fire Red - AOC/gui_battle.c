@@ -147,6 +147,7 @@ typedef enum {
     SFX_DOOR,
     SFX_STEP_L,
     SFX_STEP_R,
+    SFX_CAPTURE_SUCCESS,
     SFX_COUNT
 } SfxId;
 
@@ -395,7 +396,6 @@ typedef struct {
     // Toggle para testar os sprites atualizados em assets/sprites/sprites atualizados/
     // Alterar para 0 e recompilar reverte para os sprites legados assets/sprites/player_*.png
     // (Set to 0 and recompile to cleanly revert to legacy assets/sprites/player_*.png sprites)
-    #define USE_UPDATED_PLAYER_SPRITES 1
     #define PLAYER_WALK_FRAMES 8
     #define PLAYER_RUN_FRAMES  8
     HBITMAP player_walk_sprites[2][4][PLAYER_WALK_FRAMES];
@@ -685,8 +685,9 @@ static void audio_engine_init(void) {
     load_wav_pcm_mono16("assets/audio/sfx_hit_weak.wav",   &g_sfx_pcm[SFX_HIT_WEAK],   &g_sfx_len[SFX_HIT_WEAK]);
     load_wav_pcm_mono16("assets/audio/sfx_hit_super.wav",  &g_sfx_pcm[SFX_HIT_SUPER],  &g_sfx_len[SFX_HIT_SUPER]);
     load_wav_pcm_mono16("assets/audio/sfx_door.wav",       &g_sfx_pcm[SFX_DOOR],       &g_sfx_len[SFX_DOOR]);
-    load_wav_pcm_mono16("assets/audio/sfx_step_l.wav",     &g_sfx_pcm[SFX_STEP_L],     &g_sfx_len[SFX_STEP_L]);
-    load_wav_pcm_mono16("assets/audio/sfx_step_r.wav",     &g_sfx_pcm[SFX_STEP_R],     &g_sfx_len[SFX_STEP_R]);
+    load_wav_pcm_mono16("assets/audio/sfx_step_l.wav",          &g_sfx_pcm[SFX_STEP_L],          &g_sfx_len[SFX_STEP_L]);
+    load_wav_pcm_mono16("assets/audio/sfx_step_r.wav",          &g_sfx_pcm[SFX_STEP_R],          &g_sfx_len[SFX_STEP_R]);
+    load_wav_pcm_mono16("assets/audio/sfx_capture_success.wav", &g_sfx_pcm[SFX_CAPTURE_SUCCESS], &g_sfx_len[SFX_CAPTURE_SUCCESS]);
 
     WAVEFORMATEX wfx;
     memset(&wfx, 0, sizeof(wfx));
@@ -883,6 +884,36 @@ static HBITMAP load_png_to_hbitmap(HDC hdc, const char* filepath, int* out_w, in
     *out_w = w;
     *out_h = h;
     return hbm;
+}
+
+// Helpers GDI reutilizáveis (mapeiam 1-para-1 para sub-rotinas de UI em Assembly)
+static void draw_fill_rect(HDC hdc, int x, int y, int w, int h, COLORREF col) {
+    RECT rc = { x, y, x + w, y + h };
+    HBRUSH br = CreateSolidBrush(col);
+    FillRect(hdc, &rc, br);
+    DeleteObject(br);
+}
+
+static void draw_round_box(HDC hdc, int x, int y, int w, int h, int r, COLORREF fill, COLORREF border, int pen_w) {
+    HBRUSH br = CreateSolidBrush(fill);
+    HPEN pen = CreatePen(PS_SOLID, pen_w, border);
+    HGDIOBJ ob = SelectObject(hdc, br), op = SelectObject(hdc, pen);
+    RoundRect(hdc, x, y, x + w, y + h, r, r);
+    SelectObject(hdc, ob); SelectObject(hdc, op);
+    DeleteObject(br); DeleteObject(pen);
+}
+
+static void draw_text_rect(HDC hdc, int x, int y, int w, int h, HFONT font, COLORREF col, const char* txt, UINT flags) {
+    SetBkMode(hdc, TRANSPARENT);
+    if (font) SelectObject(hdc, font);
+    SetTextColor(hdc, col);
+    RECT rc = { x, y, x + w, y + h };
+    DrawTextA(hdc, txt, -1, &rc, flags);
+}
+
+static void draw_ui_btn(HDC hdc, int x, int y, int w, int h, int r, COLORREF fill, COLORREF border, int pen_w, HFONT font, COLORREF col, const char* txt) {
+    draw_round_box(hdc, x, y, w, h, r, fill, border, pen_w);
+    draw_text_rect(hdc, x, y, w, h, font, col, txt, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 
 static void draw_alpha_bitmap_rect(HDC hdcDest, int destX, int destY, int destW, int destH,
@@ -1617,10 +1648,7 @@ static void draw_status_hud(HDC hdc, const Pokemon* p, float display_hp, int x, 
     RoundRect(hdc, x + 125, y + 10, x + 185, y + 25, 4, 4);
     DeleteObject(tBg1);
 
-    SelectObject(hdc, g_ctx.font_tiny_pixel);
-    SetTextColor(hdc, RGB(255, 255, 255));
-    RECT rt1 = { x + 125, y + 10, x + 185, y + 25 };
-    DrawTextA(hdc, get_type_name(p->type1), -1, &rt1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, x + 125, y + 10, (x + 185) - (x + 125), (y + 25) - (y + 10), g_ctx.font_tiny_pixel, RGB(255, 255, 255), get_type_name(p->type1), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     if (p->type2 != TYPE_NONE && p->type2 != p->type1) {
         unsigned long col2 = get_type_color(p->type2);
@@ -1701,10 +1729,7 @@ static void draw_dialog_message(HDC hdc, const char* msg) {
 static void render_shutter_transition(HDC hdc, float progress) {
     if (progress <= 0.001f) return;
     if (progress >= 0.999f) {
-        RECT rScreen = { 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT };
-        HBRUSH bBlack = CreateSolidBrush(RGB(10, 12, 18));
-        FillRect(hdc, &rScreen, bBlack);
-        DeleteObject(bBlack);
+        draw_fill_rect(hdc, 0, 0, (WINDOW_WIDTH) - (0), (WINDOW_HEIGHT) - (0), RGB(10, 12, 18));
         return;
     }
 
@@ -2751,6 +2776,7 @@ static void update_capture_animation(void) {
                 if (g_ctx.capture_will_succeed) {
                     g_ctx.capture_phase = CAP_PHASE_SUCCESS;
                     g_ctx.capture_timer = 0;
+                    play_sfx(SFX_CAPTURE_SUCCESS);
                 } else {
                     g_ctx.capture_phase = CAP_PHASE_FAIL_RED_BEAM;
                     g_ctx.capture_timer = 0;
@@ -3100,10 +3126,7 @@ static void render_scene(HDC hdc) {
         SelectObject(hdcMemBg, oldBmpBg);
         DeleteDC(hdcMemBg);
     } else {
-        RECT skyRect = { 0, 0, WINDOW_WIDTH, 420 };
-        HBRUSH skyBrush = CreateSolidBrush(RGB(175, 215, 245));
-        FillRect(hdc, &skyRect, skyBrush);
-        DeleteObject(skyBrush);
+        draw_fill_rect(hdc, 0, 0, (WINDOW_WIDTH) - (0), (420) - (0), RGB(175, 215, 245));
     }
 
     // 2. Coordenadas das plataformas
@@ -3225,10 +3248,7 @@ static void render_scene(HDC hdc) {
         SelectObject(hdcMemBar, oldBmpBar);
         DeleteDC(hdcMemBar);
     } else {
-        RECT r = { 0, bar_y, WINDOW_WIDTH, WINDOW_HEIGHT };
-        HBRUSH b = CreateSolidBrush(RGB(30, 32, 40));
-        FillRect(hdc, &r, b);
-        DeleteObject(b);
+        draw_fill_rect(hdc, 0, bar_y, (WINDOW_WIDTH) - (0), (WINDOW_HEIGHT) - (bar_y), RGB(30, 32, 40));
     }
 
     // Coordenadas dos 4 botões oficiais
@@ -3425,11 +3445,7 @@ static void render_scene(HDC hdc) {
             int is_active = (g_ctx.hovered_move_idx == i);
 
             COLORREF btn_bg = !unlocked ? RGB(215, 215, 215) : (is_active ? RGB(255, 255, 240) : RGB(244, 244, 236));
-            HBRUSH mBg = CreateSolidBrush(btn_bg);
-            HPEN mPen = CreatePen(PS_SOLID, is_active ? 3 : 2, !unlocked ? RGB(160, 160, 160) : (is_active ? RGB(220, 60, 40) : RGB(140, 140, 130)));
-            SelectObject(hdc, mBg); SelectObject(hdc, mPen);
-            RoundRect(hdc, mv_x[i], mv_y[i], mv_x[i] + mv_w, mv_y[i] + mv_h, 8, 8);
-            DeleteObject(mBg); DeleteObject(mPen);
+            draw_round_box(hdc, mv_x[i], mv_y[i], (mv_x[i] + mv_w) - (mv_x[i]), (mv_y[i] + mv_h) - (mv_y[i]), 8, btn_bg, !unlocked ? RGB(160, 160, 160) : (is_active ? RGB(220, 60, 40) : RGB(140, 140, 130)), is_active ? 3 : 2);
 
             SetBkMode(hdc, TRANSPARENT);
 
@@ -3437,15 +3453,9 @@ static void render_scene(HDC hdc) {
             HFONT name_font = (strlen(m->name) >= 14) ? g_ctx.font_info : g_ctx.font_move_name;
 
             if (!unlocked) {
-                SelectObject(hdc, name_font);
-                SetTextColor(hdc, RGB(120, 120, 120));
-                RECT rLName = { mv_x[i] + 10, mv_y[i] + 6, mv_x[i] + mv_w - 6, mv_y[i] + 28 };
-                DrawTextA(hdc, m->name, -1, &rLName, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                draw_text_rect(hdc, mv_x[i] + 10, mv_y[i] + 6, (mv_x[i] + mv_w - 6) - (mv_x[i] + 10), (mv_y[i] + 28) - (mv_y[i] + 6), name_font, RGB(120, 120, 120), m->name, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
-                SelectObject(hdc, g_ctx.font_small_pixel);
-                SetTextColor(hdc, RGB(180, 50, 50));
-                RECT rLock = { mv_x[i] + 10, mv_y[i] + 28, mv_x[i] + mv_w - 6, mv_y[i] + 46 };
-                DrawTextA(hdc, "[BLOQUEADO-LV 7]", -1, &rLock, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                draw_text_rect(hdc, mv_x[i] + 10, mv_y[i] + 28, (mv_x[i] + mv_w - 6) - (mv_x[i] + 10), (mv_y[i] + 46) - (mv_y[i] + 28), g_ctx.font_small_pixel, RGB(180, 50, 50), "[BLOQUEADO-LV 7]", DT_LEFT | DT_VCENTER | DT_SINGLELINE);
             } else {
                 if (is_active) {
                     SelectObject(hdc, g_ctx.font_move_name);
@@ -3454,10 +3464,7 @@ static void render_scene(HDC hdc) {
                     DrawTextA(hdc, ">", 1, &rArrow, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
                 }
 
-                SelectObject(hdc, name_font);
-                SetTextColor(hdc, usable ? RGB(32, 32, 32) : RGB(140, 140, 140));
-                RECT rName = { mv_x[i] + (is_active ? 16 : 10), mv_y[i] + 6, mv_x[i] + mv_w - 6, mv_y[i] + 28 };
-                DrawTextA(hdc, m->name, -1, &rName, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                draw_text_rect(hdc, mv_x[i] + (is_active ? 16 : 10), mv_y[i] + 6, (mv_x[i] + mv_w - 6) - (mv_x[i] + (is_active ? 16 : 10)), (mv_y[i] + 28) - (mv_y[i] + 6), name_font, usable ? RGB(32, 32, 32) : RGB(140, 140, 140), m->name, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
                 char pp_str[24];
                 if (m->infinite_pp) {
@@ -3466,10 +3473,7 @@ static void render_scene(HDC hdc) {
                     snprintf(pp_str, sizeof(pp_str), "PP %d/%d", m->current_pp, m->max_pp);
                 }
 
-                SelectObject(hdc, g_ctx.font_small_pixel);
-                SetTextColor(hdc, m->infinite_pp ? RGB(30, 130, 60) : RGB(90, 95, 105));
-                RECT rPP = { mv_x[i] + (is_active ? 16 : 10), mv_y[i] + 28, mv_x[i] + mv_w - 6, mv_y[i] + 46 };
-                DrawTextA(hdc, pp_str, -1, &rPP, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                draw_text_rect(hdc, mv_x[i] + (is_active ? 16 : 10), mv_y[i] + 28, (mv_x[i] + mv_w - 6) - (mv_x[i] + (is_active ? 16 : 10)), (mv_y[i] + 46) - (mv_y[i] + 28), g_ctx.font_small_pixel, m->infinite_pp ? RGB(30, 130, 60) : RGB(90, 95, 105), pp_str, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
                 if (hover && g_ctx.mouse_clicked) {
                     execute_battle_move_action(i);
@@ -3484,11 +3488,7 @@ static void render_scene(HDC hdc) {
         int panel_w = 376;
         int panel_h = 152;
 
-        HBRUSH pBg = CreateSolidBrush(RGB(24, 34, 52));
-        HPEN pPen = CreatePen(PS_SOLID, 2, RGB(224, 144, 40));
-        SelectObject(hdc, pBg); SelectObject(hdc, pPen);
-        RoundRect(hdc, panel_x, panel_y, panel_x + panel_w, panel_y + panel_h, 10, 10);
-        DeleteObject(pBg); DeleteObject(pPen);
+        draw_round_box(hdc, panel_x, panel_y, (panel_x + panel_w) - (panel_x), (panel_y + panel_h) - (panel_y), 10, RGB(24, 34, 52), RGB(224, 144, 40), 2);
 
         if (g_ctx.hovered_move_idx >= 0 && g_ctx.hovered_move_idx < g_ctx.player.num_moves) {
             Move* sel = &g_ctx.player.moves[g_ctx.hovered_move_idx];
@@ -3496,17 +3496,9 @@ static void render_scene(HDC hdc) {
             unsigned long type_hex = get_type_color(sel->type);
             COLORREF t_col = RGB((type_hex >> 16) & 0xFF, (type_hex >> 8) & 0xFF, type_hex & 0xFF);
 
-            HBRUSH tBg = CreateSolidBrush(t_col);
-            HPEN tPen = CreatePen(PS_SOLID, 1, RGB(255, 255, 255));
-            SelectObject(hdc, tBg); SelectObject(hdc, tPen);
-            RoundRect(hdc, panel_x + 18, panel_y + 14, panel_x + 130, panel_y + 38, 6, 6);
-            DeleteObject(tBg); DeleteObject(tPen);
+            draw_round_box(hdc, panel_x + 18, panel_y + 14, (panel_x + 130) - (panel_x + 18), (panel_y + 38) - (panel_y + 14), 6, t_col, RGB(255, 255, 255), 1);
 
-            SelectObject(hdc, g_ctx.font_info);
-            SetBkMode(hdc, TRANSPARENT);
-            SetTextColor(hdc, RGB(255, 255, 255));
-            RECT rT = { panel_x + 18, panel_y + 14, panel_x + 130, panel_y + 38 };
-            DrawTextA(hdc, get_type_name(sel->type), -1, &rT, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            draw_text_rect(hdc, panel_x + 18, panel_y + 14, (panel_x + 130) - (panel_x + 18), (panel_y + 38) - (panel_y + 14), g_ctx.font_info, RGB(255, 255, 255), get_type_name(sel->type), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             char info_pp[32], info_pow[48];
             if (sel->infinite_pp) {
@@ -3521,18 +3513,10 @@ static void render_scene(HDC hdc) {
                 snprintf(info_pow, sizeof(info_pow), "STATUS / AGI");
             }
 
-            SelectObject(hdc, g_ctx.font_info);
-            SetTextColor(hdc, RGB(255, 230, 80));
-            RECT rPPInfo = { panel_x + 138, panel_y + 14, panel_x + 242, panel_y + 38 };
-            DrawTextA(hdc, info_pp, -1, &rPPInfo, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-            SetTextColor(hdc, RGB(230, 235, 245));
-            RECT rPowInfo = { panel_x + 236, panel_y + 14, panel_x + panel_w - 16, panel_y + 38 };
-            DrawTextA(hdc, info_pow, -1, &rPowInfo, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            draw_text_rect(hdc, panel_x + 138, panel_y + 14, (panel_x + 242) - (panel_x + 138), (panel_y + 38) - (panel_y + 14), g_ctx.font_info, RGB(255, 230, 80), info_pp, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            draw_text_rect(hdc, panel_x + 236, panel_y + 14, (panel_x + panel_w - 16) - (panel_x + 236), (panel_y + 38) - (panel_y + 14), NULL, RGB(230, 235, 245), info_pow, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
-            SelectObject(hdc, g_ctx.font_small_pixel);
-            SetTextColor(hdc, RGB(180, 200, 220));
-            RECT rDesc = { panel_x + 20, panel_y + 48, panel_x + panel_w - 20, panel_y + 92 };
-            DrawTextA(hdc, sel->description, -1, &rDesc, DT_WORDBREAK | DT_LEFT);
+            draw_text_rect(hdc, panel_x + 20, panel_y + 48, (panel_x + panel_w - 20) - (panel_x + 20), (panel_y + 92) - (panel_y + 48), g_ctx.font_small_pixel, RGB(180, 200, 220), sel->description, DT_WORDBREAK | DT_LEFT);
         }
 
         // Botão [ VOLTAR ]
@@ -3542,17 +3526,9 @@ static void render_scene(HDC hdc) {
         if (h_back && g_ctx.mouse_active) g_ctx.hovered_move_idx = 4;
         int is_back = (g_ctx.hovered_move_idx == 4);
 
-        HBRUSH bBg = CreateSolidBrush(is_back ? RGB(70, 85, 110) : RGB(48, 60, 82));
-        HPEN bPen = CreatePen(PS_SOLID, is_back ? 3 : 2, is_back ? RGB(255, 240, 120) : RGB(100, 115, 135));
-        SelectObject(hdc, bBg); SelectObject(hdc, bPen);
-        RoundRect(hdc, back_x, back_y, back_x + back_w, back_y + back_h, 8, 8);
-        DeleteObject(bBg); DeleteObject(bPen);
+        draw_round_box(hdc, back_x, back_y, (back_x + back_w) - (back_x), (back_y + back_h) - (back_y), 8, is_back ? RGB(70, 85, 110) : RGB(48, 60, 82), is_back ? RGB(255, 240, 120) : RGB(100, 115, 135), is_back ? 3 : 2);
 
-        SelectObject(hdc, g_ctx.font_dialog);
-        SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, RGB(255, 255, 255));
-        RECT rB = { back_x, back_y, back_x + back_w, back_y + back_h };
-        DrawTextA(hdc, is_back ? "> VOLTAR [B] <" : "VOLTAR [B]", -1, &rB, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, back_x, back_y, (back_x + back_w) - (back_x), (back_y + back_h) - (back_y), g_ctx.font_dialog, RGB(255, 255, 255), is_back ? "> VOLTAR [B] <" : "VOLTAR [B]", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (h_back && g_ctx.mouse_clicked) {
             execute_battle_move_action(4);
@@ -3574,11 +3550,7 @@ static void render_scene(HDC hdc) {
             int is_focused = (g_ctx.hovered_bag_idx == i);
 
             COLORREF bg_col = is_focused ? RGB(255, 255, 240) : RGB(244, 244, 236);
-            HBRUSH mBg = CreateSolidBrush(bg_col);
-            HPEN mPen = CreatePen(PS_SOLID, 2, is_focused ? RGB(220, 60, 40) : RGB(140, 140, 130));
-            SelectObject(hdc, mBg); SelectObject(hdc, mPen);
-            RoundRect(hdc, itm_x, itm_y[i], itm_x + itm_w, itm_y[i] + itm_h, 6, 6);
-            DeleteObject(mBg); DeleteObject(mPen);
+            draw_round_box(hdc, itm_x, itm_y[i], (itm_x + itm_w) - (itm_x), (itm_y[i] + itm_h) - (itm_y[i]), 6, bg_col, is_focused ? RGB(220, 60, 40) : RGB(140, 140, 130), 2);
 
             SetBkMode(hdc, TRANSPARENT);
             SelectObject(hdc, g_ctx.font_dialog);
@@ -3603,11 +3575,7 @@ static void render_scene(HDC hdc) {
 
         // Painel Direito: Descrição do item e [VOLTAR]
         int panel_x = 408, panel_y = 432, panel_w = 376, panel_h = 152;
-        HBRUSH pBg = CreateSolidBrush(RGB(24, 34, 52));
-        HPEN pPen = CreatePen(PS_SOLID, 2, RGB(224, 144, 40));
-        SelectObject(hdc, pBg); SelectObject(hdc, pPen);
-        RoundRect(hdc, panel_x, panel_y, panel_x + panel_w, panel_y + panel_h, 10, 10);
-        DeleteObject(pBg); DeleteObject(pPen);
+        draw_round_box(hdc, panel_x, panel_y, (panel_x + panel_w) - (panel_x), (panel_y + panel_h) - (panel_y), 10, RGB(24, 34, 52), RGB(224, 144, 40), 2);
 
         if (g_ctx.hovered_bag_idx >= 0 && g_ctx.hovered_bag_idx < ITEM_TOTAL_TYPES) {
             Item* itm = &g_ctx.player_state.bag[g_ctx.hovered_bag_idx];
@@ -3616,10 +3584,7 @@ static void render_scene(HDC hdc) {
             SetTextColor(hdc, RGB(255, 230, 80));
             TextOutA(hdc, panel_x + 20, panel_y + 16, itm->name, (int)strlen(itm->name));
 
-            SelectObject(hdc, g_ctx.font_small_pixel);
-            SetTextColor(hdc, RGB(220, 225, 235));
-            RECT rDesc = { panel_x + 20, panel_y + 48, panel_x + panel_w - 20, panel_y + 90 };
-            DrawTextA(hdc, itm->description, -1, &rDesc, DT_WORDBREAK | DT_LEFT);
+            draw_text_rect(hdc, panel_x + 20, panel_y + 48, (panel_x + panel_w - 20) - (panel_x + 20), (panel_y + 90) - (panel_y + 48), g_ctx.font_small_pixel, RGB(220, 225, 235), itm->description, DT_WORDBREAK | DT_LEFT);
 
             char price_buf[64];
             snprintf(price_buf, sizeof(price_buf), "Preco: %d Cr. | Saldo: %d Cr.", itm->price, g_ctx.player_state.credits);
@@ -3634,17 +3599,9 @@ static void render_scene(HDC hdc) {
         if (mouse_back && g_ctx.mouse_active) g_ctx.hovered_bag_idx = 3;
         int is_back = (g_ctx.hovered_bag_idx == 3);
 
-        HBRUSH bBg = CreateSolidBrush(is_back ? RGB(70, 85, 110) : RGB(48, 60, 82));
-        HPEN bPen = CreatePen(PS_SOLID, 2, is_back ? RGB(255, 240, 120) : RGB(100, 115, 135));
-        SelectObject(hdc, bBg); SelectObject(hdc, bPen);
-        RoundRect(hdc, back_x, back_y, back_x + back_w, back_y + back_h, 8, 8);
-        DeleteObject(bBg); DeleteObject(bPen);
+        draw_round_box(hdc, back_x, back_y, (back_x + back_w) - (back_x), (back_y + back_h) - (back_y), 8, is_back ? RGB(70, 85, 110) : RGB(48, 60, 82), is_back ? RGB(255, 240, 120) : RGB(100, 115, 135), 2);
 
-        SelectObject(hdc, g_ctx.font_dialog);
-        SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, RGB(255, 255, 255));
-        RECT rB = { back_x, back_y, back_x + back_w, back_y + back_h };
-        DrawTextA(hdc, is_back ? "> VOLTAR [B] <" : "VOLTAR [B]", -1, &rB, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, back_x, back_y, (back_x + back_w) - (back_x), (back_y + back_h) - (back_y), g_ctx.font_dialog, RGB(255, 255, 255), is_back ? "> VOLTAR [B] <" : "VOLTAR [B]", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (mouse_back && g_ctx.mouse_clicked) {
             execute_battle_bag_action(3);
@@ -3669,11 +3626,7 @@ static void render_scene(HDC hdc) {
             int is_focused = (g_ctx.hovered_team_idx == i);
 
             COLORREF bg_col = is_active ? RGB(230, 245, 230) : (is_focused ? RGB(255, 255, 240) : RGB(244, 244, 236));
-            HBRUSH mBg = CreateSolidBrush(bg_col);
-            HPEN mPen = CreatePen(PS_SOLID, 2, is_active ? RGB(40, 180, 60) : (is_focused ? RGB(220, 60, 40) : RGB(140, 140, 130)));
-            SelectObject(hdc, mBg); SelectObject(hdc, mPen);
-            RoundRect(hdc, t_x[i], t_y[i], t_x[i] + t_w, t_y[i] + t_h, 6, 6);
-            DeleteObject(mBg); DeleteObject(mPen);
+            draw_round_box(hdc, t_x[i], t_y[i], (t_x[i] + t_w) - (t_x[i]), (t_y[i] + t_h) - (t_y[i]), 6, bg_col, is_active ? RGB(40, 180, 60) : (is_focused ? RGB(220, 60, 40) : RGB(140, 140, 130)), 2);
 
             int sid = (tp->sprite_id >= 1 && tp->sprite_id <= 11) ? tp->sprite_id : 1;
             if (g_ctx.icon_sprites[sid]) {
@@ -3712,21 +3665,14 @@ static void render_scene(HDC hdc) {
 
         // Painel Direito
         int panel_x = 408, panel_y = 432, panel_w = 376, panel_h = 152;
-        HBRUSH pBg = CreateSolidBrush(RGB(24, 34, 52));
-        HPEN pPen = CreatePen(PS_SOLID, 2, RGB(224, 144, 40));
-        SelectObject(hdc, pBg); SelectObject(hdc, pPen);
-        RoundRect(hdc, panel_x, panel_y, panel_x + panel_w, panel_y + panel_h, 10, 10);
-        DeleteObject(pBg); DeleteObject(pPen);
+        draw_round_box(hdc, panel_x, panel_y, (panel_x + panel_w) - (panel_x), (panel_y + panel_h) - (panel_y), 10, RGB(24, 34, 52), RGB(224, 144, 40), 2);
 
         SelectObject(hdc, g_ctx.font_title);
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, RGB(255, 230, 80));
         TextOutA(hdc, panel_x + 20, panel_y + 16, "EQUIPE DE COMBATE", 17);
 
-        SelectObject(hdc, g_ctx.font_small_pixel);
-        SetTextColor(hdc, RGB(220, 225, 235));
-        RECT rTeam = { panel_x + 20, panel_y + 46, panel_x + panel_w - 20, panel_y + 90 };
-        DrawTextA(hdc, "Selecione uma criatura saudavel para trocar em combate (o oponente tera direito a 1 acao na troca).", -1, &rTeam, DT_WORDBREAK | DT_LEFT);
+        draw_text_rect(hdc, panel_x + 20, panel_y + 46, (panel_x + panel_w - 20) - (panel_x + 20), (panel_y + 90) - (panel_y + 46), g_ctx.font_small_pixel, RGB(220, 225, 235), "Selecione uma criatura saudavel para trocar em combate (o oponente tera direito a 1 acao na troca).", DT_WORDBREAK | DT_LEFT);
 
         // Botão [VOLTAR]
         int back_x = panel_x + 98, back_y = panel_y + 102, back_w = 180, back_h = 38;
@@ -3735,17 +3681,9 @@ static void render_scene(HDC hdc) {
         if (mouse_back && g_ctx.mouse_active) g_ctx.hovered_team_idx = g_ctx.player_state.team_count;
         int is_back = (g_ctx.hovered_team_idx == g_ctx.player_state.team_count);
 
-        HBRUSH bBg = CreateSolidBrush(is_back ? RGB(70, 85, 110) : RGB(48, 60, 82));
-        HPEN bPen = CreatePen(PS_SOLID, 2, is_back ? RGB(255, 240, 120) : RGB(100, 115, 135));
-        SelectObject(hdc, bBg); SelectObject(hdc, bPen);
-        RoundRect(hdc, back_x, back_y, back_x + back_w, back_y + back_h, 8, 8);
-        DeleteObject(bBg); DeleteObject(bPen);
+        draw_round_box(hdc, back_x, back_y, (back_x + back_w) - (back_x), (back_y + back_h) - (back_y), 8, is_back ? RGB(70, 85, 110) : RGB(48, 60, 82), is_back ? RGB(255, 240, 120) : RGB(100, 115, 135), 2);
 
-        SelectObject(hdc, g_ctx.font_dialog);
-        SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, RGB(255, 255, 255));
-        RECT rB = { back_x, back_y, back_x + back_w, back_y + back_h };
-        DrawTextA(hdc, is_back ? "> VOLTAR [B] <" : "VOLTAR [B]", -1, &rB, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, back_x, back_y, (back_x + back_w) - (back_x), (back_y + back_h) - (back_y), g_ctx.font_dialog, RGB(255, 255, 255), is_back ? "> VOLTAR [B] <" : "VOLTAR [B]", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (mouse_back && g_ctx.mouse_clicked) {
             play_sfx(SFX_CLICK);
@@ -4040,41 +3978,41 @@ static int get_map_rows(OverworldMapId map_id) {
     return MAP_ROWS;
 }
 
-// Grade de colisão da Caverna Secreta do Giralolo (24 colunas x 32 linhas):
-// '#' bloqueado, '.' livre, 'W' armario de entrada/saida, 'G' Giralolo no platô superior
+// Grade de colisão da Caverna Secreta do Giralolo (24 colunas x 32 linhas, alinhada pixel a pixel ao cenário HD):
+// '#' bloqueado (paredes, lagos, cristais, penhascos), '.' livre, 'W' portal do armário, 'G' Giralolo no altar rúnico
 static const char CAVERNA_GRID[32][25] = {
     "########################", // 00
     "########################", // 01
     "########################", // 02
-    "############...#########", // 03
-    "###########...G...######", // 04
-    "############........####", // 05
-    "#############...##..####", // 06
-    "##################..####", // 07
-    "##################..####", // 08
-    "##################..####", // 09
-    "##############......####", // 10
-    "##############..########", // 11
-    "#############...########", // 12
-    "############...#########", // 13
-    "############..##########", // 14
-    "##########....##########", // 15
-    "#######.....############", // 16
-    "######..################", // 17
-    "######..################", // 18
-    "######.........#########", // 19
-    "#######.........########", // 20
-    "##############......####", // 21
-    "##################..####", // 22
-    "##################....##", // 23
-    "###################...##", // 24
-    "####################..##", // 25
-    "#############.........##", // 26
-    "############...#########", // 27
-    "############WWW#########", // 28
-    "############WWW#########", // 29
-    "############WWW#########", // 30
-    "########################" // 31
+    "########################", // 03
+    "########........########", // 04
+    "########...GG...########", // 05
+    "########........########", // 06
+    "###########..###########", // 07
+    "###########..###########", // 08
+    "##########............##", // 09
+    "##########........######", // 10
+    "########........########", // 11
+    "######.........#########", // 12
+    "#####.........##########", // 13
+    "###..........###########", // 14
+    "###.........############", // 15
+    "##......################", // 16
+    "###.....################", // 17
+    "##........#...#..#######", // 18
+    "##....................##", // 19
+    "#####.................##", // 20
+    "#########.............##", // 21
+    "#########..........#.###", // 22
+    "#########.....######..##", // 23
+    "########......######..##", // 24
+    "########......#####...##", // 25
+    "########........#.....##", // 26
+    "#######..............###", // 27
+    "###..................###", // 28
+    "##..................####", // 29
+    "##########WWWW##########", // 30
+    "##########WWWW##########"  // 31
 };
 
 // Grade de colisão do Bosque (24 colunas x 32 linhas): '#' bloqueado, '.' livre, 'g' mato alto (livre)
@@ -4705,8 +4643,8 @@ static int start_player_step(int dx, int dy, PlayerDir new_dir) {
         dy == -1 && g_ctx.player_ty == 5 && (g_ctx.player_tx == 11 || g_ctx.player_tx == 12)) {
         play_sfx(SFX_DOOR);
         g_ctx.current_map = MAP_CAVERNA;
-        g_ctx.player_tx = 13;
-        g_ctx.player_ty = 27;
+        g_ctx.player_tx = 11;
+        g_ctx.player_ty = 28;
         g_ctx.player_dir = DIR_UP;
         sync_player_screen_pos();
         g_ctx.stair_exit_steps_left = 0;
@@ -4716,7 +4654,7 @@ static int start_player_step(int dx, int dy, PlayerDir new_dir) {
 
     // Na Caverna, caminhar PARA BAIXO em direcao ao armario (parte inferior) leva de volta ao Quarto
     if (g_ctx.current_map == MAP_CAVERNA && dy == 1 &&
-        g_ctx.player_ty == 27 && g_ctx.player_tx >= 12 && g_ctx.player_tx <= 14) {
+        g_ctx.player_ty == 29 && g_ctx.player_tx >= 10 && g_ctx.player_tx <= 13) {
         play_sfx(SFX_DOOR);
         g_ctx.current_map = MAP_QUARTO;
         g_ctx.player_tx = 11;
@@ -5286,9 +5224,10 @@ static void trigger_overworld_interaction(void) {
         if ((ftx == 11 || ftx == 12) && fty == 4) {
             if (g_ctx.gym_leader_defeated) {
                 // Entra pelo portal aberto no guarda-roupa rumo a Caverna Secreta do Giralolo
+                play_sfx(SFX_DOOR);
                 g_ctx.current_map = MAP_CAVERNA;
-                g_ctx.player_tx = 13;
-                g_ctx.player_ty = 27;
+                g_ctx.player_tx = 11;
+                g_ctx.player_ty = 28;
                 g_ctx.player_dir = DIR_UP;
                 sync_player_screen_pos();
                 g_ctx.stair_exit_steps_left = 0;
@@ -5333,7 +5272,9 @@ static void trigger_overworld_interaction(void) {
     } else if (g_ctx.current_map == MAP_CAVERNA) {
         int in_cav_bounds = (ftx >= 0 && ftx < 24 && fty >= 0 && fty < 32);
         if (!g_ctx.giralolo_done &&
-            ((in_cav_bounds && CAVERNA_GRID[fty][ftx] == 'G') || (abs(g_ctx.player_tx - 14) + abs(g_ctx.player_ty - 4) <= 1))) {
+            ((in_cav_bounds && CAVERNA_GRID[fty][ftx] == 'G') ||
+             (abs(g_ctx.player_tx - 11) + abs(g_ctx.player_ty - 5) <= 1) ||
+             (abs(g_ctx.player_tx - 12) + abs(g_ctx.player_ty - 5) <= 1))) {
             snprintf(g_ctx.ovw_dialog, sizeof(g_ctx.ovw_dialog),
                      "GIRALOLO! O lendario sabio mistico da Caverna dos Cristais despertou com poder maximo (Nivel 13)! Prepare suas Capsulas AOC para captura-lo!");
             g_ctx.ovw_pending_battle = 7;
@@ -5518,79 +5459,8 @@ static void trigger_overworld_interaction(void) {
     }
 }
 
-// Estrutura binária oficial para salvar e carregar o jogo em C padrão
+// Estrutura binária oficial para salvar e carregar o jogo (slot único V5)
 #pragma pack(push, 1)
-typedef struct {
-    char magic[4]; // "AOCP"
-    int version;   // 1
-    unsigned long total_play_time_seconds;
-    int current_map;
-    int player_tx;
-    int player_ty;
-    int player_dir;
-    int fixed_bosque_done;
-    int gym_trainer1_done;
-    int gym_trainer2_done;
-    int gym_leader_defeated;
-    int has_earth_badge;
-    int credits;
-    int team_count;
-    int active_idx;
-    Pokemon team[4];
-    Item bag[3];
-} SaveGameDataV1;
-
-typedef struct {
-    char magic[4]; // "AOCP"
-    int version;   // 2
-    unsigned long total_play_time_seconds;
-    int current_map;
-    int player_tx;
-    int player_ty;
-    int player_dir;
-    int fixed_bosque_done;
-    int gym_trainer1_done;
-    int gym_trainer2_done;
-    int gym_leader_defeated;
-    int has_earth_badge;
-    PlayerState player_state;
-} SaveGameDataV2;
-
-typedef struct {
-    char magic[4]; // "AOCP"
-    int version;   // 3
-    unsigned long total_play_time_seconds;
-    int current_map;
-    int player_tx;
-    int player_ty;
-    int player_dir;
-    int fixed_bosque_done;
-    int gym_trainer1_done;
-    int gym_trainer2_done;
-    int gym_leader_defeated;
-    int has_earth_badge;
-    PlayerState player_state;
-    int player_gender; // 0: Bruno, 1: Bianca
-} SaveGameDataV3;
-
-typedef struct {
-    char magic[4]; // "AOCP"
-    int version;   // 4
-    unsigned long total_play_time_seconds;
-    int current_map;
-    int player_tx;
-    int player_ty;
-    int player_dir;
-    int fixed_bosque_done;
-    int gym_trainer1_done;
-    int gym_trainer2_done;
-    int gym_leader_defeated;
-    int has_earth_badge;
-    PlayerState player_state;
-    int player_gender; // 0: Bruno, 1: Bianca
-    int giralolo_done;
-} SaveGameDataV4;
-
 typedef struct {
     char magic[4]; // "AOCP"
     int version;   // 5
@@ -5737,125 +5607,10 @@ static int load_game_from_file(const char* filename) {
     FILE* f = fopen(full, "rb");
     if (!f) return 0;
 
-    fseek(f, 0, SEEK_END);
-    long fsize = ftell(f);
-    fseek(f, 0, SEEK_SET);
-
     SaveGameData data;
-    memset(&data, 0, sizeof(data));
-    int migrated_save = 0;
-
-    if (fsize == (long)sizeof(SaveGameDataV1)) {
-        SaveGameDataV1 v1;
-        size_t r = fread(&v1, sizeof(v1), 1, f);
-        fclose(f);
-        if (r != 1 || memcmp(v1.magic, "AOCP", 4) != 0) return 0;
-
-        data.version = 4;
-        data.total_play_time_seconds = v1.total_play_time_seconds;
-        data.current_map = v1.current_map;
-        data.player_tx = v1.player_tx;
-        data.player_ty = v1.player_ty;
-        data.player_dir = v1.player_dir;
-        data.fixed_bosque_done = v1.fixed_bosque_done;
-        data.gym_trainer1_done = v1.gym_trainer1_done;
-        data.gym_trainer2_done = v1.gym_trainer2_done;
-        data.gym_leader_defeated = v1.gym_leader_defeated;
-        data.has_earth_badge = v1.has_earth_badge;
-        data.player_gender = 0;
-
-        data.player_state.credits = v1.credits;
-        data.player_state.team_count = v1.team_count;
-        data.player_state.active_idx = v1.active_idx;
-        for (int i = 0; i < v1.team_count && i < 4; i++) {
-            data.player_state.team[i] = v1.team[i];
-        }
-        for (int i = 0; i < 3; i++) {
-            data.player_state.bag[i] = v1.bag[i];
-        }
-        data.giralolo_done = 0;
-        migrated_save = 1;
-    } else if (fsize == (long)sizeof(SaveGameDataV2)) {
-        SaveGameDataV2 v2;
-        size_t r = fread(&v2, sizeof(v2), 1, f);
-        fclose(f);
-        if (r != 1 || memcmp(v2.magic, "AOCP", 4) != 0) return 0;
-
-        data.version = 4;
-        data.total_play_time_seconds = v2.total_play_time_seconds;
-        data.current_map = v2.current_map;
-        data.player_tx = v2.player_tx;
-        data.player_ty = v2.player_ty;
-        data.player_dir = v2.player_dir;
-        data.fixed_bosque_done = v2.fixed_bosque_done;
-        data.gym_trainer1_done = v2.gym_trainer1_done;
-        data.gym_trainer2_done = v2.gym_trainer2_done;
-        data.gym_leader_defeated = v2.gym_leader_defeated;
-        data.has_earth_badge = v2.has_earth_badge;
-        data.player_state = v2.player_state;
-        data.player_gender = 0;
-        data.giralolo_done = 0;
-        migrated_save = 1;
-    } else if (fsize == (long)sizeof(SaveGameDataV3)) {
-        SaveGameDataV3 v3;
-        size_t r = fread(&v3, sizeof(v3), 1, f);
-        fclose(f);
-        if (r != 1 || memcmp(v3.magic, "AOCP", 4) != 0) return 0;
-
-        data.version = 4;
-        data.total_play_time_seconds = v3.total_play_time_seconds;
-        data.current_map = v3.current_map;
-        data.player_tx = v3.player_tx;
-        data.player_ty = v3.player_ty;
-        data.player_dir = v3.player_dir;
-        data.fixed_bosque_done = v3.fixed_bosque_done;
-        data.gym_trainer1_done = v3.gym_trainer1_done;
-        data.gym_trainer2_done = v3.gym_trainer2_done;
-        data.gym_leader_defeated = v3.gym_leader_defeated;
-        data.has_earth_badge = v3.has_earth_badge;
-        data.player_state = v3.player_state;
-        data.player_gender = v3.player_gender;
-        data.giralolo_done = 0;
-        for (int ci = 0; ci < MAX_TEAM; ci++) {
-            data.care_stats[ci].hunger = 65;
-            data.care_stats[ci].hygiene = 65;
-            data.care_stats[ci].affection = 65;
-        }
-        migrated_save = 1;
-    } else if (fsize == (long)sizeof(SaveGameDataV4)) {
-        SaveGameDataV4 v4;
-        size_t r = fread(&v4, sizeof(v4), 1, f);
-        fclose(f);
-        if (r != 1 || memcmp(v4.magic, "AOCP", 4) != 0) return 0;
-
-        data.version = 5;
-        data.total_play_time_seconds = v4.total_play_time_seconds;
-        data.current_map = v4.current_map;
-        data.player_tx = v4.player_tx;
-        data.player_ty = v4.player_ty;
-        data.player_dir = v4.player_dir;
-        data.fixed_bosque_done = v4.fixed_bosque_done;
-        data.gym_trainer1_done = v4.gym_trainer1_done;
-        data.gym_trainer2_done = v4.gym_trainer2_done;
-        data.gym_leader_defeated = v4.gym_leader_defeated;
-        data.has_earth_badge = v4.has_earth_badge;
-        data.player_state = v4.player_state;
-        data.player_gender = v4.player_gender;
-        data.giralolo_done = v4.giralolo_done;
-        for (int ci = 0; ci < MAX_TEAM; ci++) {
-            data.care_stats[ci].hunger = 65;
-            data.care_stats[ci].hygiene = 65;
-            data.care_stats[ci].affection = 65;
-        }
-        migrated_save = 1;
-    } else if (fsize == (long)sizeof(SaveGameData)) {
-        size_t r = fread(&data, sizeof(data), 1, f);
-        fclose(f);
-        if (r != 1 || memcmp(data.magic, "AOCP", 4) != 0) return 0;
-    } else {
-        fclose(f);
-        return 0;
-    }
+    size_t r = fread(&data, sizeof(data), 1, f);
+    fclose(f);
+    if (r != 1 || memcmp(data.magic, "AOCP", 4) != 0) return 0;
 
     g_ctx.total_play_time_seconds = data.total_play_time_seconds;
     g_ctx.session_start_time = time(NULL);
@@ -5869,13 +5624,6 @@ static int load_game_from_file(const char* filename) {
     g_ctx.gym_leader_defeated = data.gym_leader_defeated;
     g_ctx.has_earth_badge = data.has_earth_badge;
     g_ctx.player_state = data.player_state;
-    // Atualiza nome legado da Capsula AOC em saves antigos (V1/V2/V3)
-    if (strcmp(g_ctx.player_state.bag[ITEM_POKEBOLA].name, "Capsula AOC") != 0) {
-        strncpy(g_ctx.player_state.bag[ITEM_POKEBOLA].name, "Capsula AOC",
-                sizeof(g_ctx.player_state.bag[ITEM_POKEBOLA].name) - 1);
-        g_ctx.player_state.bag[ITEM_POKEBOLA].name[sizeof(g_ctx.player_state.bag[ITEM_POKEBOLA].name) - 1] = '\0';
-        migrated_save = 1;
-    }
     g_ctx.player_gender = (PlayerGender)data.player_gender;
     g_ctx.giralolo_done = data.giralolo_done;
     init_default_care_stats();
@@ -5885,10 +5633,6 @@ static int load_game_from_file(const char* filename) {
         }
     }
     g_ctx.stair_exit_steps_left = 0;
-
-    if (migrated_save) {
-        save_game_to_file(filename);
-    }
 
     g_ctx.lab_intro_phase = LAB_INTRO_NONE;
     g_ctx.lab_intro_timer = 0;
@@ -6254,10 +5998,7 @@ static void render_title_screen(HDC hdc) {
         SelectObject(hdcMemCov, oldBmpCov);
         DeleteDC(hdcMemCov);
     } else {
-        RECT r = { 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT };
-        HBRUSH b = CreateSolidBrush(RGB(14, 18, 28));
-        FillRect(hdc, &r, b);
-        DeleteObject(b);
+        draw_fill_rect(hdc, 0, 0, (WINDOW_WIDTH) - (0), (WINDOW_HEIGHT) - (0), RGB(14, 18, 28));
     }
 
     // Hitboxes exatos alinhados às 3 opções desenhadas na placa rúnica (800x600)
@@ -6312,41 +6053,21 @@ static void render_title_screen(HDC hdc) {
     if (g_ctx.title_notice_timer > 0) {
         g_ctx.title_notice_timer--;
         int nx = 240, ny = 569, nw = 320, nh = 24;
-        HBRUSH nBg = CreateSolidBrush(RGB(22, 28, 44));
-        HPEN nPen = CreatePen(PS_SOLID, 2, RGB(240, 110, 95));
-        HGDIOBJ oB = SelectObject(hdc, nBg);
-        HGDIOBJ oP = SelectObject(hdc, nPen);
-        RoundRect(hdc, nx, ny, nx + nw, ny + nh, 8, 8);
-        SelectObject(hdc, oB);
-        SelectObject(hdc, oP);
-        DeleteObject(nBg);
-        DeleteObject(nPen);
+        draw_round_box(hdc, nx, ny, (nx + nw) - (nx), (ny + nh) - (ny), 8, RGB(22, 28, 44), RGB(240, 110, 95), 2);
 
         SetBkMode(hdc, TRANSPARENT);
-        SelectObject(hdc, g_ctx.font_small_pixel);
-        SetTextColor(hdc, RGB(255, 210, 195));
-        RECT rNot = { nx, ny, nx + nw, ny + nh };
-        DrawTextA(hdc, g_ctx.title_notice, -1, &rNot, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, nx, ny, (nx + nw) - (nx), (ny + nh) - (ny), g_ctx.font_small_pixel, RGB(255, 210, 195), g_ctx.title_notice, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
 }
 
 // Renderiza a Tela de Escolha do Protagonista (Bruno / Bianca)
 static void render_character_select(HDC hdc) {
-    RECT rBg = { 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT };
-    HBRUSH bgBrush = CreateSolidBrush(RGB(18, 26, 38));
-    FillRect(hdc, &rBg, bgBrush);
-    DeleteObject(bgBrush);
+    draw_fill_rect(hdc, 0, 0, (WINDOW_WIDTH) - (0), (WINDOW_HEIGHT) - (0), RGB(18, 26, 38));
 
     SetBkMode(hdc, TRANSPARENT);
-    SelectObject(hdc, g_ctx.font_title);
-    SetTextColor(hdc, RGB(255, 220, 60));
-    RECT rTitle = { 0, 20, WINDOW_WIDTH, 56 };
-    DrawTextA(hdc, "ESCOLHA SEU PROTAGONISTA", -1, &rTitle, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, 0, 20, (WINDOW_WIDTH) - (0), (56) - (20), g_ctx.font_title, RGB(255, 220, 60), "ESCOLHA SEU PROTAGONISTA", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-    SelectObject(hdc, g_ctx.font_small_pixel);
-    SetTextColor(hdc, RGB(190, 215, 240));
-    RECT rSub = { 0, 56, WINDOW_WIDTH, 82 };
-    DrawTextA(hdc, "Selecione o estudante da UNIFESP que ira viver esta jornada no mundo de Lolomon (AOC):", -1, &rSub, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, 0, 56, (WINDOW_WIDTH) - (0), (82) - (56), g_ctx.font_small_pixel, RGB(190, 215, 240), "Selecione o estudante da UNIFESP que ira viver esta jornada no mundo de Lolomon (AOC):", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     int cx[2] = { 65, 425 };
     int cy = 90, cw = 310, ch = 430;
@@ -6365,22 +6086,12 @@ static void render_character_select(HDC hdc) {
         int is_focused = (g_ctx.char_select_cursor == i);
 
         // Fundo do Card
-        HBRUSH cBg = CreateSolidBrush(is_focused ? RGB(32, 48, 70) : RGB(24, 34, 50));
-        HPEN cPen = CreatePen(PS_SOLID, is_focused ? 3 : 2, is_focused ? RGB(255, 230, 80) : RGB(65, 90, 125));
-        SelectObject(hdc, cBg); SelectObject(hdc, cPen);
-        RoundRect(hdc, cx[i], cy, cx[i] + cw, cy + ch, 14, 14);
-        DeleteObject(cBg); DeleteObject(cPen);
+        draw_round_box(hdc, cx[i], cy, (cx[i] + cw) - (cx[i]), (cy + ch) - (cy), 14, is_focused ? RGB(32, 48, 70) : RGB(24, 34, 50), is_focused ? RGB(255, 230, 80) : RGB(65, 90, 125), is_focused ? 3 : 2);
 
         // Cabeçalho do Card
-        SelectObject(hdc, g_ctx.font_title);
-        SetTextColor(hdc, is_focused ? RGB(255, 240, 120) : RGB(255, 255, 255));
-        RECT rName = { cx[i], cy + 12, cx[i] + cw, cy + 38 };
-        DrawTextA(hdc, names[i], -1, &rName, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, cx[i], cy + 12, (cx[i] + cw) - (cx[i]), (cy + 38) - (cy + 12), g_ctx.font_title, is_focused ? RGB(255, 240, 120) : RGB(255, 255, 255), names[i], DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-        SelectObject(hdc, g_ctx.font_small_pixel);
-        SetTextColor(hdc, is_focused ? RGB(140, 230, 160) : RGB(140, 185, 210));
-        RECT rTag = { cx[i], cy + 38, cx[i] + cw, cy + 56 };
-        DrawTextA(hdc, titles[i], -1, &rTag, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, cx[i], cy + 38, (cx[i] + cw) - (cx[i]), (cy + 56) - (cy + 38), g_ctx.font_small_pixel, is_focused ? RGB(140, 230, 160) : RGB(140, 185, 210), titles[i], DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         // Retrato grande do protagonista com proporção anatômica preservada (184x316)
         if (g_ctx.portrait_gender[i]) {
@@ -6410,18 +6121,11 @@ static void render_character_select(HDC hdc) {
         }
 
         // Texto explicativo ao lado do sprite
-        SelectObject(hdc, g_ctx.font_small_pixel);
-        SetTextColor(hdc, RGB(200, 220, 240));
-        RECT rDesc = { cx[i] + 74, cy + 242, cx[i] + cw - 16, cy + 348 };
-        DrawTextA(hdc, descs[i], -1, &rDesc, DT_LEFT | DT_WORDBREAK);
+        draw_text_rect(hdc, cx[i] + 74, cy + 242, (cx[i] + cw - 16) - (cx[i] + 74), (cy + 348) - (cy + 242), g_ctx.font_small_pixel, RGB(200, 220, 240), descs[i], DT_LEFT | DT_WORDBREAK);
 
         // Botão de Seleção
         int btn_y = cy + 360;
-        HBRUSH bBg = CreateSolidBrush(is_focused ? RGB(45, 185, 80) : RGB(32, 130, 58));
-        HPEN bPen = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
-        SelectObject(hdc, bBg); SelectObject(hdc, bPen);
-        RoundRect(hdc, cx[i] + 25, btn_y, cx[i] + cw - 25, btn_y + 44, 8, 8);
-        DeleteObject(bBg); DeleteObject(bPen);
+        draw_round_box(hdc, cx[i] + 25, btn_y, (cx[i] + cw - 25) - (cx[i] + 25), (btn_y + 44) - (btn_y), 8, is_focused ? RGB(45, 185, 80) : RGB(32, 130, 58), RGB(255, 255, 255), 2);
 
         SelectObject(hdc, g_ctx.font_info);
         SetTextColor(hdc, RGB(255, 255, 255));
@@ -6437,19 +6141,12 @@ static void render_character_select(HDC hdc) {
         }
     }
 
-    SelectObject(hdc, g_ctx.font_small_pixel);
-    SetTextColor(hdc, RGB(210, 225, 240));
-    RECT rFoot = { 0, 545, WINDOW_WIDTH, 575 };
-    DrawTextA(hdc, "Navegue com [ESQUERDA / DIREITA] | Pressione [A / ESPACO / ENTER] para escolher | [B / ESC] Voltar",
-              -1, &rFoot, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, 0, 545, (WINDOW_WIDTH) - (0), (575) - (545), g_ctx.font_small_pixel, RGB(210, 225, 240), "Navegue com [ESQUERDA / DIREITA] | Pressione [A / ESPACO / ENTER] para escolher | [B / ESC] Voltar", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 
 static void draw_stat_bar_row(HDC hdc, const char* label, int value, int max_val, int x, int y, COLORREF fill_col) {
     SetBkMode(hdc, TRANSPARENT);
-    SelectObject(hdc, g_ctx.font_small_pixel);
-    SetTextColor(hdc, RGB(185, 205, 225));
-    RECT rLbl = { x, y, x + 46, y + 18 };
-    DrawTextA(hdc, label, -1, &rLbl, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, x, y, (x + 46) - (x), (y + 18) - (y), g_ctx.font_small_pixel, RGB(185, 205, 225), label, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
     int bx = x + 48;
     int bw = 248;
@@ -6483,9 +6180,7 @@ static void draw_stat_bar_row(HDC hdc, const char* label, int value, int max_val
 
     char val_str[16];
     snprintf(val_str, sizeof(val_str), "%d", value);
-    SetTextColor(hdc, RGB(245, 250, 255));
-    RECT rVal = { bx + bw + 6, y, x + 350, y + 18 };
-    DrawTextA(hdc, val_str, -1, &rVal, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, bx + bw + 6, y, (x + 350) - (bx + bw + 6), (y + 18) - (y), NULL, RGB(245, 250, 255), val_str, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 }
 
 // Renderiza a Tela de Inspecao Individual da Capsula do Pokemon Inicial (Laboratorio)
@@ -6535,10 +6230,7 @@ static void render_starter_select(HDC hdc) {
         draw_alpha_bitmap(hdc, 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT,
                           g_ctx.starter_bg_hbm[idx], g_ctx.starter_bg_w[idx], g_ctx.starter_bg_h[idx]);
     } else {
-        RECT rBg = { 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT };
-        HBRUSH bgBrush = CreateSolidBrush(dark_fills[idx]);
-        FillRect(hdc, &rBg, bgBrush);
-        DeleteObject(bgBrush);
+        draw_fill_rect(hdc, 0, 0, (WINDOW_WIDTH) - (0), (WINDOW_HEIGHT) - (0), dark_fills[idx]);
     }
 
     // 2. Particulas elementais sutis animadas e anel pulsante sobre o palco esquerdo
@@ -6558,10 +6250,7 @@ static void render_starter_select(HDC hdc) {
 
     // 3. Cabecalho superior na placa chanfrada (96, 7, 608, 49)
     SetBkMode(hdc, TRANSPARENT);
-    SelectObject(hdc, g_ctx.font_title);
-    SetTextColor(hdc, RGB(248, 252, 255));
-    RECT rHdr = { 96, 10, 704, 52 };
-    DrawTextA(hdc, cap_headers[idx], -1, &rHdr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, 96, 10, (704) - (96), (52) - (10), g_ctx.font_title, RGB(248, 252, 255), cap_headers[idx], DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     // 4. Palco esquerdo: sombra no pedestal + sprite oficial com flutuacao suave
     int float_dy = (int)(sin((double)g_ctx.frame_count * 0.085) * 4.5);
@@ -6579,59 +6268,26 @@ static void render_starter_select(HDC hdc) {
         if (upper_name[c] >= 'a' && upper_name[c] <= 'z') upper_name[c] -= 32;
     }
 
-    SelectObject(hdc, g_ctx.font_title);
-    SetTextColor(hdc, RGB(255, 255, 255));
-    RECT rPName = { 34, 412, 356, 444 };
-    DrawTextA(hdc, upper_name, -1, &rPName, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, 34, 412, (356) - (34), (444) - (412), g_ctx.font_title, RGB(255, 255, 255), upper_name, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     unsigned long t_hex = get_type_color(p->type1);
     COLORREF t_col = RGB((t_hex >> 16) & 0xFF, (t_hex >> 8) & 0xFF, t_hex & 0xFF);
-    HBRUSH typeBrush = CreateSolidBrush(t_col);
-    HPEN typePen = CreatePen(PS_SOLID, 1, RGB(245, 250, 255));
-    HGDIOBJ oldB = SelectObject(hdc, typeBrush);
-    HGDIOBJ oldP = SelectObject(hdc, typePen);
-    RoundRect(hdc, 72, 450, 186, 476, 8, 8);
-    SelectObject(hdc, oldB);
-    SelectObject(hdc, oldP);
-    DeleteObject(typeBrush);
-    DeleteObject(typePen);
+    draw_round_box(hdc, 72, 450, (186) - (72), (476) - (450), 8, t_col, RGB(245, 250, 255), 1);
 
-    SelectObject(hdc, g_ctx.font_small_pixel);
-    SetTextColor(hdc, RGB(255, 255, 255));
-    RECT rType = { 72, 450, 186, 476 };
-    DrawTextA(hdc, get_type_name(p->type1), -1, &rType, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, 72, 450, (186) - (72), (476) - (450), g_ctx.font_small_pixel, RGB(255, 255, 255), get_type_name(p->type1), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-    HBRUSH lvBrush = CreateSolidBrush(RGB(22, 34, 52));
-    HPEN lvPen = CreatePen(PS_SOLID, 1, accent);
-    oldB = SelectObject(hdc, lvBrush);
-    oldP = SelectObject(hdc, lvPen);
-    RoundRect(hdc, 198, 450, 316, 476, 8, 8);
-    SelectObject(hdc, oldB);
-    SelectObject(hdc, oldP);
-    DeleteObject(lvBrush);
-    DeleteObject(lvPen);
+    draw_round_box(hdc, 198, 450, 118, 26, 8, RGB(22, 34, 52), accent, 1);
 
-    SetTextColor(hdc, RGB(255, 230, 110));
-    RECT rLv = { 198, 450, 316, 476 };
-    DrawTextA(hdc, "NIVEL 5", -1, &rLv, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, 198, 450, (316) - (198), (476) - (450), NULL, RGB(255, 230, 110), "NIVEL 5", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     // 5. Painel direito de Dossie (398..756, 94..480)
-    SelectObject(hdc, g_ctx.font_info);
-    SetTextColor(hdc, accent);
-    RECT rDossie = { 400, 96, 592, 116 };
-    DrawTextA(hdc, "DOSSIE DO ESPECIME", -1, &rDossie, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, 400, 96, (592) - (400), (116) - (96), g_ctx.font_info, accent, "DOSSIE DO ESPECIME", DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
     char num_tag[24];
     snprintf(num_tag, sizeof(num_tag), "#00%d // INICIAL", idx + 1);
-    SelectObject(hdc, g_ctx.font_small_pixel);
-    SetTextColor(hdc, RGB(180, 200, 220));
-    RECT rNum = { 596, 96, 752, 116 };
-    DrawTextA(hdc, num_tag, -1, &rNum, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, 596, 96, (752) - (596), (116) - (96), g_ctx.font_small_pixel, RGB(180, 200, 220), num_tag, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 
-    SelectObject(hdc, g_ctx.font_small_pixel);
-    SetTextColor(hdc, RGB(220, 234, 248));
-    RECT rRole = { 400, 120, 752, 138 };
-    DrawTextA(hdc, roles[idx], -1, &rRole, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, 400, 120, (752) - (400), (138) - (120), g_ctx.font_small_pixel, RGB(220, 234, 248), roles[idx], DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
     // Barras visuais dos 4 atributos
     draw_stat_bar_row(hdc, "HP",  p->max_hp, 46, 400, 148, RGB(88, 230, 132));
@@ -6640,10 +6296,7 @@ static void render_starter_select(HDC hdc) {
     draw_stat_bar_row(hdc, "AGI", p->agility,13, 400, 226, RGB(248, 212, 72));
 
     // Cartoes dos 2 golpes iniciais
-    SelectObject(hdc, g_ctx.font_small_pixel);
-    SetTextColor(hdc, RGB(165, 190, 215));
-    RECT rMvHdr = { 400, 250, 752, 266 };
-    DrawTextA(hdc, "GOLPES INICIAIS:", -1, &rMvHdr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, 400, 250, (752) - (400), (266) - (250), g_ctx.font_small_pixel, RGB(165, 190, 215), "GOLPES INICIAIS:", DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
     for (int m = 0; m < 2; m++) {
         int mx = (m == 0) ? 400 : 580;
@@ -6654,97 +6307,47 @@ static void render_starter_select(HDC hdc) {
         unsigned long m_hex = get_type_color(mv->type);
         COLORREF m_col = RGB((m_hex >> 16) & 0xFF, (m_hex >> 8) & 0xFF, m_hex & 0xFF);
 
-        HBRUSH mCard = CreateSolidBrush(RGB(18, 28, 42));
-        HPEN mPen = CreatePen(PS_SOLID, 1, m_col);
-        oldB = SelectObject(hdc, mCard);
-        oldP = SelectObject(hdc, mPen);
-        RoundRect(hdc, mx, my, mx + mw, my + mh, 8, 8);
-        SelectObject(hdc, oldB);
-        SelectObject(hdc, oldP);
-        DeleteObject(mCard);
-        DeleteObject(mPen);
+        draw_round_box(hdc, mx, my, mw, mh, 8, RGB(18, 28, 42), m_col, 1);
 
-        SelectObject(hdc, g_ctx.font_small_pixel);
-        SetTextColor(hdc, RGB(248, 252, 255));
-        RECT rMName = { mx + 8, my + 6, mx + mw - 8, my + 26 };
-        DrawTextA(hdc, mv->name, -1, &rMName, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, mx + 8, my + 6, (mx + mw - 8) - (mx + 8), (my + 26) - (my + 6), g_ctx.font_small_pixel, RGB(248, 252, 255), mv->name, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
         HBRUSH mtBg = CreateSolidBrush(m_col);
-        oldB = SelectObject(hdc, mtBg);
-        oldP = SelectObject(hdc, GetStockObject(NULL_PEN));
+        HGDIOBJ oldB = SelectObject(hdc, mtBg);
+        HGDIOBJ oldP = SelectObject(hdc, GetStockObject(NULL_PEN));
         RoundRect(hdc, mx + 8, my + 31, mx + 70, my + 50, 5, 5);
         SelectObject(hdc, oldB);
         SelectObject(hdc, oldP);
         DeleteObject(mtBg);
 
-        SelectObject(hdc, g_ctx.font_small_pixel);
-        SetTextColor(hdc, RGB(255, 255, 255));
-        RECT rMType = { mx + 8, my + 31, mx + 70, my + 50 };
-        DrawTextA(hdc, get_type_name(mv->type), -1, &rMType, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, mx + 8, my + 31, (mx + 70) - (mx + 8), (my + 50) - (my + 31), g_ctx.font_small_pixel, RGB(255, 255, 255), get_type_name(mv->type), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         char mstats[32];
         snprintf(mstats, sizeof(mstats), "P:%d PP:%d", mv->power, mv->max_pp);
-        SetTextColor(hdc, RGB(215, 228, 240));
-        RECT rMSt = { mx + 74, my + 31, mx + mw - 6, my + 50 };
-        DrawTextA(hdc, mstats, -1, &rMSt, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, mx + 74, my + 31, (mx + mw - 6) - (mx + 74), (my + 50) - (my + 31), NULL, RGB(215, 228, 240), mstats, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
     }
 
     // Golpe desbloqueavel no nivel 7
     char lv7_buf[72];
     snprintf(lv7_buf, sizeof(lv7_buf), "Nv.7 desbloqueia: %s (Poder %d)", p->moves[2].name, p->moves[2].power);
-    SelectObject(hdc, g_ctx.font_small_pixel);
-    SetTextColor(hdc, accent);
-    RECT rLv7 = { 400, 329, 752, 348 };
-    DrawTextA(hdc, lv7_buf, -1, &rLv7, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, 400, 329, (752) - (400), (348) - (329), g_ctx.font_small_pixel, accent, lv7_buf, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
     // Faixa de Vantagens / Cuidado
-    SelectObject(hdc, g_ctx.font_small_pixel);
-    SetTextColor(hdc, RGB(120, 245, 165));
-    RECT rStrLbl = { 400, 353, 460, 373 };
-    DrawTextA(hdc, "FORTE:", -1, &rStrLbl, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-    HBRUSH strBg = CreateSolidBrush(RGB(22, 82, 52));
-    HPEN strPen = CreatePen(PS_SOLID, 1, RGB(80, 220, 130));
-    oldB = SelectObject(hdc, strBg); oldP = SelectObject(hdc, strPen);
-    RoundRect(hdc, 462, 353, 662, 373, 6, 6);
-    SelectObject(hdc, oldB); SelectObject(hdc, oldP);
-    DeleteObject(strBg); DeleteObject(strPen);
-    SetTextColor(hdc, RGB(230, 255, 238));
-    RECT rStrVal = { 462, 353, 662, 373 };
-    DrawTextA(hdc, strong_vs[idx], -1, &rStrVal, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, 400, 353, 60, 20, g_ctx.font_small_pixel, RGB(120, 245, 165), "FORTE:", DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    draw_ui_btn(hdc, 462, 353, 200, 20, 6, RGB(22, 82, 52), RGB(80, 220, 130), 1, NULL, RGB(230, 255, 238), strong_vs[idx]);
 
-    SetTextColor(hdc, RGB(255, 150, 120));
-    RECT rWkLbl = { 400, 377, 460, 397 };
-    DrawTextA(hdc, "FRACO:", -1, &rWkLbl, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-    HBRUSH wkBg = CreateSolidBrush(RGB(88, 32, 36));
-    HPEN wkPen = CreatePen(PS_SOLID, 1, RGB(235, 105, 105));
-    oldB = SelectObject(hdc, wkBg); oldP = SelectObject(hdc, wkPen);
-    RoundRect(hdc, 462, 377, 662, 397, 6, 6);
-    SelectObject(hdc, oldB); SelectObject(hdc, oldP);
-    DeleteObject(wkBg); DeleteObject(wkPen);
-    SetTextColor(hdc, RGB(255, 228, 228));
-    RECT rWkVal = { 462, 377, 662, 397 };
-    DrawTextA(hdc, weak_vs[idx], -1, &rWkVal, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, 400, 377, 60, 20, NULL, RGB(255, 150, 120), "FRACO:", DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    draw_ui_btn(hdc, 462, 377, 200, 20, 6, RGB(88, 32, 36), RGB(235, 105, 105), 1, NULL, RGB(255, 228, 228), weak_vs[idx]);
 
     // Quadro de Dica do Prof. Carvalho com retrato
-    HBRUSH tipBg = CreateSolidBrush(RGB(14, 22, 34));
-    HPEN tipPen = CreatePen(PS_SOLID, 1, RGB(58, 86, 118));
-    oldB = SelectObject(hdc, tipBg); oldP = SelectObject(hdc, tipPen);
-    RoundRect(hdc, 400, 405, 752, 482, 10, 10);
-    SelectObject(hdc, oldB); SelectObject(hdc, oldP);
-    DeleteObject(tipBg); DeleteObject(tipPen);
+    draw_round_box(hdc, 400, 405, 352, 77, 10, RGB(14, 22, 34), RGB(58, 86, 118), 1);
 
     if (g_ctx.lab_prof_portrait_hbm) {
         draw_alpha_bitmap(hdc, 408, 414, 58, 58,
                           g_ctx.lab_prof_portrait_hbm, g_ctx.lab_prof_portrait_w, g_ctx.lab_prof_portrait_h);
     }
-    SelectObject(hdc, g_ctx.font_small_pixel);
-    SetTextColor(hdc, RGB(255, 215, 95));
-    RECT rTipHdr = { 474, 410, 744, 426 };
-    DrawTextA(hdc, "ANALISE DO PROF. CARVALHO:", -1, &rTipHdr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, 474, 410, (744) - (474), (426) - (410), g_ctx.font_small_pixel, RGB(255, 215, 95), "ANALISE DO PROF. CARVALHO:", DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
-    SetTextColor(hdc, RGB(220, 232, 245));
-    RECT rTipBody = { 474, 428, 744, 478 };
-    DrawTextA(hdc, prof_tips[idx], -1, &rTipBody, DT_LEFT | DT_WORDBREAK);
+    draw_text_rect(hdc, 474, 428, (744) - (474), (478) - (428), NULL, RGB(220, 232, 245), prof_tips[idx], DT_LEFT | DT_WORDBREAK);
 
     // 6. Botoes inferiores na baia de dock (y = 523..566)
     int bx0 = 76, bw0 = 382, by0 = 523, bh0 = 43;
@@ -6765,32 +6368,16 @@ static void render_starter_select(HDC hdc) {
     if (foc0) {
         cBtnFill0 = (idx == 0) ? RGB(44, 178, 94) : (idx == 1 ? RGB(222, 92, 36) : RGB(36, 154, 222));
     }
-    HBRUSH b0 = CreateSolidBrush(cBtnFill0);
-    HPEN p0 = CreatePen(PS_SOLID, foc0 ? 3 : 1, foc0 ? RGB(255, 230, 90) : accent);
-    oldB = SelectObject(hdc, b0); oldP = SelectObject(hdc, p0);
-    RoundRect(hdc, bx0, by0, bx0 + bw0, by0 + bh0, 10, 10);
-    SelectObject(hdc, oldB); SelectObject(hdc, oldP);
-    DeleteObject(b0); DeleteObject(p0);
-
     char btn0_lbl[64];
     snprintf(btn0_lbl, sizeof(btn0_lbl), foc0 ? "> ESCOLHER %s [A] <" : "ESCOLHER %s [A]", upper_name);
-    SelectObject(hdc, g_ctx.font_info);
-    SetTextColor(hdc, RGB(255, 255, 255));
-    RECT rB0 = { bx0, by0, bx0 + bw0, by0 + bh0 };
-    DrawTextA(hdc, btn0_lbl, -1, &rB0, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    draw_ui_btn(hdc, bx0, by0, bw0, bh0, 10, cBtnFill0, foc0 ? RGB(255, 230, 90) : accent, foc0 ? 3 : 1,
+                g_ctx.font_info, RGB(255, 255, 255), btn0_lbl);
 
     // Botao 1: VOLTAR A BANCADA
-    HBRUSH b1 = CreateSolidBrush(foc1 ? RGB(56, 74, 98) : RGB(28, 38, 54));
-    HPEN p1 = CreatePen(PS_SOLID, foc1 ? 3 : 1, foc1 ? RGB(255, 230, 90) : RGB(95, 118, 145));
-    oldB = SelectObject(hdc, b1); oldP = SelectObject(hdc, p1);
-    RoundRect(hdc, bx1, by1, bx1 + bw1, by1 + bh1, 10, 10);
-    SelectObject(hdc, oldB); SelectObject(hdc, oldP);
-    DeleteObject(b1); DeleteObject(p1);
-
-    SelectObject(hdc, g_ctx.font_small_pixel);
-    SetTextColor(hdc, foc1 ? RGB(255, 255, 255) : RGB(205, 218, 235));
-    RECT rB1 = { bx1, by1, bx1 + bw1, by1 + bh1 };
-    DrawTextA(hdc, foc1 ? "> VOLTAR [B] <" : "VOLTAR [B]", -1, &rB1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    draw_ui_btn(hdc, bx1, by1, bw1, bh1, 10, foc1 ? RGB(56, 74, 98) : RGB(28, 38, 54),
+                foc1 ? RGB(255, 230, 90) : RGB(95, 118, 145), foc1 ? 3 : 1,
+                g_ctx.font_small_pixel, foc1 ? RGB(255, 255, 255) : RGB(205, 218, 235),
+                foc1 ? "> VOLTAR [B] <" : "VOLTAR [B]");
 
     if (hov0 && g_ctx.mouse_clicked) {
         g_ctx.starter_btn_cursor = 0;
@@ -6804,11 +6391,7 @@ static void render_starter_select(HDC hdc) {
         g_ctx.mouse_clicked = 0;
     }
 
-    SelectObject(hdc, g_ctx.font_small_pixel);
-    SetTextColor(hdc, RGB(170, 192, 215));
-    RECT rFoot = { 0, 574, WINDOW_WIDTH, 595 };
-    DrawTextA(hdc, "[ESQ/DIR] Alternar  |  [A/ESPACO/ENTER] Confirmar  |  [B/ESC] Voltar a Bancada",
-              -1, &rFoot, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    draw_text_rect(hdc, 0, 574, (WINDOW_WIDTH) - (0), (595) - (574), g_ctx.font_small_pixel, RGB(170, 192, 215), "[ESQ/DIR] Alternar  |  [A/ESPACO/ENTER] Confirmar  |  [B/ESC] Voltar a Bancada", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 
 typedef struct {
@@ -6974,11 +6557,7 @@ static void draw_player_sprite(HDC hdc) {
         int draw_w = (sp_h > 0) ? (int)((float)draw_h * ((float)sp_w / (float)sp_h) + 0.5f) : 40;
         int draw_x = px + (TILE_SIZE - draw_w) / 2;
         int draw_y = py + 55 - draw_h;
-#if USE_UPDATED_PLAYER_SPRITES
-        if (!g_ctx.player_moving && g_ctx.player_dir == DIR_DOWN) {
-            draw_y += 1;
-        }
-#endif
+        if (!g_ctx.player_moving && g_ctx.player_dir == DIR_DOWN) draw_y += 1;
         if (draw_y < 0) draw_y = 0; // Garantia absoluta contra fatiamento no topo da cabeça
         if (render_alpha < 255) {
             BYTE shadow_a = (BYTE)((110 * render_alpha) / 255);
@@ -7065,12 +6644,7 @@ static void render_learn_move_modal(HDC hdc) {
     Pokemon* mon = &g_ctx.player_state.team[g_ctx.learn_mon_idx];
     int bx = 50, by = 30, bw = 700, bh = 540;
 
-    HBRUSH bBg = CreateSolidBrush(RGB(16, 20, 38));
-    HPEN bPen = CreatePen(PS_SOLID, 3, RGB(176, 96, 232));
-    HGDIOBJ oB = SelectObject(hdc, bBg), oP = SelectObject(hdc, bPen);
-    RoundRect(hdc, bx, by, bx + bw, by + bh, 14, 14);
-    SelectObject(hdc, oB); SelectObject(hdc, oP);
-    DeleteObject(bBg); DeleteObject(bPen);
+    draw_round_box(hdc, bx, by, (bx + bw) - (bx), (by + bh) - (by), 14, RGB(16, 20, 38), RGB(176, 96, 232), 3);
 
     SetBkMode(hdc, TRANSPARENT);
     SelectObject(hdc, g_ctx.font_title);
@@ -7080,10 +6654,7 @@ static void render_learn_move_modal(HDC hdc) {
     RECT rT = { bx, by + 8, bx + bw, by + 38 };
     DrawTextA(hdc, title, -1, &rT, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
-    SelectObject(hdc, g_ctx.font_small_pixel);
-    SetTextColor(hdc, RGB(190, 215, 240));
-    RECT rL1 = { bx + 20, by + 46, bx + bw - 20, by + 64 };
-    DrawTextA(hdc, "1. Golpe a SUBSTITUIR:", -1, &rL1, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    draw_text_rect(hdc, bx + 20, by + 46, (bx + bw - 20) - (bx + 20), (by + 64) - (by + 46), g_ctx.font_small_pixel, RGB(190, 215, 240), "1. Golpe a SUBSTITUIR:", DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
     // Slots dos 3 golpes atuais
     for (int i = 0; i < 3; i++) {
@@ -7095,18 +6666,11 @@ static void render_learn_move_modal(HDC hdc) {
         Move* mv = &mon->moves[i];
         unsigned long th = get_type_color(mv->type);
         COLORREF tcol = RGB((th >> 16) & 0xFF, (th >> 8) & 0xFF, th & 0xFF);
-        HBRUSH sBg = CreateSolidBrush(sel ? RGB(52, 44, 86) : RGB(30, 36, 60));
-        HPEN sPen = CreatePen(PS_SOLID, sel ? 3 : 2, (sel && g_ctx.learn_stage == 1) ? RGB(255, 240, 120) : (sel ? RGB(176, 96, 232) : tcol));
-        oB = SelectObject(hdc, sBg); oP = SelectObject(hdc, sPen);
-        RoundRect(hdc, sx, sy, sx + sw, sy + sh, 8, 8);
-        SelectObject(hdc, oB); SelectObject(hdc, oP);
-        DeleteObject(sBg); DeleteObject(sPen);
+        draw_round_box(hdc, sx, sy, sw, sh, 8, sel ? RGB(52, 44, 86) : RGB(30, 36, 60),
+                       (sel && g_ctx.learn_stage == 1) ? RGB(255, 240, 120) : (sel ? RGB(176, 96, 232) : tcol), sel ? 3 : 2);
         HFONT slot_font = (strlen(mv->name) >= 15) ? g_ctx.font_small_pixel
                         : ((strlen(mv->name) >= 12) ? g_ctx.font_info : g_ctx.font_dialog);
-        SelectObject(hdc, slot_font);
-        SetTextColor(hdc, RGB(255, 255, 255));
-        RECT rN = { sx + 8, sy + 4, sx + sw - 6, sy + 26 };
-        DrawTextA(hdc, mv->name, -1, &rN, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        draw_text_rect(hdc, sx + 8, sy + 4, (sx + sw - 6) - (sx + 8), (sy + 26) - (sy + 4), slot_font, RGB(255, 255, 255), mv->name, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(hdc, g_ctx.font_small_pixel);
         SetTextColor(hdc, tcol);
         char info[64];
@@ -7119,10 +6683,7 @@ static void render_learn_move_modal(HDC hdc) {
         }
     }
 
-    SelectObject(hdc, g_ctx.font_small_pixel);
-    SetTextColor(hdc, g_ctx.learn_stage == 2 ? RGB(255, 240, 120) : RGB(120, 140, 170));
-    RECT rL2 = { bx + 20, by + 124, bx + bw - 20, by + 142 };
-    DrawTextA(hdc, "2. NOVO golpe (qualquer golpe do jogo):", -1, &rL2, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    draw_text_rect(hdc, bx + 20, by + 124, (bx + bw - 20) - (bx + 20), (by + 142) - (by + 124), g_ctx.font_small_pixel, g_ctx.learn_stage == 2 ? RGB(255, 240, 120) : RGB(120, 140, 170), "2. NOVO golpe (qualquer golpe do jogo):", DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
     // Grade de 15 golpes (2 colunas)
     for (int n = 0; n < LEARN_POOL_SIZE; n++) {
@@ -7137,21 +6698,12 @@ static void render_learn_move_modal(HDC hdc) {
         for (int k = 0; k < mon->num_moves; k++) if (mon->moves[k].id == mv.id) known = 1;
         unsigned long th = get_type_color(mv.type);
         COLORREF tcol = RGB((th >> 16) & 0xFF, (th >> 8) & 0xFF, th & 0xFF);
-        HBRUSH cBg = CreateSolidBrush(sel ? RGB(60, 52, 96) : (known ? RGB(26, 44, 40) : RGB(28, 34, 56)));
-        HPEN cPen = CreatePen(PS_SOLID, sel ? 3 : 1, sel ? RGB(255, 240, 120) : tcol);
-        oB = SelectObject(hdc, cBg); oP = SelectObject(hdc, cPen);
-        RoundRect(hdc, cx, cy, cx + cw, cy + ch, 6, 6);
-        SelectObject(hdc, oB); SelectObject(hdc, oP);
-        DeleteObject(cBg); DeleteObject(cPen);
-        SelectObject(hdc, g_ctx.font_small_pixel);
-        SetTextColor(hdc, known ? RGB(130, 200, 150) : RGB(255, 255, 255));
-        RECT rA = { cx + 8, cy, cx + 190, cy + ch };
-        DrawTextA(hdc, mv.name, -1, &rA, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        draw_round_box(hdc, cx, cy, cw, ch, 6, sel ? RGB(60, 52, 96) : (known ? RGB(26, 44, 40) : RGB(28, 34, 56)),
+                       sel ? RGB(255, 240, 120) : tcol, sel ? 3 : 1);
+        draw_text_rect(hdc, cx + 8, cy, (cx + 190) - (cx + 8), (cy + ch) - (cy), g_ctx.font_small_pixel, known ? RGB(130, 200, 150) : RGB(255, 255, 255), mv.name, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         char info[48];
         snprintf(info, sizeof(info), "%s P:%d", get_type_name(mv.type), mv.power);
-        SetTextColor(hdc, tcol);
-        RECT rB2 = { cx + 150, cy, cx + cw - 8, cy + ch };
-        DrawTextA(hdc, info, -1, &rB2, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        draw_text_rect(hdc, cx + 150, cy, (cx + cw - 8) - (cx + 150), (cy + ch) - (cy), NULL, tcol, info, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         if (hov && g_ctx.mouse_clicked) {
             g_ctx.learn_move_cursor = n;
             execute_learn_move();
@@ -7162,10 +6714,7 @@ static void render_learn_move_modal(HDC hdc) {
     // Descricao do golpe em foco (alinhada exatamente a Coluna 1: x = bx+360 .. bx+690)
     if (g_ctx.learn_stage == 2) {
         Move fm = get_move_by_id(LEARN_POOL[g_ctx.learn_move_cursor]);
-        SelectObject(hdc, g_ctx.font_small_pixel);
-        SetTextColor(hdc, RGB(210, 225, 245));
-        RECT rD = { bx + 360, by + 146 + 7 * 38, bx + bw - 10, by + 146 + 7 * 38 + 38 };
-        DrawTextA(hdc, fm.description, -1, &rD, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+        draw_text_rect(hdc, bx + 360, by + 146 + 7 * 38, (bx + bw - 10) - (bx + 360), (by + 146 + 7 * 38 + 38) - (by + 146 + 7 * 38), g_ctx.font_small_pixel, RGB(210, 225, 245), fm.description, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
     }
 
     // Mensagem / dicas
@@ -7185,15 +6734,7 @@ static void render_learn_move_modal(HDC hdc) {
     int vx = bx + bw - 130, vy = by + bh - 42, vw = 110, vh = 30;
     int hv = (g_ctx.mouse_active && g_ctx.mouse_x >= vx && g_ctx.mouse_x <= vx + vw &&
               g_ctx.mouse_y >= vy && g_ctx.mouse_y <= vy + vh);
-    HBRUSH vBg = CreateSolidBrush(hv ? RGB(195, 60, 50) : RGB(145, 40, 35));
-    HPEN vPen = CreatePen(PS_SOLID, 2, RGB(255, 255, 255));
-    oB = SelectObject(hdc, vBg); oP = SelectObject(hdc, vPen);
-    RoundRect(hdc, vx, vy, vx + vw, vy + vh, 8, 8);
-    SelectObject(hdc, oB); SelectObject(hdc, oP);
-    DeleteObject(vBg); DeleteObject(vPen);
-    SetTextColor(hdc, RGB(255, 255, 255));
-    RECT rV = { vx, vy, vx + vw, vy + vh };
-    DrawTextA(hdc, "VOLTAR [B]", -1, &rV, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    draw_ui_btn(hdc, vx, vy, vw, vh, 8, hv ? RGB(195, 60, 50) : RGB(145, 40, 35), RGB(255, 255, 255), 2, NULL, RGB(255, 255, 255), "VOLTAR [B]");
     if (hv && g_ctx.mouse_clicked) {
         play_sfx(SFX_CLICK);
         g_ctx.learn_stage = (g_ctx.learn_stage == 2) ? 1 : 0;
@@ -7202,10 +6743,7 @@ static void render_learn_move_modal(HDC hdc) {
 }
 static void render_overworld_scene(HDC hdc) {
     // 0. Limpa a tela com fundo escuro elegante para que margens de câmera suave e headroom fiquem perfeitas
-    RECT rBg = { 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT };
-    HBRUSH bgBrush = CreateSolidBrush(RGB(15, 20, 30));
-    FillRect(hdc, &rBg, bgBrush);
-    DeleteObject(bgBrush);
+    draw_fill_rect(hdc, 0, 0, (WINDOW_WIDTH) - (0), (WINDOW_HEIGHT) - (0), RGB(15, 20, 30));
 
     // 1. Desenha o mapa atual (com suporte a câmera de rolagem quando o mapa for maior que a tela)
     HBITMAP hMap = g_ctx.map_bitmaps[g_ctx.current_map];
@@ -7630,10 +7168,7 @@ static void render_overworld_scene(HDC hdc) {
             DeleteObject(bubPen);
 
             SetBkMode(hdc, TRANSPARENT);
-            SelectObject(hdc, g_ctx.font_title);
-            SetTextColor(hdc, RGB(215, 32, 42));
-            RECT rEx = { bx - 12, by - 14, bx + 12, by + 12 };
-            DrawTextA(hdc, "!", -1, &rEx, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            draw_text_rect(hdc, bx - 12, by - 14, (bx + 12) - (bx - 12), (by + 12) - (by - 14), g_ctx.font_title, RGB(215, 32, 42), "!", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
     } else if (g_ctx.current_map == MAP_CASA) {
         int cam_ix = (int)g_ctx.cam_x;
@@ -7714,13 +7249,13 @@ static void render_overworld_scene(HDC hdc) {
         int cam_ix = (int)g_ctx.cam_x;
         int cam_iy = (int)g_ctx.cam_y;
         int player_base_world_y = (int)g_ctx.player_screen_y + 54;
-        int gira_base_y = 198;
+        int gira_base_y = 222;
         int hover = (int)(sin((double)g_ctx.frame_count * 0.11) * 3.0);
         int show_gira = (!g_ctx.giralolo_done && g_ctx.caverna_giralolo_hbm);
 
-        // Giralolo meditando levitando no platô (sprite 72x90 centrado no tile 14,4)
+        // Giralolo meditando levitando sobre a runa ciano central do altar (tiles 11..12, 5)
         if (show_gira && gira_base_y <= player_base_world_y) {
-            draw_alpha_bitmap(hdc, 544 - cam_ix, 108 + hover - cam_iy, 72, 90,
+            draw_alpha_bitmap(hdc, 444 - cam_ix, 132 + hover - cam_iy, 72, 90,
                               g_ctx.caverna_giralolo_hbm,
                               g_ctx.caverna_giralolo_w, g_ctx.caverna_giralolo_h);
         }
@@ -7728,14 +7263,14 @@ static void render_overworld_scene(HDC hdc) {
         draw_player_sprite(hdc);
 
         if (show_gira && gira_base_y > player_base_world_y) {
-            draw_alpha_bitmap(hdc, 544 - cam_ix, 108 + hover - cam_iy, 72, 90,
+            draw_alpha_bitmap(hdc, 444 - cam_ix, 132 + hover - cam_iy, 72, 90,
                               g_ctx.caverna_giralolo_hbm,
                               g_ctx.caverna_giralolo_w, g_ctx.caverna_giralolo_h);
         }
 
-        // Armario de entrada/saída na parte inferior (desenhado à frente do jogador, brilho sobre o vórtice)
+        // Armario de entrada/saída centralizado no portal inferior (tiles 10..13, 30..31)
         if (g_ctx.cave_wardrobe_hbm) {
-            draw_alpha_bitmap(hdc, 475 - cam_ix, 1089 - cam_iy, 130, 151,
+            draw_alpha_bitmap(hdc, 415 - cam_ix, 1135 - cam_iy, 130, 145,
                               g_ctx.cave_wardrobe_hbm,
                               g_ctx.cave_wardrobe_w, g_ctx.cave_wardrobe_h);
         }
@@ -7835,20 +7370,9 @@ static void render_overworld_scene(HDC hdc) {
         int h_s = (g_ctx.mouse_active && g_ctx.mouse_x >= btn_start_x && g_ctx.mouse_x <= btn_start_x + btn_start_w &&
                    g_ctx.mouse_y >= btn_start_y && g_ctx.mouse_y <= btn_start_y + btn_start_h);
 
-        HBRUSH sBg = CreateSolidBrush(h_s ? RGB(55, 115, 185) : RGB(22, 32, 48));
-        HPEN sPen = CreatePen(PS_SOLID, 2, h_s ? RGB(255, 240, 120) : RGB(224, 160, 40));
-        HGDIOBJ oldSB = SelectObject(hdc, sBg);
-        HGDIOBJ oldSP = SelectObject(hdc, sPen);
-        RoundRect(hdc, btn_start_x, btn_start_y, btn_start_x + btn_start_w, btn_start_y + btn_start_h, 8, 8);
-        SelectObject(hdc, oldSB);
-        SelectObject(hdc, oldSP);
-        DeleteObject(sBg); DeleteObject(sPen);
+        draw_round_box(hdc, btn_start_x, btn_start_y, (btn_start_x + btn_start_w) - (btn_start_x), (btn_start_y + btn_start_h) - (btn_start_y), 8, h_s ? RGB(55, 115, 185) : RGB(22, 32, 48), h_s ? RGB(255, 240, 120) : RGB(224, 160, 40), 2);
 
-        SelectObject(hdc, g_ctx.font_small_pixel);
-        SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, RGB(255, 255, 255));
-        RECT rS = { btn_start_x, btn_start_y, btn_start_x + btn_start_w, btn_start_y + btn_start_h };
-        DrawTextA(hdc, "MENU [ENTER]", -1, &rS, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, btn_start_x, btn_start_y, (btn_start_x + btn_start_w) - (btn_start_x), (btn_start_y + btn_start_h) - (btn_start_y), g_ctx.font_small_pixel, RGB(255, 255, 255), "MENU [ENTER]", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (h_s && g_ctx.mouse_clicked) {
             play_sfx(SFX_CLICK);
@@ -7862,23 +7386,9 @@ static void render_overworld_scene(HDC hdc) {
         int speaker = (g_ctx.ovw_dialog_queue_count > 0 && g_ctx.ovw_dialog_queue_idx < g_ctx.ovw_dialog_queue_count)
             ? g_ctx.ovw_dialog_speaker[g_ctx.ovw_dialog_queue_idx] : 0;
 
-        HBRUSH dOuter = CreateSolidBrush(RGB(36, 42, 56));
-        HPEN dPen = CreatePen(PS_SOLID, 3, RGB(224, 154, 40));
-        HGDIOBJ oldB = SelectObject(hdc, dOuter);
-        HGDIOBJ oldP = SelectObject(hdc, dPen);
-        RoundRect(hdc, 30, 455, 770, 585, 12, 12);
-        SelectObject(hdc, oldB);
-        SelectObject(hdc, oldP);
-        DeleteObject(dOuter);
-        DeleteObject(dPen);
+        draw_round_box(hdc, 30, 455, (770) - (30), (585) - (455), 12, RGB(36, 42, 56), RGB(224, 154, 40), 3);
 
-        HBRUSH dInner = CreateSolidBrush(RGB(244, 242, 230));
-        oldB = SelectObject(hdc, dInner);
-        oldP = SelectObject(hdc, GetStockObject(NULL_PEN));
-        RoundRect(hdc, 40, 465, 760, 575, 8, 8);
-        SelectObject(hdc, oldB);
-        SelectObject(hdc, oldP);
-        DeleteObject(dInner);
+        draw_round_box(hdc, 40, 465, 720, 110, 8, RGB(244, 242, 230), RGB(244, 242, 230), 1);
 
         int text_left = 56;
         if (speaker >= 1 && speaker <= 5) {
@@ -7893,26 +7403,10 @@ static void render_overworld_scene(HDC hdc) {
                 : ((speaker == 5) ? RGB(166, 108, 48)
                 : ((g_ctx.player_gender == GENDER_MALE) ? RGB(36, 126, 72) : RGB(44, 118, 178)))));
 
-            HBRUSH spBg = CreateSolidBrush(spk_bg);
-            HPEN spPen = CreatePen(PS_SOLID, 2, RGB(255, 240, 170));
-            oldB = SelectObject(hdc, spBg); oldP = SelectObject(hdc, spPen);
-            RoundRect(hdc, 44, 436, 236, 462, 8, 8);
-            SelectObject(hdc, oldB); SelectObject(hdc, oldP);
-            DeleteObject(spBg); DeleteObject(spPen);
-
-            SetBkMode(hdc, TRANSPARENT);
-            SelectObject(hdc, g_ctx.font_small_pixel);
-            SetTextColor(hdc, RGB(255, 255, 255));
-            RECT rSpk = { 44, 436, 236, 462 };
-            DrawTextA(hdc, spk_name, -1, &rSpk, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            draw_ui_btn(hdc, 44, 436, 192, 26, 8, spk_bg, RGB(255, 240, 170), 2, g_ctx.font_small_pixel, RGB(255, 255, 255), spk_name);
 
             // Retrato emoldurado a esquerda da caixa de dialogo (50, 476, 82x82)
-            HBRUSH portBg = CreateSolidBrush(RGB(20, 32, 50));
-            HPEN portPen = CreatePen(PS_SOLID, 2, spk_bg);
-            oldB = SelectObject(hdc, portBg); oldP = SelectObject(hdc, portPen);
-            RoundRect(hdc, 50, 474, 134, 558, 10, 10);
-            SelectObject(hdc, oldB); SelectObject(hdc, oldP);
-            DeleteObject(portBg); DeleteObject(portPen);
+            draw_round_box(hdc, 50, 474, 84, 84, 10, RGB(20, 32, 50), spk_bg, 2);
 
             if (speaker == 1 && g_ctx.lab_prof_portrait_hbm) {
                 draw_alpha_bitmap(hdc, 53, 477, 78, 78,
@@ -7948,10 +7442,7 @@ static void render_overworld_scene(HDC hdc) {
             text_left = 148;
         }
 
-        SelectObject(hdc, g_ctx.font_info);
-        SetTextColor(hdc, RGB(32, 32, 32));
-        RECT rDlg = { text_left, 476, 744, 548 };
-        DrawTextA(hdc, g_ctx.ovw_dialog, -1, &rDlg, DT_WORDBREAK | DT_LEFT | DT_NOPREFIX);
+        draw_text_rect(hdc, text_left, 476, (744) - (text_left), (548) - (476), g_ctx.font_info, RGB(32, 32, 32), g_ctx.ovw_dialog, DT_WORDBREAK | DT_LEFT | DT_NOPREFIX);
 
         SelectObject(hdc, g_ctx.font_small_pixel);
         SetTextColor(hdc, RGB(180, 45, 40));
@@ -7964,9 +7455,7 @@ static void render_overworld_scene(HDC hdc) {
             char pg_buf[16];
             snprintf(pg_buf, sizeof(pg_buf), "%d/%d",
                      g_ctx.ovw_dialog_queue_idx + 1, g_ctx.ovw_dialog_queue_count);
-            SetTextColor(hdc, RGB(70, 82, 102));
-            RECT rPg = { 690, 550, 748, 568 };
-            DrawTextA(hdc, pg_buf, -1, &rPg, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+            draw_text_rect(hdc, 690, 550, (748) - (690), (568) - (550), NULL, RGB(70, 82, 102), pg_buf, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
         }
 
         if (g_ctx.mouse_clicked) {
@@ -7976,23 +7465,13 @@ static void render_overworld_scene(HDC hdc) {
     }
     // 5. Sub-Estado: Lolo Store (Loja de Itens exclusiva — cura acontece no Lolo Center)
     else if (g_ctx.ovw_sub == OVW_SUB_POKECENTER) {
-        HBRUSH pBg = CreateSolidBrush(RGB(22, 32, 48));
-        HPEN pPen = CreatePen(PS_SOLID, 3, RGB(240, 175, 45));
-        SelectObject(hdc, pBg); SelectObject(hdc, pPen);
-        RoundRect(hdc, 75, 115, 725, 490, 14, 14);
-        DeleteObject(pBg); DeleteObject(pPen);
+        draw_round_box(hdc, 75, 115, (725) - (75), (490) - (115), 14, RGB(22, 32, 48), RGB(240, 175, 45), 3);
 
-        SelectObject(hdc, g_ctx.font_title);
-        SetTextColor(hdc, RGB(255, 225, 75));
-        RECT rHdr = { 75, 130, 725, 165 };
-        DrawTextA(hdc, "LOLOSTORE OFICIAL - ITENS DE BATALHA", -1, &rHdr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        draw_text_rect(hdc, 75, 130, (725) - (75), (165) - (130), g_ctx.font_title, RGB(255, 225, 75), "LOLOSTORE OFICIAL - ITENS DE BATALHA", DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
         char cred_str[64];
         snprintf(cred_str, sizeof(cred_str), "Seus Creditos: %d Cr.", g_ctx.player_state.credits);
-        SelectObject(hdc, g_ctx.font_dialog);
-        SetTextColor(hdc, RGB(130, 240, 160));
-        RECT rCred = { 75, 168, 725, 196 };
-        DrawTextA(hdc, cred_str, -1, &rCred, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        draw_text_rect(hdc, 75, 168, (725) - (75), (196) - (168), g_ctx.font_dialog, RGB(130, 240, 160), cred_str, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
         const char* shop_btns[4] = {
             "COMPRAR CAPSULA AOC (30 Cr.) - Captura se HP*4 < HP_max",
@@ -8013,11 +7492,7 @@ static void render_overworld_scene(HDC hdc) {
             COLORREF col = (i == 3) ? (is_focused ? RGB(190, 55, 45) : RGB(145, 40, 35))
                                     : (is_focused ? RGB(55, 95, 155) : RGB(38, 68, 115));
 
-            HBRUSH bBrush = CreateSolidBrush(col);
-            HPEN bPen = CreatePen(PS_SOLID, 2, is_focused ? RGB(255, 235, 100) : RGB(180, 195, 215));
-            SelectObject(hdc, bBrush); SelectObject(hdc, bPen);
-            RoundRect(hdc, sbx, sby[i], sbx + sbw, sby[i] + sbh, 8, 8);
-            DeleteObject(bBrush); DeleteObject(bPen);
+            draw_round_box(hdc, sbx, sby[i], (sbx + sbw) - (sbx), (sby[i] + sbh) - (sby[i]), 8, col, is_focused ? RGB(255, 235, 100) : RGB(180, 195, 215), 2);
 
             SelectObject(hdc, g_ctx.font_small_pixel);
             SetTextColor(hdc, RGB(255, 255, 255));
@@ -8043,11 +7518,7 @@ static void render_overworld_scene(HDC hdc) {
     // 6. Sub-Estado: Menu de Start (Menu Vertical Classico Estilo Fire Red / GBA - 8 Opcoes)
     else if (g_ctx.ovw_sub == OVW_SUB_START_MENU) {
         int mx = 515, my = 20, mw = 260, mh = 456;
-        HBRUSH mBg = CreateSolidBrush(RGB(20, 28, 44));
-        HPEN mPen = CreatePen(PS_SOLID, 3, RGB(240, 165, 40));
-        SelectObject(hdc, mBg); SelectObject(hdc, mPen);
-        RoundRect(hdc, mx, my, mx + mw, my + mh, 12, 12);
-        DeleteObject(mBg); DeleteObject(mPen);
+        draw_round_box(hdc, mx, my, (mx + mw) - (mx), (my + mh) - (my), 12, RGB(20, 28, 44), RGB(240, 165, 40), 3);
 
         // Header do Menu
         HBRUSH hBg = CreateSolidBrush(RGB(32, 46, 70));
@@ -8055,11 +7526,7 @@ static void render_overworld_scene(HDC hdc) {
         RoundRect(hdc, mx + 8, my + 8, mx + mw - 8, my + 44, 8, 8);
         DeleteObject(hBg);
 
-        SelectObject(hdc, g_ctx.font_title);
-        SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, RGB(255, 225, 75));
-        RECT rMTitle = { mx, my + 8, mx + mw, my + 44 };
-        DrawTextA(hdc, "MENU DE START", -1, &rMTitle, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, mx, my + 8, (mx + mw) - (mx), (my + 44) - (my + 8), g_ctx.font_title, RGB(255, 225, 75), "MENU DE START", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         const char* menu_opts[8] = {
             "LOLOMONS",
@@ -8092,11 +7559,7 @@ static void render_overworld_scene(HDC hdc) {
                                (i == 6) ? RGB(175, 48, 42) :
                                (i == 7) ? RGB(65, 80, 100) : RGB(55, 115, 185);
 
-            HBRUSH itmBg = CreateSolidBrush(is_focused ? hovCol : normCol);
-            HPEN itmPen = CreatePen(PS_SOLID, 2, is_focused ? RGB(255, 240, 120) : RGB(90, 115, 145));
-            SelectObject(hdc, itmBg); SelectObject(hdc, itmPen);
-            RoundRect(hdc, bx, by, bx + bw, by + bh, 8, 8);
-            DeleteObject(itmBg); DeleteObject(itmPen);
+            draw_round_box(hdc, bx, by, (bx + bw) - (bx), (by + bh) - (by), 8, is_focused ? hovCol : normCol, is_focused ? RGB(255, 240, 120) : RGB(90, 115, 145), 2);
 
             SelectObject(hdc, g_ctx.font_dialog);
             SetTextColor(hdc, is_focused ? RGB(255, 255, 255) : RGB(225, 235, 245));
@@ -8136,18 +7599,10 @@ static void render_overworld_scene(HDC hdc) {
                               : (avg_mood >= 35) ? RGB(130, 200, 255) : RGB(255, 130, 145);
 
             int px = 40, py = 20, pw = 720, ph = 560;
-            HBRUSH pBg = CreateSolidBrush(RGB(22, 30, 48));
-            HPEN pPen = CreatePen(PS_SOLID, 3, RGB(235, 118, 162));
-            HGDIOBJ oB = SelectObject(hdc, pBg), oP = SelectObject(hdc, pPen);
-            RoundRect(hdc, px, py, px + pw, py + ph, 16, 16);
-            SelectObject(hdc, oB); SelectObject(hdc, oP);
-            DeleteObject(pBg); DeleteObject(pPen);
+            draw_round_box(hdc, px, py, (px + pw) - (px), (py + ph) - (py), 16, RGB(22, 30, 48), RGB(235, 118, 162), 3);
 
             SetBkMode(hdc, TRANSPARENT);
-            SelectObject(hdc, g_ctx.font_title);
-            SetTextColor(hdc, RGB(255, 195, 220));
-            RECT rHdr = { px, py + 10, px + pw, py + 40 };
-            DrawTextA(hdc, "CUIDAR DO LOLOMON", -1, &rHdr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            draw_text_rect(hdc, px, py + 10, (px + pw) - (px), (py + 40) - (py + 10), g_ctx.font_title, RGB(255, 195, 220), "CUIDAR DO LOLOMON", DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
             // Seletor de Lolomon da equipe (< NOME >)
             int sel_y = py + 46, sel_h = 34;
@@ -8160,22 +7615,8 @@ static void render_overworld_scene(HDC hdc) {
                           g_ctx.mouse_y >= sel_y && g_ctx.mouse_y <= sel_y + sel_h);
 
             if (g_ctx.player_state.team_count > 1) {
-                HBRUSH ab1 = CreateSolidBrush(h_prev ? RGB(85, 125, 190) : RGB(40, 56, 84));
-                HBRUSH ab2 = CreateSolidBrush(h_next ? RGB(85, 125, 190) : RGB(40, 56, 84));
-                HPEN ap = CreatePen(PS_SOLID, 2, RGB(180, 200, 230));
-                oB = SelectObject(hdc, ab1); oP = SelectObject(hdc, ap);
-                RoundRect(hdc, prev_x, sel_y, prev_x + arr_w, sel_y + sel_h, 8, 8);
-                SelectObject(hdc, ab2);
-                RoundRect(hdc, next_x, sel_y, next_x + arr_w, sel_y + sel_h, 8, 8);
-                SelectObject(hdc, oB); SelectObject(hdc, oP);
-                DeleteObject(ab1); DeleteObject(ab2); DeleteObject(ap);
-
-                SelectObject(hdc, g_ctx.font_dialog);
-                SetTextColor(hdc, RGB(255, 255, 255));
-                RECT rP = { prev_x, sel_y, prev_x + arr_w, sel_y + sel_h };
-                RECT rN = { next_x, sel_y, next_x + arr_w, sel_y + sel_h };
-                DrawTextA(hdc, "<", -1, &rP, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-                DrawTextA(hdc, ">", -1, &rN, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                draw_ui_btn(hdc, prev_x, sel_y, arr_w, sel_h, 8, h_prev ? RGB(85, 125, 190) : RGB(40, 56, 84), RGB(180, 200, 230), 2, g_ctx.font_dialog, RGB(255, 255, 255), "<");
+                draw_ui_btn(hdc, next_x, sel_y, arr_w, sel_h, 8, h_next ? RGB(85, 125, 190) : RGB(40, 56, 84), RGB(180, 200, 230), 2, g_ctx.font_dialog, RGB(255, 255, 255), ">");
 
                 if (h_prev && g_ctx.mouse_clicked) {
                     play_sfx(SFX_CLICK);
@@ -8193,23 +7634,15 @@ static void render_overworld_scene(HDC hdc) {
             char mon_hdr[96];
             snprintf(mon_hdr, sizeof(mon_hdr), "%s (Lv.%d)  [%d/%d]",
                      cm->name, cm->level, g_ctx.care_mon_idx + 1, g_ctx.player_state.team_count);
-            SelectObject(hdc, g_ctx.font_dialog);
-            SetTextColor(hdc, RGB(255, 240, 150));
-            RECT rMon = { prev_x + arr_w + 8, sel_y, next_x - 8, sel_y + sel_h };
-            DrawTextA(hdc, mon_hdr, -1, &rMon, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            draw_text_rect(hdc, prev_x + arr_w + 8, sel_y, (next_x - 8) - (prev_x + arr_w + 8), (sel_y + sel_h) - (sel_y), g_ctx.font_dialog, RGB(255, 240, 150), mon_hdr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
             // Palco aconchegante a esquerda com o Lolomon
             int stx = px + 26, sty = py + 94, stw = 320, sth = 304;
-            HBRUSH skyBr = CreateSolidBrush(RGB(44, 72, 112));
-            HPEN stPen = CreatePen(PS_SOLID, 2, RGB(120, 155, 200));
-            oB = SelectObject(hdc, skyBr); oP = SelectObject(hdc, stPen);
-            RoundRect(hdc, stx, sty, stx + stw, sty + sth, 14, 14);
-            SelectObject(hdc, oB); SelectObject(hdc, oP);
-            DeleteObject(skyBr); DeleteObject(stPen);
+            draw_round_box(hdc, stx, sty, stw, sth, 14, RGB(44, 72, 112), RGB(120, 155, 200), 2);
 
             // Chao/almofada verde suave dentro do palco
             HBRUSH flBr = CreateSolidBrush(RGB(68, 128, 92));
-            oB = SelectObject(hdc, flBr); oP = SelectObject(hdc, GetStockObject(NULL_PEN));
+            HGDIOBJ oB = SelectObject(hdc, flBr), oP = SelectObject(hdc, GetStockObject(NULL_PEN));
             RoundRect(hdc, stx + 6, sty + 204, stx + stw - 6, sty + sth - 6, 10, 10);
             HBRUSH shBr = CreateSolidBrush(RGB(42, 82, 58));
             SelectObject(hdc, shBr);
@@ -8325,14 +7758,8 @@ static void render_overworld_scene(HDC hdc) {
             DeleteObject(rpBg); DeleteObject(rpPen);
 
             // Badge de Humor
-            SelectObject(hdc, g_ctx.font_small_pixel);
-            SetTextColor(hdc, RGB(185, 210, 235));
-            RECT rML = { rx + 16, ry + 16, rx + rw - 16, ry + 34 };
-            DrawTextA(hdc, "HUMOR ATUAL:", -1, &rML, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-            SelectObject(hdc, g_ctx.font_title);
-            SetTextColor(hdc, mood_col);
-            RECT rMV = { rx + 16, ry + 34, rx + rw - 16, ry + 64 };
-            DrawTextA(hdc, mood_label, -1, &rMV, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            draw_text_rect(hdc, rx + 16, ry + 16, (rx + rw - 16) - (rx + 16), (ry + 34) - (ry + 16), g_ctx.font_small_pixel, RGB(185, 210, 235), "HUMOR ATUAL:", DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            draw_text_rect(hdc, rx + 16, ry + 34, (rx + rw - 16) - (rx + 16), (ry + 64) - (ry + 34), g_ctx.font_title, mood_col, mood_label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
             const char* bar_names[3] = { "ALIMENTACAO", "HIGIENE", "CARINHO" };
             int bar_vals[3] = { cs->hunger, cs->hygiene, cs->affection };
@@ -8340,16 +7767,11 @@ static void render_overworld_scene(HDC hdc) {
 
             for (int b = 0; b < 3; b++) {
                 int by = ry + 84 + b * 70;
-                SelectObject(hdc, g_ctx.font_small_pixel);
-                SetTextColor(hdc, RGB(235, 242, 255));
-                RECT rBN = { rx + 16, by, rx + rw - 80, by + 20 };
-                DrawTextA(hdc, bar_names[b], -1, &rBN, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                draw_text_rect(hdc, rx + 16, by, (rx + rw - 80) - (rx + 16), (by + 20) - (by), g_ctx.font_small_pixel, RGB(235, 242, 255), bar_names[b], DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
                 char pct[16];
                 snprintf(pct, sizeof(pct), "%d%%", bar_vals[b]);
-                SetTextColor(hdc, bar_cols[b]);
-                RECT rBP = { rx + rw - 76, by, rx + rw - 16, by + 20 };
-                DrawTextA(hdc, pct, -1, &rBP, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                draw_text_rect(hdc, rx + rw - 76, by, (rx + rw - 16) - (rx + rw - 76), (by + 20) - (by), NULL, bar_cols[b], pct, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
                 int bx0 = rx + 16, bw_full = rw - 32, bh_bar = 22;
                 HBRUSH trBg = CreateSolidBrush(RGB(16, 22, 36));
@@ -8378,10 +7800,7 @@ static void render_overworld_scene(HDC hdc) {
             SelectObject(hdc, oB); SelectObject(hdc, oP);
             DeleteObject(fbBg); DeleteObject(fbPen);
 
-            SelectObject(hdc, g_ctx.font_info);
-            SetTextColor(hdc, RGB(32, 36, 48));
-            RECT rFb = { fbx + 14, fby, fbx + fbw - 14, fby + fbh };
-            DrawTextA(hdc, g_ctx.care_feedback, -1, &rFb, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            draw_text_rect(hdc, fbx + 14, fby, (fbx + fbw - 14) - (fbx + 14), (fby + fbh) - (fby), g_ctx.font_info, RGB(32, 36, 48), g_ctx.care_feedback, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
             // 4 Botoes de acao no rodape
             const char* care_btns[4] = { "ALIMENTAR", "ESCOVAR", "CARINHO", "VOLTAR [B]" };
@@ -8404,10 +7823,7 @@ static void render_overworld_scene(HDC hdc) {
                 SelectObject(hdc, oB); SelectObject(hdc, oP);
                 DeleteObject(bBr); DeleteObject(bPn);
 
-                SelectObject(hdc, g_ctx.font_small_pixel);
-                SetTextColor(hdc, RGB(255, 255, 255));
-                RECT rCB = { cbx + 4, cby, cbx + cbw - 4, cby + cbh };
-                DrawTextA(hdc, care_btns[i], -1, &rCB, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                draw_text_rect(hdc, cbx + 4, cby, (cbx + cbw - 4) - (cbx + 4), (cby + cbh) - (cby), g_ctx.font_small_pixel, RGB(255, 255, 255), care_btns[i], DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
                 if (hov && g_ctx.mouse_clicked) {
                     g_ctx.care_cursor = i;
@@ -8416,21 +7832,13 @@ static void render_overworld_scene(HDC hdc) {
                 }
             }
 
-            SelectObject(hdc, g_ctx.font_small_pixel);
-            SetTextColor(hdc, RGB(165, 185, 215));
-            RECT rHint = { px, py + ph - 24, px + pw, py + ph - 6 };
-            DrawTextA(hdc, "[Esq/Dir] Acao | [Cima/Baixo] Trocar Lolomon | [Espaco/Enter] Usar | [B/Esc] Voltar",
-                      -1, &rHint, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            draw_text_rect(hdc, px, py + ph - 24, (px + pw) - (px), (py + ph - 6) - (py + ph - 24), g_ctx.font_small_pixel, RGB(165, 185, 215), "[Esq/Dir] Acao | [Cima/Baixo] Trocar Lolomon | [Espaco/Enter] Usar | [B/Esc] Voltar", DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         }
     }
     // 7. Sub-Estado: Menu de POKEMONS (Equipe Completa de até 6 criaturas e opção de Liberar)
     else if (g_ctx.ovw_sub == OVW_SUB_TEAM_MENU) {
         int px = 40, py = 15, pw = 720, ph = 570;
-        HBRUSH pBg = CreateSolidBrush(RGB(20, 28, 44));
-        HPEN pPen = CreatePen(PS_SOLID, 3, RGB(240, 165, 40));
-        SelectObject(hdc, pBg); SelectObject(hdc, pPen);
-        RoundRect(hdc, px, py, px + pw, py + ph, 14, 14);
-        DeleteObject(pBg); DeleteObject(pPen);
+        draw_round_box(hdc, px, py, (px + pw) - (px), (py + ph) - (py), 14, RGB(20, 28, 44), RGB(240, 165, 40), 3);
 
         SelectObject(hdc, g_ctx.font_title);
         SetBkMode(hdc, TRANSPARENT);
@@ -8440,16 +7848,10 @@ static void render_overworld_scene(HDC hdc) {
         RECT rHdr = { px, py + 8, px + pw, py + 36 };
         DrawTextA(hdc, hdr_title, -1, &rHdr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-        SelectObject(hdc, g_ctx.font_small_pixel);
-        SetTextColor(hdc, RGB(190, 215, 240));
-        RECT rSub = { px, py + 36, px + pw, py + 54 };
-        DrawTextA(hdc, "[A/ESPACO] Tornar LIDER | [SELECT/SETAS ESQ/DIR] Focar [LIBERAR] | [B/ESC] Voltar", -1, &rSub, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, px, py + 36, (px + pw) - (px), (py + 54) - (py + 36), g_ctx.font_small_pixel, RGB(190, 215, 240), "[A/ESPACO] Tornar LIDER | [SELECT/SETAS ESQ/DIR] Focar [LIBERAR] | [B/ESC] Voltar", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (g_ctx.release_msg[0] != '\0') {
-            SelectObject(hdc, g_ctx.font_small_pixel);
-            SetTextColor(hdc, RGB(110, 245, 150));
-            RECT rRel = { px + 30, py + 52, px + pw - 30, py + 70 };
-            DrawTextA(hdc, g_ctx.release_msg, -1, &rRel, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            draw_text_rect(hdc, px + 30, py + 52, (px + pw - 30) - (px + 30), (py + 70) - (py + 52), g_ctx.font_small_pixel, RGB(110, 245, 150), g_ctx.release_msg, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
 
         int start_y = (g_ctx.release_msg[0] != '\0') ? (py + 70) : (py + 56);
@@ -8477,11 +7879,7 @@ static void render_overworld_scene(HDC hdc) {
             int is_card_focused = is_curr_item && (g_ctx.team_lib_focus == 0);
             int is_lib_focused = is_curr_item && (g_ctx.team_lib_focus == 1);
 
-            HBRUSH cBg = CreateSolidBrush(is_lead ? RGB(32, 70, 48) : (is_card_focused ? RGB(45, 65, 95) : RGB(28, 40, 62)));
-            HPEN cPen = CreatePen(PS_SOLID, 2, is_lead ? RGB(80, 230, 110) : (is_card_focused ? RGB(255, 240, 120) : RGB(90, 115, 145)));
-            SelectObject(hdc, cBg); SelectObject(hdc, cPen);
-            RoundRect(hdc, rx, ry, rx + rw, ry + rh, 10, 10);
-            DeleteObject(cBg); DeleteObject(cPen);
+            draw_round_box(hdc, rx, ry, (rx + rw) - (rx), (ry + rh) - (ry), 10, is_lead ? RGB(32, 70, 48) : (is_card_focused ? RGB(45, 65, 95) : RGB(28, 40, 62)), is_lead ? RGB(80, 230, 110) : (is_card_focused ? RGB(255, 240, 120) : RGB(90, 115, 145)), 2);
 
             int sid = (tp->sprite_id >= 1 && tp->sprite_id <= 11) ? tp->sprite_id : 1;
             if (g_ctx.icon_sprites[sid]) {
@@ -8503,31 +7901,15 @@ static void render_overworld_scene(HDC hdc) {
                      tp->moves[1].name, tp->moves[1].current_pp,
                      tp->moves[2].name, tp->moves[2].current_pp);
 
-            SelectObject(hdc, g_ctx.font_info);
-            SetTextColor(hdc, RGB(255, 255, 255));
-            RECT rLine1 = { rx + 68, ry + 5, lx - 8, ry + 24 };
-            DrawTextA(hdc, line1, -1, &rLine1, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            draw_text_rect(hdc, rx + 68, ry + 5, (lx - 8) - (rx + 68), (ry + 24) - (ry + 5), g_ctx.font_info, RGB(255, 255, 255), line1, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
-            SelectObject(hdc, g_ctx.font_small_pixel);
-            SetTextColor(hdc, RGB(255, 220, 80));
-            RECT rLine2 = { rx + 68, ry + 25, lx - 8, ry + 42 };
-            DrawTextA(hdc, line2, -1, &rLine2, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            draw_text_rect(hdc, rx + 68, ry + 25, (lx - 8) - (rx + 68), (ry + 42) - (ry + 25), g_ctx.font_small_pixel, RGB(255, 220, 80), line2, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
-            SelectObject(hdc, g_ctx.font_tiny_pixel);
-            SetTextColor(hdc, RGB(190, 210, 235));
-            RECT rLine3 = { rx + 68, ry + 43, lx - 8, ry + 61 };
-            DrawTextA(hdc, line3, -1, &rLine3, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            draw_text_rect(hdc, rx + 68, ry + 43, (lx - 8) - (rx + 68), (ry + 61) - (ry + 43), g_ctx.font_tiny_pixel, RGB(190, 210, 235), line3, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
             // Desenha Botão [ LIBERAR ]
-            HBRUSH libBg = CreateSolidBrush(is_lib_focused ? RGB(220, 50, 45) : RGB(160, 38, 35));
-            HPEN libPen = CreatePen(PS_SOLID, 2, is_lib_focused ? RGB(255, 240, 120) : RGB(230, 230, 230));
-            SelectObject(hdc, libBg); SelectObject(hdc, libPen);
-            RoundRect(hdc, lx, ly, lx + lw, ly + lh, 6, 6);
-            DeleteObject(libBg); DeleteObject(libPen);
-            SelectObject(hdc, g_ctx.font_dialog);
-            SetTextColor(hdc, RGB(255, 255, 255));
-            RECT rLib = { lx, ly, lx + lw, ly + lh };
-            DrawTextA(hdc, is_lib_focused ? "> LIBERAR <" : "LIBERAR", -1, &rLib, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            draw_round_box(hdc, lx, ly, (lx + lw) - (lx), (ly + lh) - (ly), 6, is_lib_focused ? RGB(220, 50, 45) : RGB(160, 38, 35), is_lib_focused ? RGB(255, 240, 120) : RGB(230, 230, 230), 2);
+            draw_text_rect(hdc, lx, ly, (lx + lw) - (lx), (ly + lh) - (ly), g_ctx.font_dialog, RGB(255, 255, 255), is_lib_focused ? "> LIBERAR <" : "LIBERAR", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             if (is_card_hover && g_ctx.mouse_clicked && g_ctx.release_confirm_idx == -1 && g_ctx.learn_stage == 0) {
                 play_sfx(SFX_CLICK);
@@ -8555,16 +7937,9 @@ static void render_overworld_scene(HDC hdc) {
         }
         int is_back_focused = (g_ctx.team_menu_cursor == g_ctx.player_state.team_count);
 
-        HBRUSH bc = CreateSolidBrush(is_back_focused ? RGB(195, 60, 50) : RGB(145, 40, 35));
-        HPEN bcPen = CreatePen(PS_SOLID, 2, is_back_focused ? RGB(255, 240, 120) : RGB(255, 255, 255));
-        SelectObject(hdc, bc); SelectObject(hdc, bcPen);
-        RoundRect(hdc, bcx, bcy, bcx + bcw, bcy + bch, 8, 8);
-        DeleteObject(bc); DeleteObject(bcPen);
+        draw_round_box(hdc, bcx, bcy, (bcx + bcw) - (bcx), (bcy + bch) - (bcy), 8, is_back_focused ? RGB(195, 60, 50) : RGB(145, 40, 35), is_back_focused ? RGB(255, 240, 120) : RGB(255, 255, 255), 2);
 
-        SelectObject(hdc, g_ctx.font_dialog);
-        SetTextColor(hdc, RGB(255, 255, 255));
-        RECT rc = { bcx, bcy, bcx + bcw, bcy + bch };
-        DrawTextA(hdc, is_back_focused ? "> VOLTAR AO MENU [B] <" : "VOLTAR AO MENU [B]", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, bcx, bcy, (bcx + bcw) - (bcx), (bcy + bch) - (bcy), g_ctx.font_dialog, RGB(255, 255, 255), is_back_focused ? "> VOLTAR AO MENU [B] <" : "VOLTAR AO MENU [B]", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (hc && g_ctx.mouse_clicked && g_ctx.release_confirm_idx == -1 && g_ctx.learn_stage == 0) {
             play_sfx(SFX_CLICK);
@@ -8578,16 +7953,8 @@ static void render_overworld_scene(HDC hdc) {
             int ax = px + pw - 170, ay = py + 8, aw = 150, ah = 26;
             int ha = (g_ctx.mouse_active && g_ctx.mouse_x >= ax && g_ctx.mouse_x <= ax + aw &&
                       g_ctx.mouse_y >= ay && g_ctx.mouse_y <= ay + ah);
-            HBRUSH aBg = CreateSolidBrush(ha ? RGB(140, 80, 210) : RGB(96, 52, 150));
-            HPEN aPen = CreatePen(PS_SOLID, 2, ha ? RGB(255, 240, 120) : RGB(225, 170, 255));
-            HGDIOBJ oAB = SelectObject(hdc, aBg), oAP = SelectObject(hdc, aPen);
-            RoundRect(hdc, ax, ay, ax + aw, ay + ah, 8, 8);
-            SelectObject(hdc, oAB); SelectObject(hdc, oAP);
-            DeleteObject(aBg); DeleteObject(aPen);
-            SelectObject(hdc, g_ctx.font_small_pixel);
-            SetTextColor(hdc, RGB(255, 255, 255));
-            RECT rAp = { ax, ay, ax + aw, ay + ah };
-            DrawTextA(hdc, "GOLPES [G]", -1, &rAp, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            draw_round_box(hdc, ax, ay, (ax + aw) - (ax), (ay + ah) - (ay), 8, ha ? RGB(140, 80, 210) : RGB(96, 52, 150), ha ? RGB(255, 240, 120) : RGB(225, 170, 255), 2);
+            draw_text_rect(hdc, ax, ay, (ax + aw) - (ax), (ay + ah) - (ay), g_ctx.font_small_pixel, RGB(255, 255, 255), "GOLPES [G]", DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             if (ha && g_ctx.mouse_clicked && g_ctx.learn_stage == 0 && g_ctx.release_confirm_idx == -1) {
                 open_learn_menu();
                 g_ctx.mouse_clicked = 0;
@@ -8596,30 +7963,17 @@ static void render_overworld_scene(HDC hdc) {
         render_learn_move_modal(hdc);
         if (g_ctx.release_confirm_idx >= 0 && g_ctx.release_confirm_idx < g_ctx.player_state.team_count) {
             int cx = px + (pw - 500) / 2, cy = py + 140, cw = 500, ch = 250;
-            HBRUSH cBox = CreateSolidBrush(RGB(18, 24, 38));
-            HPEN cPen = CreatePen(PS_SOLID, 3, RGB(240, 160, 40));
-            SelectObject(hdc, cBox); SelectObject(hdc, cPen);
-            RoundRect(hdc, cx, cy, cx + cw, cy + ch, 14, 14);
-            DeleteObject(cBox); DeleteObject(cPen);
+            draw_round_box(hdc, cx, cy, (cx + cw) - (cx), (cy + ch) - (cy), 14, RGB(18, 24, 38), RGB(240, 160, 40), 3);
 
-            SelectObject(hdc, g_ctx.font_title);
-            SetTextColor(hdc, RGB(255, 220, 75));
-            RECT rCTitle = { cx, cy + 14, cx + cw, cy + 44 };
-            DrawTextA(hdc, "LIBERTAR LOLOMON?", -1, &rCTitle, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            draw_text_rect(hdc, cx, cy + 14, (cx + cw) - (cx), (cy + 44) - (cy + 14), g_ctx.font_title, RGB(255, 220, 75), "LIBERTAR LOLOMON?", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             Pokemon* rp = &g_ctx.player_state.team[g_ctx.release_confirm_idx];
             char q1[128];
             snprintf(q1, sizeof(q1), "Deseja realmente libertar %s (Nv.%d)?", rp->name, rp->level);
 
-            SelectObject(hdc, g_ctx.font_dialog);
-            SetTextColor(hdc, RGB(255, 255, 255));
-            RECT rQ1 = { cx + 20, cy + 54, cx + cw - 20, cy + 84 };
-            DrawTextA(hdc, q1, -1, &rQ1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            draw_text_rect(hdc, cx + 20, cy + 54, (cx + cw - 20) - (cx + 20), (cy + 84) - (cy + 54), g_ctx.font_dialog, RGB(255, 255, 255), q1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-            SelectObject(hdc, g_ctx.font_small_pixel);
-            SetTextColor(hdc, RGB(210, 220, 235));
-            RECT rQ2 = { cx + 20, cy + 88, cx + cw - 20, cy + 124 };
-            DrawTextA(hdc, "Ele voltara para o seu habitat natural e saira permanentemente da equipe.", -1, &rQ2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            draw_text_rect(hdc, cx + 20, cy + 88, (cx + cw - 20) - (cx + 20), (cy + 124) - (cy + 88), g_ctx.font_small_pixel, RGB(210, 220, 235), "Ele voltara para o seu habitat natural e saira permanentemente da equipe.", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             int b1x = cx + 35, b1y = cy + 160, b1w = 195, b1h = 44;
             int b2x = cx + cw - 230;
@@ -8630,20 +7984,12 @@ static void render_overworld_scene(HDC hdc) {
             int b1_focused = (g_ctx.release_modal_cursor == 0);
             int b2_focused = (g_ctx.release_modal_cursor == 1);
 
-            HBRUSH b1 = CreateSolidBrush(b1_focused ? RGB(215, 55, 45) : RGB(165, 40, 35));
-            HPEN p1 = CreatePen(PS_SOLID, 2, b1_focused ? RGB(255, 240, 120) : RGB(255, 255, 255));
-            SelectObject(hdc, b1); SelectObject(hdc, p1);
-            RoundRect(hdc, b1x, b1y, b1x + b1w, b1y + b1h, 8, 8);
-            DeleteObject(b1); DeleteObject(p1);
+            draw_round_box(hdc, b1x, b1y, (b1x + b1w) - (b1x), (b1y + b1h) - (b1y), 8, b1_focused ? RGB(215, 55, 45) : RGB(165, 40, 35), b1_focused ? RGB(255, 240, 120) : RGB(255, 255, 255), 2);
             RECT rB1 = { b1x, b1y, b1x + b1w, b1y + b1h };
             SelectObject(hdc, g_ctx.font_dialog); SetTextColor(hdc, RGB(255, 255, 255));
             DrawTextA(hdc, b1_focused ? "> SIM, LIBERTAR <" : "SIM, LIBERTAR", -1, &rB1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-            HBRUSH b2 = CreateSolidBrush(b2_focused ? RGB(65, 95, 140) : RGB(45, 68, 105));
-            HPEN p2 = CreatePen(PS_SOLID, 2, b2_focused ? RGB(255, 240, 120) : RGB(255, 255, 255));
-            SelectObject(hdc, b2); SelectObject(hdc, p2);
-            RoundRect(hdc, b2x, b1y, b2x + b1w, b1y + b1h, 8, 8);
-            DeleteObject(b2); DeleteObject(p2);
+            draw_round_box(hdc, b2x, b1y, (b2x + b1w) - (b2x), (b1y + b1h) - (b1y), 8, b2_focused ? RGB(65, 95, 140) : RGB(45, 68, 105), b2_focused ? RGB(255, 240, 120) : RGB(255, 255, 255), 2);
             RECT rB2 = { b2x, b1y, b2x + b1w, b1y + b1h };
             DrawTextA(hdc, b2_focused ? "> CANCELAR <" : "CANCELAR", -1, &rB2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
@@ -8662,34 +8008,17 @@ static void render_overworld_scene(HDC hdc) {
         // Modal de Aviso: Não pode libertar o último Lolomon
         else if (g_ctx.release_confirm_idx == -2) {
             int cx = px + (pw - 560) / 2, cy = py + 150, cw = 560, ch = 220;
-            HBRUSH cBox = CreateSolidBrush(RGB(18, 24, 38));
-            HPEN cPen = CreatePen(PS_SOLID, 3, RGB(220, 50, 45));
-            SelectObject(hdc, cBox); SelectObject(hdc, cPen);
-            RoundRect(hdc, cx, cy, cx + cw, cy + ch, 14, 14);
-            DeleteObject(cBox); DeleteObject(cPen);
+            draw_round_box(hdc, cx, cy, (cx + cw) - (cx), (cy + ch) - (cy), 14, RGB(18, 24, 38), RGB(220, 50, 45), 3);
 
-            SelectObject(hdc, g_ctx.font_title);
-            SetTextColor(hdc, RGB(255, 90, 80));
-            RECT rCTitle = { cx, cy + 16, cx + cw, cy + 46 };
-            DrawTextA(hdc, "NAO E POSSIVEL LIBERTAR", -1, &rCTitle, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            draw_text_rect(hdc, cx, cy + 16, (cx + cw) - (cx), (cy + 46) - (cy + 16), g_ctx.font_title, RGB(255, 90, 80), "NAO E POSSIVEL LIBERTAR", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-            SelectObject(hdc, g_ctx.font_dialog);
-            SetTextColor(hdc, RGB(255, 255, 255));
-            RECT rMsg1 = { cx + 20, cy + 56, cx + cw - 20, cy + 86 };
-            DrawTextA(hdc, "Voce nao pode libertar seu unico Lolomon!", -1, &rMsg1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            draw_text_rect(hdc, cx + 20, cy + 56, (cx + cw - 20) - (cx + 20), (cy + 86) - (cy + 56), g_ctx.font_dialog, RGB(255, 255, 255), "Voce nao pode libertar seu unico Lolomon!", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-            SelectObject(hdc, g_ctx.font_small_pixel);
-            SetTextColor(hdc, RGB(210, 220, 235));
-            RECT rMsg2 = { cx + 20, cy + 88, cx + cw - 20, cy + 124 };
-            DrawTextA(hdc, "Sua equipe precisa de pelo menos 1 Lolomon para continuar!", -1, &rMsg2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            draw_text_rect(hdc, cx + 20, cy + 88, (cx + cw - 20) - (cx + 20), (cy + 124) - (cy + 88), g_ctx.font_small_pixel, RGB(210, 220, 235), "Sua equipe precisa de pelo menos 1 Lolomon para continuar!", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             int okx = cx + (cw - 160) / 2, oky = cy + 144, okw = 160, okh = 44;
             int h_ok = (g_ctx.mouse_active && g_ctx.mouse_x >= okx && g_ctx.mouse_x <= okx + okw && g_ctx.mouse_y >= oky && g_ctx.mouse_y <= oky + okh);
-            HBRUSH bOk = CreateSolidBrush(h_ok ? RGB(55, 120, 185) : RGB(38, 88, 140));
-            HPEN pOk = CreatePen(PS_SOLID, 2, RGB(255, 240, 120));
-            SelectObject(hdc, bOk); SelectObject(hdc, pOk);
-            RoundRect(hdc, okx, oky, okx + okw, oky + okh, 8, 8);
-            DeleteObject(bOk); DeleteObject(pOk);
+            draw_round_box(hdc, okx, oky, (okx + okw) - (okx), (oky + okh) - (oky), 8, h_ok ? RGB(55, 120, 185) : RGB(38, 88, 140), RGB(255, 240, 120), 2);
             RECT rOk = { okx, oky, okx + okw, oky + okh };
             SelectObject(hdc, g_ctx.font_dialog); SetTextColor(hdc, RGB(255, 255, 255));
             DrawTextA(hdc, "> ENTENDIDO [A] <", -1, &rOk, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
@@ -8704,24 +8033,13 @@ static void render_overworld_scene(HDC hdc) {
     // 8. Sub-Estado: Menu de BOLSA (Inventário de Itens)
     else if (g_ctx.ovw_sub == OVW_SUB_BAG_MENU) {
         int px = 80, py = 45, pw = 640, ph = 510;
-        HBRUSH pBg = CreateSolidBrush(RGB(20, 28, 44));
-        HPEN pPen = CreatePen(PS_SOLID, 3, RGB(240, 165, 40));
-        SelectObject(hdc, pBg); SelectObject(hdc, pPen);
-        RoundRect(hdc, px, py, px + pw, py + ph, 14, 14);
-        DeleteObject(pBg); DeleteObject(pPen);
+        draw_round_box(hdc, px, py, (px + pw) - (px), (py + ph) - (py), 14, RGB(20, 28, 44), RGB(240, 165, 40), 3);
 
-        SelectObject(hdc, g_ctx.font_title);
-        SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, RGB(255, 225, 75));
-        RECT rHdr = { px, py + 14, px + pw, py + 48 };
-        DrawTextA(hdc, "BOLSA DE ITENS", -1, &rHdr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, px, py + 14, (px + pw) - (px), (py + 48) - (py + 14), g_ctx.font_title, RGB(255, 225, 75), "BOLSA DE ITENS", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         char cred_str[64];
         snprintf(cred_str, sizeof(cred_str), "Saldo Disponivel: %d Creditos", g_ctx.player_state.credits);
-        SelectObject(hdc, g_ctx.font_dialog);
-        SetTextColor(hdc, RGB(180, 230, 180));
-        RECT rCred = { px, py + 48, px + pw, py + 72 };
-        DrawTextA(hdc, cred_str, -1, &rCred, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, px, py + 48, (px + pw) - (px), (py + 72) - (py + 48), g_ctx.font_dialog, RGB(180, 230, 180), cred_str, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         // 3 Itens principais da Bolsa
         for (int i = 0; i < ITEM_TOTAL_TYPES; i++) {
@@ -8731,11 +8049,7 @@ static void render_overworld_scene(HDC hdc) {
             if (h_card && g_ctx.mouse_active) g_ctx.bag_ovw_cursor = i;
 
             int is_focused = (g_ctx.bag_ovw_cursor == i);
-            HBRUSH itmBg = CreateSolidBrush(is_focused ? RGB(36, 52, 80) : RGB(28, 40, 62));
-            HPEN itmPen = CreatePen(PS_SOLID, is_focused ? 3 : 2, is_focused ? RGB(255, 220, 60) : RGB(90, 115, 145));
-            SelectObject(hdc, itmBg); SelectObject(hdc, itmPen);
-            RoundRect(hdc, ix, iy, ix + iw, iy + ih, 8, 8);
-            DeleteObject(itmBg); DeleteObject(itmPen);
+            draw_round_box(hdc, ix, iy, (ix + iw) - (ix), (iy + ih) - (iy), 8, is_focused ? RGB(36, 52, 80) : RGB(28, 40, 62), is_focused ? RGB(255, 220, 60) : RGB(90, 115, 145), is_focused ? 3 : 2);
 
             SelectObject(hdc, g_ctx.font_title);
             SetTextColor(hdc, is_focused ? RGB(255, 245, 130) : RGB(255, 235, 100));
@@ -8753,10 +8067,7 @@ static void render_overworld_scene(HDC hdc) {
             SetTextColor(hdc, itm->count > 0 ? RGB(255, 255, 255) : RGB(160, 160, 160));
             TextOutA(hdc, ix + 240, iy + 12, qtd_buf, (int)strlen(qtd_buf));
 
-            SelectObject(hdc, g_ctx.font_small_pixel);
-            SetTextColor(hdc, RGB(190, 210, 235));
-            RECT rDesc = { ix + 16, iy + 40, ix + iw - 160, iy + 74 };
-            DrawTextA(hdc, itm->description, -1, &rDesc, DT_WORDBREAK | DT_LEFT);
+            draw_text_rect(hdc, ix + 16, iy + 40, (ix + iw - 160) - (ix + 16), (iy + 74) - (iy + 40), g_ctx.font_small_pixel, RGB(190, 210, 235), itm->description, DT_WORDBREAK | DT_LEFT);
 
             // Botão Usar (para Poção e Revive fora da batalha)
             if (i == ITEM_POCAO || i == ITEM_REVIVE) {
@@ -8765,11 +8076,7 @@ static void render_overworld_scene(HDC hdc) {
                 if (h_u && g_ctx.mouse_active) g_ctx.bag_ovw_cursor = i;
                 int can_use = (itm->count > 0);
 
-                HBRUSH uBg = CreateSolidBrush(can_use ? ((is_focused || h_u) ? RGB(55, 175, 90) : RGB(35, 125, 60)) : RGB(60, 70, 80));
-                HPEN uPen = CreatePen(PS_SOLID, is_focused ? 2 : 1, is_focused ? RGB(255, 255, 255) : (can_use ? RGB(200, 200, 200) : RGB(100, 100, 100)));
-                SelectObject(hdc, uBg); SelectObject(hdc, uPen);
-                RoundRect(hdc, ux, uy, ux + uw, uy + uh, 6, 6);
-                DeleteObject(uBg); DeleteObject(uPen);
+                draw_round_box(hdc, ux, uy, (ux + uw) - (ux), (uy + uh) - (uy), 6, can_use ? ((is_focused || h_u) ? RGB(55, 175, 90) : RGB(35, 125, 60)) : RGB(60, 70, 80), is_focused ? RGB(255, 255, 255) : (can_use ? RGB(200, 200, 200) : RGB(100, 100, 100)), is_focused ? 2 : 1);
 
                 SelectObject(hdc, g_ctx.font_dialog);
                 SetTextColor(hdc, can_use ? RGB(255, 255, 255) : RGB(140, 140, 140));
@@ -8784,16 +8091,9 @@ static void render_overworld_scene(HDC hdc) {
                 }
             } else if (i == ITEM_POKEBOLA) {
                 int ux = ix + iw - 145, uy = iy + 20, uw = 130, uh = 38;
-                HBRUSH uBg = CreateSolidBrush(RGB(50, 58, 70));
-                HPEN uPen = CreatePen(PS_SOLID, 1, RGB(90, 100, 115));
-                SelectObject(hdc, uBg); SelectObject(hdc, uPen);
-                RoundRect(hdc, ux, uy, ux + uw, uy + uh, 6, 6);
-                DeleteObject(uBg); DeleteObject(uPen);
+                draw_round_box(hdc, ux, uy, (ux + uw) - (ux), (uy + uh) - (uy), 6, RGB(50, 58, 70), RGB(90, 100, 115), 1);
 
-                SelectObject(hdc, g_ctx.font_small_pixel);
-                SetTextColor(hdc, RGB(140, 150, 165));
-                RECT rU = { ux, uy, ux + uw, uy + uh };
-                DrawTextA(hdc, "EM BATALHA", -1, &rU, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                draw_text_rect(hdc, ux, uy, (ux + uw) - (ux), (uy + uh) - (uy), g_ctx.font_small_pixel, RGB(140, 150, 165), "EM BATALHA", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             }
         }
 
@@ -8803,16 +8103,9 @@ static void render_overworld_scene(HDC hdc) {
         if (hc && g_ctx.mouse_active) g_ctx.bag_ovw_cursor = 3;
         int is_btn_sel = (g_ctx.bag_ovw_cursor == 3);
 
-        HBRUSH bc = CreateSolidBrush(is_btn_sel ? RGB(205, 65, 55) : RGB(145, 40, 35));
-        HPEN bcPen = CreatePen(PS_SOLID, is_btn_sel ? 3 : 2, is_btn_sel ? RGB(255, 230, 80) : RGB(255, 255, 255));
-        SelectObject(hdc, bc); SelectObject(hdc, bcPen);
-        RoundRect(hdc, bcx, bcy, bcx + bcw, bcy + bch, 8, 8);
-        DeleteObject(bc); DeleteObject(bcPen);
+        draw_round_box(hdc, bcx, bcy, (bcx + bcw) - (bcx), (bcy + bch) - (bcy), 8, is_btn_sel ? RGB(205, 65, 55) : RGB(145, 40, 35), is_btn_sel ? RGB(255, 230, 80) : RGB(255, 255, 255), is_btn_sel ? 3 : 2);
 
-        SelectObject(hdc, g_ctx.font_dialog);
-        SetTextColor(hdc, RGB(255, 255, 255));
-        RECT rc = { bcx, bcy, bcx + bcw, bcy + bch };
-        DrawTextA(hdc, is_btn_sel ? "> VOLTAR AO MENU [B] <" : "VOLTAR AO MENU [B]", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, bcx, bcy, (bcx + bcw) - (bcx), (bcy + bch) - (bcy), g_ctx.font_dialog, RGB(255, 255, 255), is_btn_sel ? "> VOLTAR AO MENU [B] <" : "VOLTAR AO MENU [B]", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (hc && g_ctx.mouse_clicked) {
             g_ctx.bag_ovw_cursor = 3;
@@ -8823,17 +8116,9 @@ static void render_overworld_scene(HDC hdc) {
     // 9. Sub-Estado: Menu de SALVAR O JOGO
     else if (g_ctx.ovw_sub == OVW_SUB_SAVE_MENU) {
         int sx = 80, sy = 75, sw = 640, sh = 440;
-        HBRUSH sBg = CreateSolidBrush(RGB(20, 28, 44));
-        HPEN sPen = CreatePen(PS_SOLID, 3, RGB(240, 165, 40));
-        SelectObject(hdc, sBg); SelectObject(hdc, sPen);
-        RoundRect(hdc, sx, sy, sx + sw, sy + sh, 14, 14);
-        DeleteObject(sBg); DeleteObject(sPen);
+        draw_round_box(hdc, sx, sy, (sx + sw) - (sx), (sy + sh) - (sy), 14, RGB(20, 28, 44), RGB(240, 165, 40), 3);
 
-        SelectObject(hdc, g_ctx.font_title);
-        SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, RGB(255, 225, 75));
-        RECT rHdr = { sx, sy + 16, sx + sw, sy + 50 };
-        DrawTextA(hdc, "SALVAR O PROGRESSO", -1, &rHdr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, sx, sy + 16, (sx + sw) - (sx), (sy + 50) - (sy + 16), g_ctx.font_title, RGB(255, 225, 75), "SALVAR O PROGRESSO", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         char time_str[64];
         format_play_time(time_str, sizeof(time_str));
@@ -8891,21 +8176,13 @@ static void render_overworld_scene(HDC hdc) {
         int sel1 = (g_ctx.save_cursor == 0);
         int sel2 = (g_ctx.save_cursor == 1);
 
-        HBRUSH b1 = CreateSolidBrush(sel1 ? RGB(45, 175, 85) : RGB(30, 135, 60));
-        HPEN p1 = CreatePen(PS_SOLID, sel1 ? 3 : 2, sel1 ? RGB(255, 230, 80) : RGB(255, 255, 255));
-        SelectObject(hdc, b1); SelectObject(hdc, p1);
-        RoundRect(hdc, bx1, by1, bx1 + bw1, by1 + bh1, 8, 8);
-        DeleteObject(b1); DeleteObject(p1);
+        draw_round_box(hdc, bx1, by1, (bx1 + bw1) - (bx1), (by1 + bh1) - (by1), 8, sel1 ? RGB(45, 175, 85) : RGB(30, 135, 60), sel1 ? RGB(255, 230, 80) : RGB(255, 255, 255), sel1 ? 3 : 2);
         RECT rB1 = { bx1, by1, bx1 + bw1, by1 + bh1 };
         SelectObject(hdc, g_ctx.font_dialog);
         SetTextColor(hdc, RGB(255, 255, 255));
         DrawTextA(hdc, sel1 ? "> SALVAR [A] <" : "SALVAR JOGO", -1, &rB1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-        HBRUSH b2 = CreateSolidBrush(sel2 ? RGB(180, 55, 45) : RGB(135, 40, 35));
-        HPEN p2 = CreatePen(PS_SOLID, sel2 ? 3 : 2, sel2 ? RGB(255, 230, 80) : RGB(255, 255, 255));
-        SelectObject(hdc, b2); SelectObject(hdc, p2);
-        RoundRect(hdc, bx2, by1, bx2 + bw1, by1 + bh1, 8, 8);
-        DeleteObject(b2); DeleteObject(p2);
+        draw_round_box(hdc, bx2, by1, (bx2 + bw1) - (bx2), (by1 + bh1) - (by1), 8, sel2 ? RGB(180, 55, 45) : RGB(135, 40, 35), sel2 ? RGB(255, 230, 80) : RGB(255, 255, 255), sel2 ? 3 : 2);
         RECT rB2 = { bx2, by1, bx2 + bw1, by1 + bh1 };
         DrawTextA(hdc, sel2 ? "> VOLTAR [B] <" : "VOLTAR", -1, &rB2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
@@ -8923,31 +8200,16 @@ static void render_overworld_scene(HDC hdc) {
     // 10. Sub-Estado: Menu de PERFIL (Trainer Card / Horas de Jogo e Insígnias)
     else if (g_ctx.ovw_sub == OVW_SUB_PROFILE_MENU) {
         int px = 80, py = 40, pw = 640, ph = 520;
-        HBRUSH pBg = CreateSolidBrush(RGB(20, 28, 44));
-        HPEN pPen = CreatePen(PS_SOLID, 3, RGB(240, 165, 40));
-        SelectObject(hdc, pBg); SelectObject(hdc, pPen);
-        RoundRect(hdc, px, py, px + pw, py + ph, 14, 14);
-        DeleteObject(pBg); DeleteObject(pPen);
+        draw_round_box(hdc, px, py, (px + pw) - (px), (py + ph) - (py), 14, RGB(20, 28, 44), RGB(240, 165, 40), 3);
 
         // Header do Trainer Card
-        SelectObject(hdc, g_ctx.font_title);
-        SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, RGB(255, 225, 75));
-        RECT rHdr = { px, py + 14, px + pw, py + 48 };
-        DrawTextA(hdc, "CARTAO DE TREINADOR / PERFIL", -1, &rHdr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, px, py + 14, (px + pw) - (px), (py + 48) - (py + 14), g_ctx.font_title, RGB(255, 225, 75), "CARTAO DE TREINADOR / PERFIL", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-        SelectObject(hdc, g_ctx.font_small_pixel);
-        SetTextColor(hdc, RGB(180, 210, 240));
-        RECT rSub = { px, py + 48, px + pw, py + 68 };
-        DrawTextA(hdc, "Liga Oficial de Lolomons - Projeto AOC", -1, &rSub, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, px, py + 48, (px + pw) - (px), (py + 68) - (py + 48), g_ctx.font_small_pixel, RGB(180, 210, 240), "Liga Oficial de Lolomons - Projeto AOC", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         // Painel Superior: Dados do Treinador e Tempo de Jogo
         int tBoxX = px + 25, tBoxY = py + 72, tBoxW = pw - 50, tBoxH = 145;
-        HBRUSH tBox = CreateSolidBrush(RGB(28, 40, 62));
-        HPEN tBoxPen = CreatePen(PS_SOLID, 2, RGB(90, 120, 160));
-        SelectObject(hdc, tBox); SelectObject(hdc, tBoxPen);
-        RoundRect(hdc, tBoxX, tBoxY, tBoxX + tBoxW, tBoxY + tBoxH, 10, 10);
-        DeleteObject(tBox); DeleteObject(tBoxPen);
+        draw_round_box(hdc, tBoxX, tBoxY, (tBoxX + tBoxW) - (tBoxX), (tBoxY + tBoxH) - (tBoxY), 10, RGB(28, 40, 62), RGB(90, 120, 160), 2);
 
         char time_str[64];
         format_play_time(time_str, sizeof(time_str));
@@ -8993,11 +8255,7 @@ static void render_overworld_scene(HDC hdc) {
 
         // Painel Inferior: Insígnias de Ginásio Conquistadas
         int bBoxX = px + 25, bBoxY = tBoxY + tBoxH + 16, bBoxW = pw - 50, bBoxH = 195;
-        HBRUSH bBox = CreateSolidBrush(RGB(26, 36, 56));
-        HPEN bBoxPen = CreatePen(PS_SOLID, 2, RGB(224, 160, 40));
-        SelectObject(hdc, bBox); SelectObject(hdc, bBoxPen);
-        RoundRect(hdc, bBoxX, bBoxY, bBoxX + bBoxW, bBoxY + bBoxH, 10, 10);
-        DeleteObject(bBox); DeleteObject(bBoxPen);
+        draw_round_box(hdc, bBoxX, bBoxY, (bBoxX + bBoxW) - (bBoxX), (bBoxY + bBoxH) - (bBoxY), 10, RGB(26, 36, 56), RGB(224, 160, 40), 2);
 
         SelectObject(hdc, g_ctx.font_title);
         SetTextColor(hdc, RGB(255, 225, 75));
@@ -9010,11 +8268,7 @@ static void render_overworld_scene(HDC hdc) {
         int g1_x = bBoxX + 20, g1_y = bBoxY + 46, g1_w = bBoxW - 40, g1_h = 56;
         int has_g1 = g_ctx.has_earth_badge;
 
-        HBRUSH g1_bg = CreateSolidBrush(has_g1 ? RGB(60, 50, 18) : RGB(35, 42, 54));
-        HPEN g1_pen = CreatePen(PS_SOLID, 2, has_g1 ? RGB(255, 215, 0) : RGB(80, 95, 115));
-        SelectObject(hdc, g1_bg); SelectObject(hdc, g1_pen);
-        RoundRect(hdc, g1_x, g1_y, g1_x + g1_w, g1_y + g1_h, 8, 8);
-        DeleteObject(g1_bg); DeleteObject(g1_pen);
+        draw_round_box(hdc, g1_x, g1_y, (g1_x + g1_w) - (g1_x), (g1_y + g1_h) - (g1_y), 8, has_g1 ? RGB(60, 50, 18) : RGB(35, 42, 54), has_g1 ? RGB(255, 215, 0) : RGB(80, 95, 115), 2);
 
         SelectObject(hdc, g_ctx.font_dialog);
         SetTextColor(hdc, has_g1 ? RGB(255, 225, 75) : RGB(160, 170, 180));
@@ -9039,31 +8293,17 @@ static void render_overworld_scene(HDC hdc) {
             int fby = bBoxY + 112 + row * 34;
             int fbw = 135, fbh = 26;
 
-            HBRUSH fbg = CreateSolidBrush(RGB(30, 36, 48));
-            HPEN fpen = CreatePen(PS_SOLID, 1, RGB(60, 70, 85));
-            SelectObject(hdc, fbg); SelectObject(hdc, fpen);
-            RoundRect(hdc, fbx, fby, fbx + fbw, fby + fbh, 4, 4);
-            DeleteObject(fbg); DeleteObject(fpen);
+            draw_round_box(hdc, fbx, fby, (fbx + fbw) - (fbx), (fby + fbh) - (fby), 4, RGB(30, 36, 48), RGB(60, 70, 85), 1);
 
-            SelectObject(hdc, g_ctx.font_tiny_pixel);
-            SetTextColor(hdc, RGB(110, 120, 135));
-            RECT rF = { fbx, fby, fbx + fbw, fby + fbh };
-            DrawTextA(hdc, future_badges[i], -1, &rF, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            draw_text_rect(hdc, fbx, fby, (fbx + fbw) - (fbx), (fby + fbh) - (fby), g_ctx.font_tiny_pixel, RGB(110, 120, 135), future_badges[i], DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
 
         // Botão [ VOLTAR AO MENU ]
         int bcx = px + (pw - 240) / 2, bcy = py + ph - 50, bcw = 240, bch = 40;
         int hc = (g_ctx.mouse_active && g_ctx.mouse_x >= bcx && g_ctx.mouse_x <= bcx + bcw && g_ctx.mouse_y >= bcy && g_ctx.mouse_y <= bcy + bch);
-        HBRUSH bc = CreateSolidBrush(hc ? RGB(195, 60, 50) : RGB(145, 40, 35));
-        HPEN bcPen = CreatePen(PS_SOLID, hc ? 3 : 2, hc ? RGB(255, 230, 80) : RGB(255, 255, 255));
-        SelectObject(hdc, bc); SelectObject(hdc, bcPen);
-        RoundRect(hdc, bcx, bcy, bcx + bcw, bcy + bch, 8, 8);
-        DeleteObject(bc); DeleteObject(bcPen);
+        draw_round_box(hdc, bcx, bcy, (bcx + bcw) - (bcx), (bcy + bch) - (bcy), 8, hc ? RGB(195, 60, 50) : RGB(145, 40, 35), hc ? RGB(255, 230, 80) : RGB(255, 255, 255), hc ? 3 : 2);
 
-        SelectObject(hdc, g_ctx.font_dialog);
-        SetTextColor(hdc, RGB(255, 255, 255));
-        RECT rc = { bcx, bcy, bcx + bcw, bcy + bch };
-        DrawTextA(hdc, hc ? "> VOLTAR AO MENU [A/B] <" : "VOLTAR AO MENU [A/B]", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, bcx, bcy, (bcx + bcw) - (bcx), (bcy + bch) - (bcy), g_ctx.font_dialog, RGB(255, 255, 255), hc ? "> VOLTAR AO MENU [A/B] <" : "VOLTAR AO MENU [A/B]", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         if (hc && g_ctx.mouse_clicked) {
             play_sfx(SFX_CLICK);
@@ -9074,11 +8314,7 @@ static void render_overworld_scene(HDC hdc) {
     // 11. Sub-Estado: Confirmação de Saída (Menu Principal ou Fechar Jogo) com opção de Salvar
     else if (g_ctx.ovw_sub == OVW_SUB_EXIT_CONFIRM) {
         int ex = 130, ey = 145, ew = 540, eh = 290;
-        HBRUSH eBg = CreateSolidBrush(RGB(20, 28, 44));
-        HPEN ePen = CreatePen(PS_SOLID, 3, RGB(240, 165, 40));
-        SelectObject(hdc, eBg); SelectObject(hdc, ePen);
-        RoundRect(hdc, ex, ey, ex + ew, ey + eh, 14, 14);
-        DeleteObject(eBg); DeleteObject(ePen);
+        draw_round_box(hdc, ex, ey, (ex + ew) - (ex), (ey + eh) - (ey), 14, RGB(20, 28, 44), RGB(240, 165, 40), 3);
 
         SelectObject(hdc, g_ctx.font_title);
         SetBkMode(hdc, TRANSPARENT);
@@ -9087,10 +8323,7 @@ static void render_overworld_scene(HDC hdc) {
         const char* hdr_text = (g_ctx.exit_target_mode == 1) ? "VOLTAR AO MENU PRINCIPAL" : "FECHAR O JOGO";
         DrawTextA(hdc, hdr_text, -1, &rETitle, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-        SelectObject(hdc, g_ctx.font_dialog);
-        SetTextColor(hdc, RGB(255, 255, 255));
-        RECT rEQ1 = { ex + 20, ey + 64, ex + ew - 20, ey + 96 };
-        DrawTextA(hdc, "Deseja salvar seu progresso antes de sair?", -1, &rEQ1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw_text_rect(hdc, ex + 20, ey + 64, (ex + ew - 20) - (ex + 20), (ey + 96) - (ey + 64), g_ctx.font_dialog, RGB(255, 255, 255), "Deseja salvar seu progresso antes de sair?", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         SelectObject(hdc, g_ctx.font_small_pixel);
         SetTextColor(hdc, RGB(190, 215, 240));
@@ -9119,30 +8352,18 @@ static void render_overworld_scene(HDC hdc) {
         int sel3 = (g_ctx.exit_cursor == 2);
 
         // Botão 1: SALVAR E SAIR (Verde)
-        HBRUSH b1 = CreateSolidBrush(sel1 ? RGB(45, 175, 85) : RGB(30, 135, 60));
-        HPEN p1 = CreatePen(PS_SOLID, sel1 ? 3 : 2, sel1 ? RGB(255, 230, 80) : RGB(255, 255, 255));
-        SelectObject(hdc, b1); SelectObject(hdc, p1);
-        RoundRect(hdc, bx1, by_btns, bx1 + bw1, by_btns + bh, 8, 8);
-        DeleteObject(b1); DeleteObject(p1);
+        draw_round_box(hdc, bx1, by_btns, (bx1 + bw1) - (bx1), (by_btns + bh) - (by_btns), 8, sel1 ? RGB(45, 175, 85) : RGB(30, 135, 60), sel1 ? RGB(255, 230, 80) : RGB(255, 255, 255), sel1 ? 3 : 2);
         RECT rB1 = { bx1, by_btns, bx1 + bw1, by_btns + bh };
         SelectObject(hdc, g_ctx.font_dialog); SetTextColor(hdc, RGB(255, 255, 255));
         DrawTextA(hdc, sel1 ? "> SALVAR E SAIR [A] <" : "SALVAR E SAIR", -1, &rB1, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         // Botão 2: SAIR SEM SALVAR (Vermelho)
-        HBRUSH b2 = CreateSolidBrush(sel2 ? RGB(200, 50, 45) : RGB(150, 38, 35));
-        HPEN p2 = CreatePen(PS_SOLID, sel2 ? 3 : 2, sel2 ? RGB(255, 230, 80) : RGB(255, 255, 255));
-        SelectObject(hdc, b2); SelectObject(hdc, p2);
-        RoundRect(hdc, bx2, by_btns, bx2 + bw2, by_btns + bh, 8, 8);
-        DeleteObject(b2); DeleteObject(p2);
+        draw_round_box(hdc, bx2, by_btns, (bx2 + bw2) - (bx2), (by_btns + bh) - (by_btns), 8, sel2 ? RGB(200, 50, 45) : RGB(150, 38, 35), sel2 ? RGB(255, 230, 80) : RGB(255, 255, 255), sel2 ? 3 : 2);
         RECT rB2 = { bx2, by_btns, bx2 + bw2, by_btns + bh };
         DrawTextA(hdc, sel2 ? "> SAIR S/ SALVAR <" : "SAIR S/ SALVAR", -1, &rB2, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         // Botão 3: CANCELAR (Azul/Cinza)
-        HBRUSH b3 = CreateSolidBrush(sel3 ? RGB(65, 95, 140) : RGB(45, 68, 105));
-        HPEN p3 = CreatePen(PS_SOLID, sel3 ? 3 : 2, sel3 ? RGB(255, 230, 80) : RGB(255, 255, 255));
-        SelectObject(hdc, b3); SelectObject(hdc, p3);
-        RoundRect(hdc, bx3, by_btns, bx3 + bw3, by_btns + bh, 8, 8);
-        DeleteObject(b3); DeleteObject(p3);
+        draw_round_box(hdc, bx3, by_btns, (bx3 + bw3) - (bx3), (by_btns + bh) - (by_btns), 8, sel3 ? RGB(65, 95, 140) : RGB(45, 68, 105), sel3 ? RGB(255, 230, 80) : RGB(255, 255, 255), sel3 ? 3 : 2);
         RECT rB3 = { bx3, by_btns, bx3 + bw3, by_btns + bh };
         DrawTextA(hdc, sel3 ? "> CANCELAR [B] <" : "CANCELAR [B]", -1, &rB3, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
@@ -9708,395 +8929,141 @@ static void init_common_window_and_assets(BattleBackground initial_bg) {
         g_ctx.map_bitmaps[m] = load_png_to_hbitmap(hdcWin, map_files[m], &g_ctx.map_w[m], &g_ctx.map_h[m]);
     }
 
+    // Carrega sprites atualizados do jogador (4 fases por ciclo, expandidas para 8 slots)
     const char* genders[2] = { "m", "f" };
-#if USE_UPDATED_PLAYER_SPRITES
-    static const char* const updated_idle_paths[2][4] = {
-        { // GENDER_MALE (0)
-            "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_2.png",
-            "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_0.png",
-            "assets/sprites/sprites atualizados/left_m/player_m_left_2.png",
-            "assets/sprites/sprites atualizados/right_m/player_m_right_2.png"
-        },
-        { // GENDER_FEMALE (1)
-            "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_2.png",
-            "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_0.png",
-            "assets/sprites/sprites atualizados/left_fem/player_f_left_5.png",
-            "assets/sprites/sprites atualizados/right_fem/player_f_right_5.png"
-        }
+    static const char* const p_idle[2][4] = {
+        { "frente_tras_m/player_m_down_2.png",   "frente_tras_m/player_m_up_0.png",
+          "left_m/player_m_left_2.png",          "right_m/player_m_right_2.png" },
+        { "frente_tras_fem/player_f_down_2.png", "frente_tras_fem/player_f_up_0.png",
+          "left_fem/player_f_left_5.png",        "right_fem/player_f_right_5.png" }
     };
-    static const char* const updated_walk_paths[2][4][PLAYER_WALK_FRAMES] = {
-        { // GENDER_MALE (0)
-            { // DIR_DOWN (0)
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_2.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_2.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_3.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_3.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_2.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_2.png"
-            },
-            { // DIR_UP (1)
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_0.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_0.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_2.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_2.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_0.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_0.png"
-            },
-            { // DIR_LEFT (2)
-                "assets/sprites/sprites atualizados/left_m/player_m_left_1.png",
-                "assets/sprites/sprites atualizados/left_m/player_m_left_1.png",
-                "assets/sprites/sprites atualizados/left_m/player_m_left_2.png",
-                "assets/sprites/sprites atualizados/left_m/player_m_left_2.png",
-                "assets/sprites/sprites atualizados/left_m/player_m_left_3.png",
-                "assets/sprites/sprites atualizados/left_m/player_m_left_3.png",
-                "assets/sprites/sprites atualizados/left_m/player_m_left_2.png",
-                "assets/sprites/sprites atualizados/left_m/player_m_left_2.png"
-            },
-            { // DIR_RIGHT (3)
-                "assets/sprites/sprites atualizados/right_m/player_m_right_1.png",
-                "assets/sprites/sprites atualizados/right_m/player_m_right_1.png",
-                "assets/sprites/sprites atualizados/right_m/player_m_right_2.png",
-                "assets/sprites/sprites atualizados/right_m/player_m_right_2.png",
-                "assets/sprites/sprites atualizados/right_m/player_m_right_3.png",
-                "assets/sprites/sprites atualizados/right_m/player_m_right_3.png",
-                "assets/sprites/sprites atualizados/right_m/player_m_right_2.png",
-                "assets/sprites/sprites atualizados/right_m/player_m_right_2.png"
-            }
-        },
-        { // GENDER_FEMALE (1)
-            { // DIR_DOWN (0)
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_2.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_2.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_3.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_3.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_2.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_2.png"
-            },
-            { // DIR_UP (1)
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_0.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_0.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_2.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_2.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_0.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_0.png"
-            },
-            { // DIR_LEFT (2)
-                "assets/sprites/sprites atualizados/left_fem/player_f_left_1.png",
-                "assets/sprites/sprites atualizados/left_fem/player_f_left_1.png",
-                "assets/sprites/sprites atualizados/left_fem/player_f_left_5.png",
-                "assets/sprites/sprites atualizados/left_fem/player_f_left_5.png",
-                "assets/sprites/sprites atualizados/left_fem/player_f_left_3.png",
-                "assets/sprites/sprites atualizados/left_fem/player_f_left_3.png",
-                "assets/sprites/sprites atualizados/left_fem/player_f_left_5.png",
-                "assets/sprites/sprites atualizados/left_fem/player_f_left_5.png"
-            },
-            { // DIR_RIGHT (3)
-                "assets/sprites/sprites atualizados/right_fem/player_f_right_1.png",
-                "assets/sprites/sprites atualizados/right_fem/player_f_right_1.png",
-                "assets/sprites/sprites atualizados/right_fem/player_f_right_5.png",
-                "assets/sprites/sprites atualizados/right_fem/player_f_right_5.png",
-                "assets/sprites/sprites atualizados/right_fem/player_f_right_3.png",
-                "assets/sprites/sprites atualizados/right_fem/player_f_right_3.png",
-                "assets/sprites/sprites atualizados/right_fem/player_f_right_5.png",
-                "assets/sprites/sprites atualizados/right_fem/player_f_right_5.png"
-            }
-        }
+    static const char* const p_walk4[2][4][4] = {
+        { { "frente_tras_m/player_m_down_1.png", "frente_tras_m/player_m_down_2.png", "frente_tras_m/player_m_down_3.png", "frente_tras_m/player_m_down_2.png" },
+          { "frente_tras_m/player_m_up_1.png",   "frente_tras_m/player_m_up_0.png",   "frente_tras_m/player_m_up_2.png",   "frente_tras_m/player_m_up_0.png"   },
+          { "left_m/player_m_left_1.png",        "left_m/player_m_left_2.png",        "left_m/player_m_left_3.png",        "left_m/player_m_left_2.png"        },
+          { "right_m/player_m_right_1.png",      "right_m/player_m_right_2.png",      "right_m/player_m_right_3.png",      "right_m/player_m_right_2.png"      } },
+        { { "frente_tras_fem/player_f_down_1.png", "frente_tras_fem/player_f_down_2.png", "frente_tras_fem/player_f_down_3.png", "frente_tras_fem/player_f_down_2.png" },
+          { "frente_tras_fem/player_f_up_1.png",   "frente_tras_fem/player_f_up_0.png",   "frente_tras_fem/player_f_up_2.png",   "frente_tras_fem/player_f_up_0.png"   },
+          { "left_fem/player_f_left_1.png",        "left_fem/player_f_left_5.png",        "left_fem/player_f_left_3.png",        "left_fem/player_f_left_5.png"        },
+          { "right_fem/player_f_right_1.png",      "right_fem/player_f_right_5.png",      "right_fem/player_f_right_3.png",      "right_fem/player_f_right_5.png"      } }
     };
-    static const char* const updated_run_paths[2][4][PLAYER_RUN_FRAMES] = {
-        { // GENDER_MALE (0)
-            { // DIR_DOWN (0)
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_3.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_3.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_3.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_3.png"
-            },
-            { // DIR_UP (1)
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_run_up_0.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_run_up_0.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_run_up_0.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_run_up_0.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_run_up_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_run_up_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_run_up_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_m/player_m_run_up_1.png"
-            },
-            { // DIR_LEFT (2)
-                "assets/sprites/sprites atualizados/left_m/player_m_left_4.png",
-                "assets/sprites/sprites atualizados/left_m/player_m_left_4.png",
-                "assets/sprites/sprites atualizados/left_m/player_m_left_run_pass_a.png",
-                "assets/sprites/sprites atualizados/left_m/player_m_left_run_pass_a.png",
-                "assets/sprites/sprites atualizados/left_m/player_m_left_6.png",
-                "assets/sprites/sprites atualizados/left_m/player_m_left_6.png",
-                "assets/sprites/sprites atualizados/left_m/player_m_left_run_pass_b.png",
-                "assets/sprites/sprites atualizados/left_m/player_m_left_run_pass_b.png"
-            },
-            { // DIR_RIGHT (3)
-                "assets/sprites/sprites atualizados/right_m/player_m_right_4.png",
-                "assets/sprites/sprites atualizados/right_m/player_m_right_4.png",
-                "assets/sprites/sprites atualizados/right_m/player_m_right_run_pass_a.png",
-                "assets/sprites/sprites atualizados/right_m/player_m_right_run_pass_a.png",
-                "assets/sprites/sprites atualizados/right_m/player_m_right_6.png",
-                "assets/sprites/sprites atualizados/right_m/player_m_right_6.png",
-                "assets/sprites/sprites atualizados/right_m/player_m_right_run_pass_b.png",
-                "assets/sprites/sprites atualizados/right_m/player_m_right_run_pass_b.png"
-            }
-        },
-        { // GENDER_FEMALE (1)
-            { // DIR_DOWN (0)
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_3.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_3.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_3.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_3.png"
-            },
-            { // DIR_UP (1)
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_run_up_0.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_run_up_0.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_run_up_0.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_run_up_0.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_run_up_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_run_up_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_run_up_1.png",
-                "assets/sprites/sprites atualizados/frente_tras_fem/player_f_run_up_1.png"
-            },
-            { // DIR_LEFT (2)
-                "assets/sprites/sprites atualizados/left_fem/player_f_left_4.png",
-                "assets/sprites/sprites atualizados/left_fem/player_f_left_4.png",
-                "assets/sprites/sprites atualizados/left_fem/player_f_left_run_pass_a.png",
-                "assets/sprites/sprites atualizados/left_fem/player_f_left_run_pass_a.png",
-                "assets/sprites/sprites atualizados/left_fem/player_f_left_6.png",
-                "assets/sprites/sprites atualizados/left_fem/player_f_left_6.png",
-                "assets/sprites/sprites atualizados/left_fem/player_f_left_run_pass_b.png",
-                "assets/sprites/sprites atualizados/left_fem/player_f_left_run_pass_b.png"
-            },
-            { // DIR_RIGHT (3)
-                "assets/sprites/sprites atualizados/right_fem/player_f_right_4.png",
-                "assets/sprites/sprites atualizados/right_fem/player_f_right_4.png",
-                "assets/sprites/sprites atualizados/right_fem/player_f_right_run_pass_a.png",
-                "assets/sprites/sprites atualizados/right_fem/player_f_right_run_pass_a.png",
-                "assets/sprites/sprites atualizados/right_fem/player_f_right_6.png",
-                "assets/sprites/sprites atualizados/right_fem/player_f_right_6.png",
-                "assets/sprites/sprites atualizados/right_fem/player_f_right_run_pass_b.png",
-                "assets/sprites/sprites atualizados/right_fem/player_f_right_run_pass_b.png"
-            }
-        }
+    static const char* const p_run4[2][4][4] = {
+        { { "frente_tras_m/player_m_down_1.png",   "frente_tras_m/player_m_down_1.png",   "frente_tras_m/player_m_down_3.png",   "frente_tras_m/player_m_down_3.png"   },
+          { "frente_tras_m/player_m_run_up_0.png", "frente_tras_m/player_m_run_up_0.png", "frente_tras_m/player_m_run_up_1.png", "frente_tras_m/player_m_run_up_1.png" },
+          { "left_m/player_m_left_4.png",          "left_m/player_m_left_run_pass_a.png", "left_m/player_m_left_6.png",          "left_m/player_m_left_run_pass_b.png" },
+          { "right_m/player_m_right_4.png",        "right_m/player_m_right_run_pass_a.png","right_m/player_m_right_6.png",       "right_m/player_m_right_run_pass_b.png" } },
+        { { "frente_tras_fem/player_f_down_1.png",   "frente_tras_fem/player_f_down_1.png",   "frente_tras_fem/player_f_down_3.png",   "frente_tras_fem/player_f_down_3.png"   },
+          { "frente_tras_fem/player_f_run_up_0.png", "frente_tras_fem/player_f_run_up_0.png", "frente_tras_fem/player_f_run_up_1.png", "frente_tras_fem/player_f_run_up_1.png" },
+          { "left_fem/player_f_left_4.png",          "left_fem/player_f_left_run_pass_a.png", "left_fem/player_f_left_6.png",          "left_fem/player_f_left_run_pass_b.png" },
+          { "right_fem/player_f_right_4.png",        "right_fem/player_f_right_run_pass_a.png","right_fem/player_f_right_6.png",       "right_fem/player_f_right_run_pass_b.png" } }
     };
     for (int g = 0; g < 2; g++) {
         for (int d = 0; d < 4; d++) {
-            g_ctx.player_idle_sprites[g][d] = load_png_to_hbitmap(hdcWin, updated_idle_paths[g][d],
-                &g_ctx.player_idle_w[g][d], &g_ctx.player_idle_h[g][d]);
+            snprintf(path_buf, sizeof(path_buf), "assets/sprites/sprites atualizados/%s", p_idle[g][d]);
+            g_ctx.player_idle_sprites[g][d] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.player_idle_w[g][d], &g_ctx.player_idle_h[g][d]);
             for (int f = 0; f < PLAYER_WALK_FRAMES; f++) {
-                g_ctx.player_walk_sprites[g][d][f] = load_png_to_hbitmap(hdcWin, updated_walk_paths[g][d][f],
-                    &g_ctx.player_walk_w[g][d][f], &g_ctx.player_walk_h[g][d][f]);
-            }
-            for (int f = 0; f < PLAYER_RUN_FRAMES; f++) {
-                g_ctx.player_run_sprites[g][d][f] = load_png_to_hbitmap(hdcWin, updated_run_paths[g][d][f],
-                    &g_ctx.player_run_w[g][d][f], &g_ctx.player_run_h[g][d][f]);
+                snprintf(path_buf, sizeof(path_buf), "assets/sprites/sprites atualizados/%s", p_walk4[g][d][f >> 1]);
+                g_ctx.player_walk_sprites[g][d][f] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.player_walk_w[g][d][f], &g_ctx.player_walk_h[g][d][f]);
+                snprintf(path_buf, sizeof(path_buf), "assets/sprites/sprites atualizados/%s", p_run4[g][d][f >> 1]);
+                g_ctx.player_run_sprites[g][d][f] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.player_run_w[g][d][f], &g_ctx.player_run_h[g][d][f]);
             }
         }
         snprintf(path_buf, sizeof(path_buf), "assets/sprites/portrait_%s.png", genders[g]);
-        g_ctx.portrait_gender[g] = load_png_to_hbitmap(hdcWin, path_buf,
-            &g_ctx.portrait_w[g], &g_ctx.portrait_h[g]);
+        g_ctx.portrait_gender[g] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.portrait_w[g], &g_ctx.portrait_h[g]);
     }
-#else
-    const char* dir_names[4] = { "down", "up", "left", "right" };
-    for (int g = 0; g < 2; g++) {
-        for (int d = 0; d < 4; d++) {
-            snprintf(path_buf, sizeof(path_buf), "assets/sprites/player_%s_idle_%s.png", genders[g], dir_names[d]);
-            g_ctx.player_idle_sprites[g][d] = load_png_to_hbitmap(hdcWin, path_buf,
-                &g_ctx.player_idle_w[g][d], &g_ctx.player_idle_h[g][d]);
-            for (int f = 0; f < PLAYER_WALK_FRAMES; f++) {
-                snprintf(path_buf, sizeof(path_buf), "assets/sprites/player_%s_walk_%s_%d.png", genders[g], dir_names[d], f);
-                g_ctx.player_walk_sprites[g][d][f] = load_png_to_hbitmap(hdcWin, path_buf,
-                    &g_ctx.player_walk_w[g][d][f], &g_ctx.player_walk_h[g][d][f]);
-            }
-            for (int f = 0; f < PLAYER_RUN_FRAMES; f++) {
-                snprintf(path_buf, sizeof(path_buf), "assets/sprites/player_%s_run_%s_%d.png", genders[g], dir_names[d], f);
-                g_ctx.player_run_sprites[g][d][f] = load_png_to_hbitmap(hdcWin, path_buf,
-                    &g_ctx.player_run_w[g][d][f], &g_ctx.player_run_h[g][d][f]);
-                if (!g_ctx.player_run_sprites[g][d][f]) {
-                    int legacy_rf = (f < 4) ? 1 : 2;
-                    snprintf(path_buf, sizeof(path_buf), "assets/sprites/player_%s_run_%s_%d.png", genders[g], dir_names[d], legacy_rf);
-                    g_ctx.player_run_sprites[g][d][f] = load_png_to_hbitmap(hdcWin, path_buf,
-                        &g_ctx.player_run_w[g][d][f], &g_ctx.player_run_h[g][d][f]);
-                }
-            }
-        }
-        snprintf(path_buf, sizeof(path_buf), "assets/sprites/portrait_%s.png", genders[g]);
-        g_ctx.portrait_gender[g] = load_png_to_hbitmap(hdcWin, path_buf,
-            &g_ctx.portrait_w[g], &g_ctx.portrait_h[g]);
-    }
-#endif
 
     g_ctx.ui_bar_bitmap = load_png_to_hbitmap(hdcWin, "assets/ui_bottom_bar.png", &g_ctx.ui_bar_w, &g_ctx.ui_bar_h);
 
-    load_effect_anim(hdcWin, &g_ctx.fx_fire, "fire", 6);
-    load_effect_anim(hdcWin, &g_ctx.fx_water, "water", 6);
-    load_effect_anim(hdcWin, &g_ctx.fx_grass, "grass", 7);
-    load_effect_anim(hdcWin, &g_ctx.fx_electric, "electric", 7);
-    load_effect_anim(hdcWin, &g_ctx.fx_physical, "physical", 4);
-    load_effect_anim(hdcWin, &g_ctx.fx_brasa, "brasa", 6);
-    load_effect_anim(hdcWin, &g_ctx.fx_brasa_rev, "brasa_rev", 6);
-    load_effect_anim(hdcWin, &g_ctx.fx_churrascada, "churrascada", 7);
-    load_effect_anim(hdcWin, &g_ctx.fx_churrascada_rev, "churrascada_rev", 7);
+    static const struct { EffectAnim* fx; const char* name; int n; } fx_list[] = {
+        { &g_ctx.fx_fire, "fire", 6 }, { &g_ctx.fx_water, "water", 6 }, { &g_ctx.fx_grass, "grass", 7 },
+        { &g_ctx.fx_electric, "electric", 7 }, { &g_ctx.fx_physical, "physical", 4 },
+        { &g_ctx.fx_brasa, "brasa", 6 }, { &g_ctx.fx_brasa_rev, "brasa_rev", 6 },
+        { &g_ctx.fx_churrascada, "churrascada", 7 }, { &g_ctx.fx_churrascada_rev, "churrascada_rev", 7 }
+    };
+    for (int i = 0; i < (int)(sizeof(fx_list)/sizeof(fx_list[0])); i++)
+        load_effect_anim(hdcWin, fx_list[i].fx, fx_list[i].name, fx_list[i].n);
 
     for (int i = 0; i < 5; i++) {
         snprintf(path_buf, sizeof(path_buf), "assets/effects/capture_%d.png", i);
         g_ctx.capture_sprites[i] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.capture_w[i], &g_ctx.capture_h[i]);
     }
 
-    // Carrega Sprites e Objetos do Bosque Selvagem
-    g_ctx.bosque_tree_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/bosque/tree_standard.png", &g_ctx.bosque_tree_w, &g_ctx.bosque_tree_h);
-    g_ctx.bosque_border_trees_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/bosque/border_trees_overlay.png", &g_ctx.bosque_border_trees_w, &g_ctx.bosque_border_trees_h);
-    g_ctx.bosque_rock_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/bosque/rock.png", &g_ctx.bosque_rock_w, &g_ctx.bosque_rock_h);
-    g_ctx.bosque_water_rock_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/bosque/water_rock.png", &g_ctx.bosque_water_rock_w, &g_ctx.bosque_water_rock_h);
-    g_ctx.bosque_log_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/bosque/log.png", &g_ctx.bosque_log_w, &g_ctx.bosque_log_h);
-    g_ctx.bosque_fence_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/bosque/fence.png", &g_ctx.bosque_fence_w, &g_ctx.bosque_fence_h);
-    g_ctx.bosque_pier_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/bosque/pier.png", &g_ctx.bosque_pier_w, &g_ctx.bosque_pier_h);
+    // Tabela unificada de sprites estáticos individuais (Bosque, Vila, Lab, Casa, Ginásio e Capa)
+    const struct { HBITMAP* h; int* w; int* hh; const char* path; } single_imgs[] = {
+        { &g_ctx.bosque_tree_hbm,            &g_ctx.bosque_tree_w,            &g_ctx.bosque_tree_h,            "assets/sprites/bosque/tree_standard.png" },
+        { &g_ctx.bosque_border_trees_hbm,    &g_ctx.bosque_border_trees_w,    &g_ctx.bosque_border_trees_h,    "assets/sprites/bosque/border_trees_overlay.png" },
+        { &g_ctx.bosque_rock_hbm,            &g_ctx.bosque_rock_w,            &g_ctx.bosque_rock_h,            "assets/sprites/bosque/rock.png" },
+        { &g_ctx.bosque_water_rock_hbm,      &g_ctx.bosque_water_rock_w,      &g_ctx.bosque_water_rock_h,      "assets/sprites/bosque/water_rock.png" },
+        { &g_ctx.bosque_log_hbm,             &g_ctx.bosque_log_w,             &g_ctx.bosque_log_h,             "assets/sprites/bosque/log.png" },
+        { &g_ctx.bosque_fence_hbm,           &g_ctx.bosque_fence_w,           &g_ctx.bosque_fence_h,           "assets/sprites/bosque/fence.png" },
+        { &g_ctx.bosque_pier_hbm,            &g_ctx.bosque_pier_w,            &g_ctx.bosque_pier_h,            "assets/sprites/bosque/pier.png" },
+        { &g_ctx.vila_house_hbm,             &g_ctx.vila_house_w,             &g_ctx.vila_house_h,             "assets/sprites/vila/house.png" },
+        { &g_ctx.vila_lab_hbm,               &g_ctx.vila_lab_w,               &g_ctx.vila_lab_h,               "assets/sprites/vila/lab.png" },
+        { &g_ctx.vila_pier_hbm,              &g_ctx.vila_pier_w,              &g_ctx.vila_pier_h,              "assets/sprites/vila/pier.png" },
+        { &g_ctx.vila_border_trees_hbm,      &g_ctx.vila_border_trees_w,      &g_ctx.vila_border_trees_h,      "assets/sprites/vila/border_trees_overlay.png" },
+        { &g_ctx.lab_prof_hbm,               &g_ctx.lab_prof_w,               &g_ctx.lab_prof_h,               "assets/sprites/lab/prof_carvalho.png" },
+        { &g_ctx.lab_prof_portrait_hbm,      &g_ctx.lab_prof_portrait_w,      &g_ctx.lab_prof_portrait_h,      "assets/sprites/lab/prof_portrait.png" },
+        { &g_ctx.lab_tree_hbm,               &g_ctx.lab_tree_w,               &g_ctx.lab_tree_h,               "assets/sprites/lab/potted_tree.png" },
+        { &g_ctx.casa_mae_hbm,               &g_ctx.casa_mae_w,               &g_ctx.casa_mae_h,               "assets/sprites/casa/mae.png" },
+        { &g_ctx.casa_mae_portrait_hbm,      &g_ctx.casa_mae_portrait_w,      &g_ctx.casa_mae_portrait_h,      "assets/sprites/casa/mae_portrait.png" },
+        { &g_ctx.casa_tree_large_hbm,        &g_ctx.casa_tree_large_w,        &g_ctx.casa_tree_large_h,        "assets/sprites/casa/casa_tree_large.png" },
+        { &g_ctx.casa_floor_lamp_hbm,        &g_ctx.casa_floor_lamp_w,        &g_ctx.casa_floor_lamp_h,        "assets/sprites/casa/casa_floor_lamp.png" },
+        { &g_ctx.quarto_wardrobe_portal_hbm, &g_ctx.quarto_wardrobe_portal_w, &g_ctx.quarto_wardrobe_portal_h, "assets/sprites/casa/wardrobe_portal.png" },
+        { &g_ctx.caverna_giralolo_hbm,       &g_ctx.caverna_giralolo_w,       &g_ctx.caverna_giralolo_h,       "assets/sprites/casa/giralolo_overworld.png" },
+        { &g_ctx.cave_wardrobe_hbm,          &g_ctx.cave_wardrobe_w,          &g_ctx.cave_wardrobe_h,          "assets/sprites/casa/cave_wardrobe.png" },
+        { &g_ctx.gym_leader_hbm,             &g_ctx.gym_leader_w,             &g_ctx.gym_leader_h,             "assets/sprites/cidade/gym_leader.png" },
+        { &g_ctx.gym_disciple_east_hbm,      &g_ctx.gym_disciple_east_w,      &g_ctx.gym_disciple_east_h,      "assets/sprites/cidade/gym_disciple_east.png" },
+        { &g_ctx.gym_disciple_west_hbm,      &g_ctx.gym_disciple_west_w,      &g_ctx.gym_disciple_west_h,      "assets/sprites/cidade/gym_disciple_west.png" },
+        { &g_ctx.gym_leader_portrait_hbm,    &g_ctx.gym_leader_portrait_w,    &g_ctx.gym_leader_portrait_h,    "assets/sprites/cidade/gym_leader_portrait.png" },
+        { &g_ctx.gym_disciple_portrait_hbm,  &g_ctx.gym_disciple_portrait_w,  &g_ctx.gym_disciple_portrait_h,  "assets/sprites/cidade/gym_disciple_portrait.png" },
+        { &g_ctx.title_cover_hbm,            &g_ctx.title_cover_w,            &g_ctx.title_cover_h,            "assets/ui/title_cover.png" }
+    };
+    for (int i = 0; i < (int)(sizeof(single_imgs)/sizeof(single_imgs[0])); i++)
+        *single_imgs[i].h = load_png_to_hbitmap(hdcWin, single_imgs[i].path, single_imgs[i].w, single_imgs[i].hh);
 
-    for (int p = 0; p < 4; p++) {
+    for (int p = 0; p < 4; p++)
         for (int f = 0; f < 4; f++) {
             snprintf(path_buf, sizeof(path_buf), "assets/sprites/bosque/tall_grass_patch%d_%d.png", p + 1, f);
-            g_ctx.bosque_grass_patch_hbm[p][f] = load_png_to_hbitmap(hdcWin, path_buf,
-                &g_ctx.bosque_grass_patch_w[p], &g_ctx.bosque_grass_patch_h[p]);
+            g_ctx.bosque_grass_patch_hbm[p][f] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.bosque_grass_patch_w[p], &g_ctx.bosque_grass_patch_h[p]);
         }
-    }
-
     for (int f = 0; f < 4; f++) {
         snprintf(path_buf, sizeof(path_buf), "assets/sprites/bosque/tall_grass_fg_%d.png", f);
-        g_ctx.bosque_grass_fg_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
-            &g_ctx.bosque_grass_fg_w, &g_ctx.bosque_grass_fg_h);
+        g_ctx.bosque_grass_fg_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.bosque_grass_fg_w, &g_ctx.bosque_grass_fg_h);
         snprintf(path_buf, sizeof(path_buf), "assets/sprites/bosque/tall_grass_stepped_%d.png", f);
-        g_ctx.bosque_grass_stepped_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
-            &g_ctx.bosque_grass_stepped_w, &g_ctx.bosque_grass_stepped_h);
+        g_ctx.bosque_grass_stepped_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.bosque_grass_stepped_w, &g_ctx.bosque_grass_stepped_h);
         snprintf(path_buf, sizeof(path_buf), "assets/sprites/bosque/grass_rustle_%d.png", f);
-        g_ctx.bosque_grass_rustle_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
-            &g_ctx.bosque_grass_rustle_w, &g_ctx.bosque_grass_rustle_h);
+        g_ctx.bosque_grass_rustle_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.bosque_grass_rustle_w, &g_ctx.bosque_grass_rustle_h);
         snprintf(path_buf, sizeof(path_buf), "assets/sprites/bosque/wind_leaf_%d.png", f);
-        g_ctx.bosque_wind_leaf_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
-            &g_ctx.bosque_wind_leaf_w, &g_ctx.bosque_wind_leaf_h);
-    }
-
-    for (int f = 0; f < 4; f++) {
+        g_ctx.bosque_wind_leaf_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.bosque_wind_leaf_w, &g_ctx.bosque_wind_leaf_h);
         snprintf(path_buf, sizeof(path_buf), "assets/sprites/bosque/water_lake1_%d.png", f);
-        g_ctx.bosque_water_lake1_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
-            &g_ctx.bosque_water_lake1_w, &g_ctx.bosque_water_lake1_h);
+        g_ctx.bosque_water_lake1_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.bosque_water_lake1_w, &g_ctx.bosque_water_lake1_h);
         snprintf(path_buf, sizeof(path_buf), "assets/sprites/bosque/water_lake2_%d.png", f);
-        g_ctx.bosque_water_lake2_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
-            &g_ctx.bosque_water_lake2_w, &g_ctx.bosque_water_lake2_h);
-    }
-
-    // Carrega Sprites e Objetos da Vila Inicial (MAP_VILA)
-    g_ctx.vila_house_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/vila/house.png", &g_ctx.vila_house_w, &g_ctx.vila_house_h);
-    g_ctx.vila_lab_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/vila/lab.png", &g_ctx.vila_lab_w, &g_ctx.vila_lab_h);
-    g_ctx.vila_pier_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/vila/pier.png", &g_ctx.vila_pier_w, &g_ctx.vila_pier_h);
-    g_ctx.vila_border_trees_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/vila/border_trees_overlay.png", &g_ctx.vila_border_trees_w, &g_ctx.vila_border_trees_h);
-
-    for (int f = 0; f < 4; f++) {
+        g_ctx.bosque_water_lake2_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.bosque_water_lake2_w, &g_ctx.bosque_water_lake2_h);
         snprintf(path_buf, sizeof(path_buf), "assets/sprites/vila/water_lake_%d.png", f);
-        g_ctx.vila_water_lake_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
-            &g_ctx.vila_water_lake_w[f], &g_ctx.vila_water_lake_h[f]);
+        g_ctx.vila_water_lake_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.vila_water_lake_w[f], &g_ctx.vila_water_lake_h[f]);
     }
     for (int f = 0; f < VILA_DOOR_FRAMES; f++) {
         snprintf(path_buf, sizeof(path_buf), "assets/sprites/vila/house_door_%d.png", f);
-        g_ctx.vila_house_door_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
-            &g_ctx.vila_house_door_w[f], &g_ctx.vila_house_door_h[f]);
-
+        g_ctx.vila_house_door_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.vila_house_door_w[f], &g_ctx.vila_house_door_h[f]);
         snprintf(path_buf, sizeof(path_buf), "assets/sprites/vila/lab_door_%d.png", f);
-        g_ctx.vila_lab_door_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
-            &g_ctx.vila_lab_door_w[f], &g_ctx.vila_lab_door_h[f]);
-    }
-
-    // Carrega Sprites do Novo Laboratorio do Prof. Carvalho e Fundos de Escolha
-    g_ctx.lab_prof_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/lab/prof_carvalho.png",
-        &g_ctx.lab_prof_w, &g_ctx.lab_prof_h);
-    g_ctx.lab_prof_portrait_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/lab/prof_portrait.png",
-        &g_ctx.lab_prof_portrait_w, &g_ctx.lab_prof_portrait_h);
-    g_ctx.lab_tree_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/lab/potted_tree.png",
-        &g_ctx.lab_tree_w, &g_ctx.lab_tree_h);
-
-    const char* cap_empty_files[3] = {
-        "assets/sprites/lab/capsule_empty_planta.png",
-        "assets/sprites/lab/capsule_empty_fogo.png",
-        "assets/sprites/lab/capsule_empty_agua.png"
-    };
-    const char* starter_bg_files[3] = {
-        "assets/ui/starter_bg_planta.png",
-        "assets/ui/starter_bg_fogo.png",
-        "assets/ui/starter_bg_agua.png"
-    };
-    for (int i = 0; i < 3; i++) {
-        g_ctx.lab_capsule_empty_hbm[i] = load_png_to_hbitmap(hdcWin, cap_empty_files[i],
-            &g_ctx.lab_capsule_empty_w[i], &g_ctx.lab_capsule_empty_h[i]);
-        g_ctx.starter_bg_hbm[i] = load_png_to_hbitmap(hdcWin, starter_bg_files[i],
-            &g_ctx.starter_bg_w[i], &g_ctx.starter_bg_h[i]);
-    }
-
-    // Carrega Sprites da Casa (Sala, Quarto), Mae, Portal Secreto e Giralolo Overworld
-    g_ctx.casa_mae_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/casa/mae.png",
-        &g_ctx.casa_mae_w, &g_ctx.casa_mae_h);
-    g_ctx.casa_mae_portrait_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/casa/mae_portrait.png",
-        &g_ctx.casa_mae_portrait_w, &g_ctx.casa_mae_portrait_h);
-    g_ctx.casa_tree_large_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/casa/casa_tree_large.png",
-        &g_ctx.casa_tree_large_w, &g_ctx.casa_tree_large_h);
-    g_ctx.casa_floor_lamp_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/casa/casa_floor_lamp.png",
-        &g_ctx.casa_floor_lamp_w, &g_ctx.casa_floor_lamp_h);
-    g_ctx.quarto_wardrobe_portal_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/casa/wardrobe_portal.png",
-        &g_ctx.quarto_wardrobe_portal_w, &g_ctx.quarto_wardrobe_portal_h);
-    g_ctx.caverna_giralolo_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/casa/giralolo_overworld.png",
-        &g_ctx.caverna_giralolo_w, &g_ctx.caverna_giralolo_h);
-    g_ctx.cave_wardrobe_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/casa/cave_wardrobe.png",
-        &g_ctx.cave_wardrobe_w, &g_ctx.cave_wardrobe_h);
-
-    // Carrega Portas Animadas (Lolo Store e Lolo Center) e Fonte Central Animada (8 frames) da Cidade
-    for (int f = 0; f < VILA_DOOR_FRAMES; f++) {
+        g_ctx.vila_lab_door_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.vila_lab_door_w[f], &g_ctx.vila_lab_door_h[f]);
         snprintf(path_buf, sizeof(path_buf), "assets/sprites/cidade/store_door_%d.png", f);
-        g_ctx.cidade_store_door_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
-            &g_ctx.cidade_store_door_w[f], &g_ctx.cidade_store_door_h[f]);
+        g_ctx.cidade_store_door_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.cidade_store_door_w[f], &g_ctx.cidade_store_door_h[f]);
         snprintf(path_buf, sizeof(path_buf), "assets/sprites/cidade/center_door_%d.png", f);
-        g_ctx.cidade_center_door_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
-            &g_ctx.cidade_center_door_w[f], &g_ctx.cidade_center_door_h[f]);
+        g_ctx.cidade_center_door_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.cidade_center_door_w[f], &g_ctx.cidade_center_door_h[f]);
     }
     for (int f = 0; f < CIDADE_FOUNTAIN_FRAMES; f++) {
         snprintf(path_buf, sizeof(path_buf), "assets/sprites/cidade/fountain_%d.png", f);
-        g_ctx.cidade_fountain_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf,
-            &g_ctx.cidade_fountain_w[f], &g_ctx.cidade_fountain_h[f]);
+        g_ctx.cidade_fountain_hbm[f] = load_png_to_hbitmap(hdcWin, path_buf, &g_ctx.cidade_fountain_w[f], &g_ctx.cidade_fountain_h[f]);
+    }
+    const char* cap_empty_files[3] = { "assets/sprites/lab/capsule_empty_planta.png", "assets/sprites/lab/capsule_empty_fogo.png", "assets/sprites/lab/capsule_empty_agua.png" };
+    const char* starter_bg_files[3] = { "assets/ui/starter_bg_planta.png", "assets/ui/starter_bg_fogo.png", "assets/ui/starter_bg_agua.png" };
+    for (int i = 0; i < 3; i++) {
+        g_ctx.lab_capsule_empty_hbm[i] = load_png_to_hbitmap(hdcWin, cap_empty_files[i], &g_ctx.lab_capsule_empty_w[i], &g_ctx.lab_capsule_empty_h[i]);
+        g_ctx.starter_bg_hbm[i] = load_png_to_hbitmap(hdcWin, starter_bg_files[i], &g_ctx.starter_bg_w[i], &g_ctx.starter_bg_h[i]);
     }
 
-    // Carrega NPCs do Ginasio de Terra (Lider + Discipulos + retratos)
-    g_ctx.gym_leader_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/cidade/gym_leader.png",
-        &g_ctx.gym_leader_w, &g_ctx.gym_leader_h);
-    g_ctx.gym_disciple_east_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/cidade/gym_disciple_east.png",
-        &g_ctx.gym_disciple_east_w, &g_ctx.gym_disciple_east_h);
-    g_ctx.gym_disciple_west_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/cidade/gym_disciple_west.png",
-        &g_ctx.gym_disciple_west_w, &g_ctx.gym_disciple_west_h);
-    g_ctx.gym_leader_portrait_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/cidade/gym_leader_portrait.png",
-        &g_ctx.gym_leader_portrait_w, &g_ctx.gym_leader_portrait_h);
-    g_ctx.gym_disciple_portrait_hbm = load_png_to_hbitmap(hdcWin, "assets/sprites/cidade/gym_disciple_portrait.png",
-        &g_ctx.gym_disciple_portrait_w, &g_ctx.gym_disciple_portrait_h);
-
-    // Nova capa oficial da Tela de Título (800x600)
-    g_ctx.title_cover_hbm = load_png_to_hbitmap(hdcWin, "assets/ui/title_cover.png",
-        &g_ctx.title_cover_w, &g_ctx.title_cover_h);
-
-    // Inicializa motor de áudio nativo (waveOut polifônico baixa latência + BGM via MCI)
     audio_engine_init();
-
     ReleaseDC(g_hwnd, hdcWin);
 }
 
@@ -10291,98 +9258,42 @@ static void run_main_window_loop(void) {
         }
         if (g_ctx.portrait_gender[g]) DeleteObject(g_ctx.portrait_gender[g]);
     }
-    if (g_ctx.ui_bar_bitmap) DeleteObject(g_ctx.ui_bar_bitmap);
-
-    free_effect_anim(&g_ctx.fx_fire);
-    free_effect_anim(&g_ctx.fx_water);
-    free_effect_anim(&g_ctx.fx_grass);
-    free_effect_anim(&g_ctx.fx_electric);
-    free_effect_anim(&g_ctx.fx_physical);
-    free_effect_anim(&g_ctx.fx_brasa);
-    free_effect_anim(&g_ctx.fx_brasa_rev);
-    free_effect_anim(&g_ctx.fx_churrascada);
-    free_effect_anim(&g_ctx.fx_churrascada_rev);
-
-    for (int i = 0; i < 5; i++) {
-        if (g_ctx.capture_sprites[i]) DeleteObject(g_ctx.capture_sprites[i]);
-    }
-
-    if (g_ctx.bosque_tree_hbm)         DeleteObject(g_ctx.bosque_tree_hbm);
-    if (g_ctx.bosque_border_trees_hbm) DeleteObject(g_ctx.bosque_border_trees_hbm);
-    if (g_ctx.bosque_rock_hbm)         DeleteObject(g_ctx.bosque_rock_hbm);
-    if (g_ctx.bosque_water_rock_hbm)   DeleteObject(g_ctx.bosque_water_rock_hbm);
-    if (g_ctx.bosque_log_hbm)          DeleteObject(g_ctx.bosque_log_hbm);
-    if (g_ctx.bosque_fence_hbm)        DeleteObject(g_ctx.bosque_fence_hbm);
-    if (g_ctx.bosque_pier_hbm)         DeleteObject(g_ctx.bosque_pier_hbm);
-
-    for (int p = 0; p < 4; p++) {
-        for (int f = 0; f < 4; f++) {
-            if (g_ctx.bosque_grass_patch_hbm[p][f]) DeleteObject(g_ctx.bosque_grass_patch_hbm[p][f]);
-        }
-    }
+    EffectAnim* fxs[] = { &g_ctx.fx_fire, &g_ctx.fx_water, &g_ctx.fx_grass, &g_ctx.fx_electric,
+                          &g_ctx.fx_physical, &g_ctx.fx_brasa, &g_ctx.fx_brasa_rev,
+                          &g_ctx.fx_churrascada, &g_ctx.fx_churrascada_rev };
+    for (int i = 0; i < (int)(sizeof(fxs)/sizeof(fxs[0])); i++) free_effect_anim(fxs[i]);
+    for (int i = 0; i < 5; i++) if (g_ctx.capture_sprites[i]) DeleteObject(g_ctx.capture_sprites[i]);
+    for (int p = 0; p < 4; p++) for (int f = 0; f < 4; f++) if (g_ctx.bosque_grass_patch_hbm[p][f]) DeleteObject(g_ctx.bosque_grass_patch_hbm[p][f]);
     for (int f = 0; f < 4; f++) {
-        if (g_ctx.bosque_grass_fg_hbm[f])      DeleteObject(g_ctx.bosque_grass_fg_hbm[f]);
-        if (g_ctx.bosque_grass_stepped_hbm[f]) DeleteObject(g_ctx.bosque_grass_stepped_hbm[f]);
-        if (g_ctx.bosque_grass_rustle_hbm[f])  DeleteObject(g_ctx.bosque_grass_rustle_hbm[f]);
-        if (g_ctx.bosque_wind_leaf_hbm[f])     DeleteObject(g_ctx.bosque_wind_leaf_hbm[f]);
-        if (g_ctx.bosque_water_lake1_hbm[f])   DeleteObject(g_ctx.bosque_water_lake1_hbm[f]);
-        if (g_ctx.bosque_water_lake2_hbm[f])   DeleteObject(g_ctx.bosque_water_lake2_hbm[f]);
-    }
-
-    if (g_ctx.vila_house_hbm)        DeleteObject(g_ctx.vila_house_hbm);
-    if (g_ctx.vila_lab_hbm)          DeleteObject(g_ctx.vila_lab_hbm);
-    if (g_ctx.vila_pier_hbm)         DeleteObject(g_ctx.vila_pier_hbm);
-    if (g_ctx.vila_border_trees_hbm) DeleteObject(g_ctx.vila_border_trees_hbm);
-
-    for (int f = 0; f < 4; f++) {
-        if (g_ctx.vila_water_lake_hbm[f]) DeleteObject(g_ctx.vila_water_lake_hbm[f]);
+        HBITMAP fs[] = { g_ctx.bosque_grass_fg_hbm[f], g_ctx.bosque_grass_stepped_hbm[f], g_ctx.bosque_grass_rustle_hbm[f],
+                         g_ctx.bosque_wind_leaf_hbm[f], g_ctx.bosque_water_lake1_hbm[f], g_ctx.bosque_water_lake2_hbm[f], g_ctx.vila_water_lake_hbm[f] };
+        for (int k = 0; k < 7; k++) if (fs[k]) DeleteObject(fs[k]);
     }
     for (int f = 0; f < VILA_DOOR_FRAMES; f++) {
-        if (g_ctx.vila_house_door_hbm[f]) DeleteObject(g_ctx.vila_house_door_hbm[f]);
-        if (g_ctx.vila_lab_door_hbm[f])   DeleteObject(g_ctx.vila_lab_door_hbm[f]);
+        if (g_ctx.vila_house_door_hbm[f])    DeleteObject(g_ctx.vila_house_door_hbm[f]);
+        if (g_ctx.vila_lab_door_hbm[f])      DeleteObject(g_ctx.vila_lab_door_hbm[f]);
+        if (g_ctx.cidade_store_door_hbm[f])  DeleteObject(g_ctx.cidade_store_door_hbm[f]);
+        if (g_ctx.cidade_center_door_hbm[f]) DeleteObject(g_ctx.cidade_center_door_hbm[f]);
     }
-
-    if (g_ctx.lab_prof_hbm)          DeleteObject(g_ctx.lab_prof_hbm);
-    if (g_ctx.lab_prof_portrait_hbm) DeleteObject(g_ctx.lab_prof_portrait_hbm);
-    if (g_ctx.lab_tree_hbm)          DeleteObject(g_ctx.lab_tree_hbm);
+    for (int f = 0; f < CIDADE_FOUNTAIN_FRAMES; f++) if (g_ctx.cidade_fountain_hbm[f]) DeleteObject(g_ctx.cidade_fountain_hbm[f]);
     for (int i = 0; i < 3; i++) {
         if (g_ctx.lab_capsule_empty_hbm[i]) DeleteObject(g_ctx.lab_capsule_empty_hbm[i]);
         if (g_ctx.starter_bg_hbm[i])        DeleteObject(g_ctx.starter_bg_hbm[i]);
     }
-
-    if (g_ctx.casa_mae_hbm)               DeleteObject(g_ctx.casa_mae_hbm);
-    if (g_ctx.casa_mae_portrait_hbm)      DeleteObject(g_ctx.casa_mae_portrait_hbm);
-    if (g_ctx.casa_tree_large_hbm)        DeleteObject(g_ctx.casa_tree_large_hbm);
-    if (g_ctx.casa_floor_lamp_hbm)        DeleteObject(g_ctx.casa_floor_lamp_hbm);
-    if (g_ctx.quarto_wardrobe_portal_hbm) DeleteObject(g_ctx.quarto_wardrobe_portal_hbm);
-    if (g_ctx.caverna_giralolo_hbm)       DeleteObject(g_ctx.caverna_giralolo_hbm);
-    if (g_ctx.cave_wardrobe_hbm)          DeleteObject(g_ctx.cave_wardrobe_hbm);
-    for (int f = 0; f < VILA_DOOR_FRAMES; f++) {
-        if (g_ctx.cidade_store_door_hbm[f])  DeleteObject(g_ctx.cidade_store_door_hbm[f]);
-        if (g_ctx.cidade_center_door_hbm[f]) DeleteObject(g_ctx.cidade_center_door_hbm[f]);
-    }
-    for (int f = 0; f < CIDADE_FOUNTAIN_FRAMES; f++) {
-        if (g_ctx.cidade_fountain_hbm[f])    DeleteObject(g_ctx.cidade_fountain_hbm[f]);
-    }
-    if (g_ctx.gym_leader_hbm)            DeleteObject(g_ctx.gym_leader_hbm);
-    if (g_ctx.gym_disciple_east_hbm)     DeleteObject(g_ctx.gym_disciple_east_hbm);
-    if (g_ctx.gym_disciple_west_hbm)     DeleteObject(g_ctx.gym_disciple_west_hbm);
-    if (g_ctx.gym_leader_portrait_hbm)   DeleteObject(g_ctx.gym_leader_portrait_hbm);
-    if (g_ctx.gym_disciple_portrait_hbm) DeleteObject(g_ctx.gym_disciple_portrait_hbm);
-
-    if (g_ctx.enemy_silhouette_black) DeleteObject(g_ctx.enemy_silhouette_black);
-    if (g_ctx.enemy_silhouette_cyan)  DeleteObject(g_ctx.enemy_silhouette_cyan);
-    if (g_ctx.enemy_silhouette_red)   DeleteObject(g_ctx.enemy_silhouette_red);
-
-    DeleteObject(g_ctx.font_title);
-    DeleteObject(g_ctx.font_dialog);
-    DeleteObject(g_ctx.font_move_name);
-    DeleteObject(g_ctx.font_pokemon_name);
-    DeleteObject(g_ctx.font_info);
-    DeleteObject(g_ctx.font_small_pixel);
-    DeleteObject(g_ctx.font_tiny_pixel);
-
-    if (g_ctx.title_cover_hbm) DeleteObject(g_ctx.title_cover_hbm);
+    HGDIOBJ objs[] = {
+        g_ctx.ui_bar_bitmap, g_ctx.bosque_tree_hbm, g_ctx.bosque_border_trees_hbm, g_ctx.bosque_rock_hbm,
+        g_ctx.bosque_water_rock_hbm, g_ctx.bosque_log_hbm, g_ctx.bosque_fence_hbm, g_ctx.bosque_pier_hbm,
+        g_ctx.vila_house_hbm, g_ctx.vila_lab_hbm, g_ctx.vila_pier_hbm, g_ctx.vila_border_trees_hbm,
+        g_ctx.lab_prof_hbm, g_ctx.lab_prof_portrait_hbm, g_ctx.lab_tree_hbm, g_ctx.casa_mae_hbm,
+        g_ctx.casa_mae_portrait_hbm, g_ctx.casa_tree_large_hbm, g_ctx.casa_floor_lamp_hbm,
+        g_ctx.quarto_wardrobe_portal_hbm, g_ctx.caverna_giralolo_hbm, g_ctx.cave_wardrobe_hbm,
+        g_ctx.gym_leader_hbm, g_ctx.gym_disciple_east_hbm, g_ctx.gym_disciple_west_hbm,
+        g_ctx.gym_leader_portrait_hbm, g_ctx.gym_disciple_portrait_hbm, g_ctx.title_cover_hbm,
+        g_ctx.enemy_silhouette_black, g_ctx.enemy_silhouette_cyan, g_ctx.enemy_silhouette_red,
+        g_ctx.font_title, g_ctx.font_dialog, g_ctx.font_move_name, g_ctx.font_pokemon_name,
+        g_ctx.font_info, g_ctx.font_small_pixel, g_ctx.font_tiny_pixel
+    };
+    for (int i = 0; i < (int)(sizeof(objs)/sizeof(objs[0])); i++) if (objs[i]) DeleteObject(objs[i]);
 
     if (g_ctx.font_loaded > 0) {
         RemoveFontResourceExA("assets/fonts/pokemon_pixel.ttf", FR_PRIVATE, 0);
