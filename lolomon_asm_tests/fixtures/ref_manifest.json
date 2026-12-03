@@ -1,0 +1,1466 @@
+{
+    "schemaVersion":  1,
+    "generatedUtc":  "2026-12-01T12:56:39Z",
+    "sourceName":  "Pokemon Fire Red - AOC",
+    "algorithm":  "SHA256",
+    "fileCount":  291,
+    "rootFileCount":  12,
+    "assetsFileCount":  279,
+    "files":  [
+                  {
+                      "path":  ".gitattributes",
+                      "size":  332,
+                      "sha256":  "D51E976B978A36EE298FA6A89D05A38D5EAFCDF53E64AE71279F5690F727253B"
+                  },
+                  {
+                      "path":  "README.md",
+                      "size":  10263,
+                      "sha256":  "A17CA0C5747EE72494126B6B36D9FFDE7D52B8B8F4C98144D99500C62FA15A55"
+                  },
+                  {
+                      "path":  "assets/audio/bgm_battle.mp3",
+                      "size":  4125113,
+                      "sha256":  "E0661E5DA2964DD81BE80DC8897A552CD437A9E34613911B5D75599111E76394"
+                  },
+                  {
+                      "path":  "assets/audio/bgm_overworld.wav",
+                      "size":  5334188,
+                      "sha256":  "509998F303032571226208E18037600641598B634F7BA32675EBEBB03F239C60"
+                  },
+                  {
+                      "path":  "assets/audio/bgm_title.wav",
+                      "size":  3838508,
+                      "sha256":  "424DDBDE89DF59786F4715337536D7E1702E45F9D9DEE632852B956498363636"
+                  },
+                  {
+                      "path":  "assets/audio/sfx_capture_success.wav",
+                      "size":  101474,
+                      "sha256":  "32A096C059A0C67EA80B015C3FD812930C65A3FC7B1A8ADE94F44115C9852C3E"
+                  },
+                  {
+                      "path":  "assets/audio/sfx_click.wav",
+                      "size":  2512,
+                      "sha256":  "E0283348DFA7151CC51A6DFC5F420BE944619E99ED4EA1521E8FE6BA27BC162C"
+                  },
+                  {
+                      "path":  "assets/audio/sfx_door.wav",
+                      "size":  19448,
+                      "sha256":  "02F290B450F4686A419466CEAE7D4EDF9D7319F96CD3DF723567A81E616F1770"
+                  },
+                  {
+                      "path":  "assets/audio/sfx_hit_crit.wav",
+                      "size":  31796,
+                      "sha256":  "5AD41DCA46AE8FC4672F7ABA6D1B88D50A54818F16D021A3AC6AB6F4943FE9FC"
+                  },
+                  {
+                      "path":  "assets/audio/sfx_hit_normal.wav",
+                      "size":  15038,
+                      "sha256":  "FF008D225C13508E14422E6C55910282523DE2B9F38991750140F4E9A67708EF"
+                  },
+                  {
+                      "path":  "assets/audio/sfx_hit_super.wav",
+                      "size":  23858,
+                      "sha256":  "EAC3F1C6ACB29A540927C5F95D81C4B50F6AB26F1ADF1B7D2837C5466D1F3FDE"
+                  },
+                  {
+                      "path":  "assets/audio/sfx_hit_weak.wav",
+                      "size":  12832,
+                      "sha256":  "942963BA0203E82F642C68E1F524EC4C7DAE69349543D66B0995CA1AFC01EE95"
+                  },
+                  {
+                      "path":  "assets/audio/sfx_step_l.wav",
+                      "size":  3748,
+                      "sha256":  "36C1A53ADC56024B2A030884AC8B438ACB8AC5B6731E726C29233810DA26AA6B"
+                  },
+                  {
+                      "path":  "assets/audio/sfx_step_r.wav",
+                      "size":  3748,
+                      "sha256":  "A3735BFD0E6AC89C80006E6FD70F2BD027C2A1EE4D4743320A7905CC7D54D651"
+                  },
+                  {
+                      "path":  "assets/backgrounds/cave.jpg",
+                      "size":  827742,
+                      "sha256":  "B0237D484E1F8B89C9933FBAC2AA7F32AD4442050B9EC12BC9C5EFB66FAAA935"
+                  },
+                  {
+                      "path":  "assets/backgrounds/field.png",
+                      "size":  612677,
+                      "sha256":  "80060680BFD0EAA74DD94007D89E5DBC71032F6B918F3CC632F9E74F3F644366"
+                  },
+                  {
+                      "path":  "assets/backgrounds/forest.jpg",
+                      "size":  374964,
+                      "sha256":  "5707ED00367CF7139C192FCB9CBC171B8C6F68F137721B9EE3059266455DC0EE"
+                  },
+                  {
+                      "path":  "assets/backgrounds/gym.jpg",
+                      "size":  351334,
+                      "sha256":  "10252BDB5C6C32E2A0E40996019534B50B9A21EA8638F7DD73331D356ED05F45"
+                  },
+                  {
+                      "path":  "assets/backgrounds/lake.jpg",
+                      "size":  651377,
+                      "sha256":  "25BF08D824A9756697832BE551DDBCC2E93E68F3AEADFC205375902C9E8EDC9E"
+                  },
+                  {
+                      "path":  "assets/backgrounds/mountain.jpg",
+                      "size":  676358,
+                      "sha256":  "73C360F73604191DD61116FB49BCC0B4EC69A813B1134495FDBC282396D6DBE7"
+                  },
+                  {
+                      "path":  "assets/effects/brasa_0.png",
+                      "size":  1558,
+                      "sha256":  "1EF7A458D4BC03120B94A0A2F4D74C2AF329B23B41CFEC1A63A9538EB4238A3C"
+                  },
+                  {
+                      "path":  "assets/effects/brasa_1.png",
+                      "size":  1142,
+                      "sha256":  "6FAC1878DC9B5A7B9480E838C65D7E45634630ECD29B5B3DD8AF546F0E4A5237"
+                  },
+                  {
+                      "path":  "assets/effects/brasa_2.png",
+                      "size":  1479,
+                      "sha256":  "5140B28CBB8244F95CB7043A68E0619E818651237517953656855C5CE751D27A"
+                  },
+                  {
+                      "path":  "assets/effects/brasa_3.png",
+                      "size":  1326,
+                      "sha256":  "1B5F2DF87CEB75ABF37808C8E3CA5E817F73F3CAAB14B51E74F7D9D5A879B450"
+                  },
+                  {
+                      "path":  "assets/effects/brasa_4.png",
+                      "size":  3856,
+                      "sha256":  "F376BFB3DDEEBF9DC9CF2FA56B899C4C4EBD28F8AA58F948172723AE2183E504"
+                  },
+                  {
+                      "path":  "assets/effects/brasa_5.png",
+                      "size":  3791,
+                      "sha256":  "2BBB93F85EFC55C2B66A2F19302238EF0EA8E8A62174B802CE5C10555D56A950"
+                  },
+                  {
+                      "path":  "assets/effects/brasa_rev_0.png",
+                      "size":  1490,
+                      "sha256":  "3495F68A6188305F5512A4AE91484BA5E4B1F4C567DC79DA0707C0753D5935D8"
+                  },
+                  {
+                      "path":  "assets/effects/brasa_rev_1.png",
+                      "size":  1145,
+                      "sha256":  "80665CC8AFBF23B7487449D9BFBD9C506AFBA4BA5D9623DFEAFBA76B4D9EC38C"
+                  },
+                  {
+                      "path":  "assets/effects/brasa_rev_2.png",
+                      "size":  1457,
+                      "sha256":  "0DB323918FF8CD2807F11E2A0B6325E2C5B9AC543B2FE6998CEBC523F0B58561"
+                  },
+                  {
+                      "path":  "assets/effects/brasa_rev_3.png",
+                      "size":  1340,
+                      "sha256":  "3FBB25A3D0C676F12A07403C6DF61CB800E0162189C7BD92E41060416C876CBA"
+                  },
+                  {
+                      "path":  "assets/effects/brasa_rev_4.png",
+                      "size":  3810,
+                      "sha256":  "81D8761F04303F6698214054DF430CE3808B87F780A353A0F017C508E6ECDF2C"
+                  },
+                  {
+                      "path":  "assets/effects/brasa_rev_5.png",
+                      "size":  3536,
+                      "sha256":  "39FC3CA6C9D73FB3097803009CD2727389CA6DB7F03696EBB662639B40C9C156"
+                  },
+                  {
+                      "path":  "assets/effects/capture_0.png",
+                      "size":  1264,
+                      "sha256":  "FE0AD931EF90E43775C2EA6710B46AE847C57D80640A7C4D5877D1440BDF90A5"
+                  },
+                  {
+                      "path":  "assets/effects/capture_1.png",
+                      "size":  2981,
+                      "sha256":  "DBB236835D48BDBDBA5150485948B642406B94ACD364B4AF63B1CF5333840B46"
+                  },
+                  {
+                      "path":  "assets/effects/capture_2.png",
+                      "size":  1522,
+                      "sha256":  "83A8FD3152612FCED7200B6F267956D81CFC9E6E99CB38BA9B17A1E736E971AE"
+                  },
+                  {
+                      "path":  "assets/effects/capture_3.png",
+                      "size":  1545,
+                      "sha256":  "1EF0700E6202D9DD33861367BDF1C89735581C9F359B482DA152C3A2A670C857"
+                  },
+                  {
+                      "path":  "assets/effects/capture_4.png",
+                      "size":  1565,
+                      "sha256":  "B5A3FB290221F2283F5B1259AD1E9F68C12F253CE3DB58E0676CA1CF675B55A8"
+                  },
+                  {
+                      "path":  "assets/effects/churrascada_0.png",
+                      "size":  1566,
+                      "sha256":  "7B4B786D106E1B0AE67C1D0FB28FEF4FCCAF771D1976E04858B2B1BBF789D10D"
+                  },
+                  {
+                      "path":  "assets/effects/churrascada_1.png",
+                      "size":  2456,
+                      "sha256":  "F9F1450BE336B9034D5398BD3E1B686345E2314B7554C12676DBBB62C14CB305"
+                  },
+                  {
+                      "path":  "assets/effects/churrascada_2.png",
+                      "size":  2516,
+                      "sha256":  "70D7CB6313927019805B3CC46856F3BE9C77959040C53F4D046F2C8F14F48BBC"
+                  },
+                  {
+                      "path":  "assets/effects/churrascada_3.png",
+                      "size":  2198,
+                      "sha256":  "E13B6CCCC7387EB3F6887D03F18E65DFECB7D55E9E975F0AAEC2E5C37FE87473"
+                  },
+                  {
+                      "path":  "assets/effects/churrascada_4.png",
+                      "size":  5364,
+                      "sha256":  "70BF66600F02DF85F0615045EE3F35E997332CC890738BB76BEEE93A24AD07B6"
+                  },
+                  {
+                      "path":  "assets/effects/churrascada_5.png",
+                      "size":  7336,
+                      "sha256":  "9CD4BC26BBD86959096C68AC144F6B0A9DC09836C6BF02C91F7C180D4D76E451"
+                  },
+                  {
+                      "path":  "assets/effects/churrascada_6.png",
+                      "size":  6735,
+                      "sha256":  "5D786F11F4B7E6F6CEF93603C90C43E628C53C1C58975AB77DFCCF46080A28E2"
+                  },
+                  {
+                      "path":  "assets/effects/churrascada_rev_0.png",
+                      "size":  1601,
+                      "sha256":  "F80381EAE4C90974A00CFDD1414876A6B3DB65617678FE7F6F427D5DDC0A844C"
+                  },
+                  {
+                      "path":  "assets/effects/churrascada_rev_1.png",
+                      "size":  2420,
+                      "sha256":  "2D96E0EBBCCEEA55F3C11584B650E49D8574BDC84F48448AC6CC1A2B7BE8982E"
+                  },
+                  {
+                      "path":  "assets/effects/churrascada_rev_2.png",
+                      "size":  2477,
+                      "sha256":  "A0506753DB68C27662AFFAB757EE9F52D43063757CC911FBFD965A639AD2A6D5"
+                  },
+                  {
+                      "path":  "assets/effects/churrascada_rev_3.png",
+                      "size":  2177,
+                      "sha256":  "C5F6A1430AEDEA9D247D67AB4F3919B1A7C955D9715DC92412687CA308E70887"
+                  },
+                  {
+                      "path":  "assets/effects/churrascada_rev_4.png",
+                      "size":  5232,
+                      "sha256":  "9D1224EC24E6BE18493EA492459F4117BD543C3E2C73EFDAFF9E33D980E2B254"
+                  },
+                  {
+                      "path":  "assets/effects/churrascada_rev_5.png",
+                      "size":  7118,
+                      "sha256":  "F8D60E5D320A7DDDE1D6AB4FB6BFC5C70C414DE7CC3BAFEDF02051F00F6791DE"
+                  },
+                  {
+                      "path":  "assets/effects/churrascada_rev_6.png",
+                      "size":  6257,
+                      "sha256":  "84599A85D9A205ED520756A3320CBE46D1286AFBC73FE135EC983318EAE449E6"
+                  },
+                  {
+                      "path":  "assets/effects/electric_0.png",
+                      "size":  4527,
+                      "sha256":  "A79D28D8B5AF9ADFD14F45C5519133DDE6C5AE628851B5A347BEEF61F25E608D"
+                  },
+                  {
+                      "path":  "assets/effects/electric_1.png",
+                      "size":  9661,
+                      "sha256":  "B7C963665668021D8AE6CAFDB9FE04A8C5EFEE0C4BE75E2964587BF8FE691BA8"
+                  },
+                  {
+                      "path":  "assets/effects/electric_2.png",
+                      "size":  11932,
+                      "sha256":  "963831512125BBC9C2703910BA96A39580D5A1B1FB9F16F49899B4C1F47F684A"
+                  },
+                  {
+                      "path":  "assets/effects/electric_3.png",
+                      "size":  21759,
+                      "sha256":  "34FA5BCD02E4E17B1BFCE292A183941039BA54FF76AD48BD3687638252A45159"
+                  },
+                  {
+                      "path":  "assets/effects/electric_4.png",
+                      "size":  30505,
+                      "sha256":  "2021F6D83012CB5F4AF2AABD16CF42FF5C40F8429D9DFF406ABE52B8B11D1CF1"
+                  },
+                  {
+                      "path":  "assets/effects/electric_5.png",
+                      "size":  16774,
+                      "sha256":  "39B58A9F8F0318C8540F04918BF3B5955D1BEE71535581A8AA22295376C7026E"
+                  },
+                  {
+                      "path":  "assets/effects/electric_6.png",
+                      "size":  4976,
+                      "sha256":  "25D63CF92E344176692051EB39B7E382FDAD24D3071528FC483B014057322187"
+                  },
+                  {
+                      "path":  "assets/effects/fire_0.png",
+                      "size":  1558,
+                      "sha256":  "1EF7A458D4BC03120B94A0A2F4D74C2AF329B23B41CFEC1A63A9538EB4238A3C"
+                  },
+                  {
+                      "path":  "assets/effects/fire_1.png",
+                      "size":  1142,
+                      "sha256":  "6FAC1878DC9B5A7B9480E838C65D7E45634630ECD29B5B3DD8AF546F0E4A5237"
+                  },
+                  {
+                      "path":  "assets/effects/fire_2.png",
+                      "size":  1479,
+                      "sha256":  "5140B28CBB8244F95CB7043A68E0619E818651237517953656855C5CE751D27A"
+                  },
+                  {
+                      "path":  "assets/effects/fire_3.png",
+                      "size":  1326,
+                      "sha256":  "1B5F2DF87CEB75ABF37808C8E3CA5E817F73F3CAAB14B51E74F7D9D5A879B450"
+                  },
+                  {
+                      "path":  "assets/effects/fire_4.png",
+                      "size":  3856,
+                      "sha256":  "F376BFB3DDEEBF9DC9CF2FA56B899C4C4EBD28F8AA58F948172723AE2183E504"
+                  },
+                  {
+                      "path":  "assets/effects/fire_5.png",
+                      "size":  3791,
+                      "sha256":  "2BBB93F85EFC55C2B66A2F19302238EF0EA8E8A62174B802CE5C10555D56A950"
+                  },
+                  {
+                      "path":  "assets/effects/grass_0.png",
+                      "size":  9274,
+                      "sha256":  "1CA4BBBF2C329A220AEB65BEA9DD88A69F69678CE2A016118F280BA9F6F21D57"
+                  },
+                  {
+                      "path":  "assets/effects/grass_1.png",
+                      "size":  11530,
+                      "sha256":  "741E6A51BC534DECFF045DBA01767608731D21657335F5A3BBC4955DBCA6FA3C"
+                  },
+                  {
+                      "path":  "assets/effects/grass_2.png",
+                      "size":  21979,
+                      "sha256":  "59175F32ED6D8F6D63D457A6E3C8903427C2DD814A9EF03820C154430D3F31C7"
+                  },
+                  {
+                      "path":  "assets/effects/grass_3.png",
+                      "size":  29814,
+                      "sha256":  "A08BE7BCF58C9D69ACDEB85E51D44CA606DA9CC5D1064AC266FE8B56DF80376B"
+                  },
+                  {
+                      "path":  "assets/effects/grass_4.png",
+                      "size":  28970,
+                      "sha256":  "B3D186873CB24314DA5BC031BB50803548E1358DE0E58DDEDDB1E27458C6F599"
+                  },
+                  {
+                      "path":  "assets/effects/grass_5.png",
+                      "size":  15043,
+                      "sha256":  "CFD9FC8732A850B82DF72145FCD44E23D0C7E32E15F29E2882C805003307AC28"
+                  },
+                  {
+                      "path":  "assets/effects/grass_6.png",
+                      "size":  10289,
+                      "sha256":  "AC3BB77E39EAF64AC0F8577041CACF74742EEDC6C7C635CFBF5905DF06A32196"
+                  },
+                  {
+                      "path":  "assets/effects/physical_0.png",
+                      "size":  1628,
+                      "sha256":  "46D05093DC6F8B01130B7793EA8AA119A49B9017803B4896837C3237DEC0B861"
+                  },
+                  {
+                      "path":  "assets/effects/physical_1.png",
+                      "size":  2699,
+                      "sha256":  "F0FD752ED9E9E5A3BF940C84AC5582F8D7261EEA0C92B51293D99D041065CB61"
+                  },
+                  {
+                      "path":  "assets/effects/physical_2.png",
+                      "size":  1804,
+                      "sha256":  "1DEFEB9FF0B3EF9A07D71F81139836784261A02DD4449ABEB75D6F1FA8FF28E4"
+                  },
+                  {
+                      "path":  "assets/effects/physical_3.png",
+                      "size":  1009,
+                      "sha256":  "0BBF6EEC8DC66AF1E88C584E30331FCF8749D7E493DB8378DEC78D841EACAD63"
+                  },
+                  {
+                      "path":  "assets/effects/water_0.png",
+                      "size":  6431,
+                      "sha256":  "9745386E48840539121D329CE023BB51343C7E239D278561604437903CF5F8D8"
+                  },
+                  {
+                      "path":  "assets/effects/water_1.png",
+                      "size":  10318,
+                      "sha256":  "BA83345391906E99048DAD676107D6051AD87324114A2A67DB1906F0527D4076"
+                  },
+                  {
+                      "path":  "assets/effects/water_2.png",
+                      "size":  18253,
+                      "sha256":  "2B451412215B7DED0C5CA2A948C335948157A6119EE09AB2B7FE4D7ABFD6C35A"
+                  },
+                  {
+                      "path":  "assets/effects/water_3.png",
+                      "size":  47947,
+                      "sha256":  "EBC4A8C63F4BEEA866E44F1A49E1DA2FBA23FE5CD7DD117E8BE4AF1D34FC5395"
+                  },
+                  {
+                      "path":  "assets/effects/water_4.png",
+                      "size":  32564,
+                      "sha256":  "207AD7774446D87A27E42018E8BB42FB42BD0562C633941791B51FE104623FA9"
+                  },
+                  {
+                      "path":  "assets/effects/water_5.png",
+                      "size":  21364,
+                      "sha256":  "1BEB50E78F5D546D3967054C0CC800E89308369DD6AC36F5F6DF30A5C8C2B175"
+                  },
+                  {
+                      "path":  "assets/fonts/pokemon_pixel.ttf",
+                      "size":  118204,
+                      "sha256":  "034C77F1F05EC89421E4A63F0E3A4CA1ECF852CC6D2BF611F126F275728E017D"
+                  },
+                  {
+                      "path":  "assets/maps/cenario_bosque.png",
+                      "size":  1756829,
+                      "sha256":  "21860E3F6859C56F4A3FB2692603EDDE96434951F5F1184C039645903CB056C5"
+                  },
+                  {
+                      "path":  "assets/maps/cenario_casa.png",
+                      "size":  929140,
+                      "sha256":  "332A92154A514E2EE1443F5A9DAFEC0B634354958BB52D56BDB82E4B7D855F22"
+                  },
+                  {
+                      "path":  "assets/maps/cenario_caverna.png",
+                      "size":  2153376,
+                      "sha256":  "404A8E4C3509037055D94FE814DAB43CF2568EE9B17BB17EF0E40E1F791B10C9"
+                  },
+                  {
+                      "path":  "assets/maps/cenario_cidade.png",
+                      "size":  1109367,
+                      "sha256":  "539ABFD9FFD6EBC342B5D517C767CD63B233C02AC133A853D9A2A8C7A25F8DF8"
+                  },
+                  {
+                      "path":  "assets/maps/cenario_ginasio.png",
+                      "size":  918329,
+                      "sha256":  "14098898AD87A020566830CCB3CCCF194BA98B8D38AA5AB2C04833AB5AEDEB54"
+                  },
+                  {
+                      "path":  "assets/maps/cenario_laboratorio.png",
+                      "size":  862181,
+                      "sha256":  "821678D7C8ED70C340BB8E7A1BF018CD7AF81B654E180B43D9D54BB2276055BB"
+                  },
+                  {
+                      "path":  "assets/maps/cenario_lolocenter.png",
+                      "size":  368387,
+                      "sha256":  "0528B0454B279623CA38C072435BD71118E07B0CC0A3A02D5DBA39365E1D6E46"
+                  },
+                  {
+                      "path":  "assets/maps/cenario_lolostore.png",
+                      "size":  334090,
+                      "sha256":  "5C88FA6F8B51357BC262952FB25E9F3E4FF766DBF3AFE7A94EFDC680DE3B5DB5"
+                  },
+                  {
+                      "path":  "assets/maps/cenario_quarto.png",
+                      "size":  931870,
+                      "sha256":  "1408CAEB1306E125E87E212B668A63806A44AA947F41F6DC6B4014AC3A59B0D4"
+                  },
+                  {
+                      "path":  "assets/maps/cenario_vila.png",
+                      "size":  1529348,
+                      "sha256":  "8139DE8E170552E166FF3961898540BF4913DC977A56372428E74526673DC7A6"
+                  },
+                  {
+                      "path":  "assets/sprites/back_1.png",
+                      "size":  72099,
+                      "sha256":  "44F14D57EEAF953E4CE5653AC51971340FECA2C2B2C404ABE6A97CE858AA2F00"
+                  },
+                  {
+                      "path":  "assets/sprites/back_10.png",
+                      "size":  461519,
+                      "sha256":  "F1ACC17C18BD67F79592B4E6F23B38406DBEF9220586E91412EABE1F212CC699"
+                  },
+                  {
+                      "path":  "assets/sprites/back_11.png",
+                      "size":  217406,
+                      "sha256":  "B94E8FCE138A81ED5897FC49496DED3AEFBC49598C46E1130ECB24E71636012C"
+                  },
+                  {
+                      "path":  "assets/sprites/back_2.png",
+                      "size":  199995,
+                      "sha256":  "6431DE10625BA7EEB76AB54BA13533CEF6D15443FBBD30D6CE67E4A65CB7BB7E"
+                  },
+                  {
+                      "path":  "assets/sprites/back_3.png",
+                      "size":  361643,
+                      "sha256":  "DCB423946C06A82396264EFC4FE6C8BD0713AB1D24690384525EC73665FC7040"
+                  },
+                  {
+                      "path":  "assets/sprites/back_4.png",
+                      "size":  280755,
+                      "sha256":  "19C925707946F9AC7E6BCD34233662BD3CA0EFC9849B9D33BFC8880E0A3E774A"
+                  },
+                  {
+                      "path":  "assets/sprites/back_5.png",
+                      "size":  365695,
+                      "sha256":  "5EB07BAD9E8EFB580B33E0617EC370A66E1376EC29A7EC85E0E07ED48B8CE09C"
+                  },
+                  {
+                      "path":  "assets/sprites/back_6.png",
+                      "size":  219109,
+                      "sha256":  "4DD8213A01B264068BC8EF935F165E463ADA7CC7F8C934B882F8E30BA4B36854"
+                  },
+                  {
+                      "path":  "assets/sprites/back_7.png",
+                      "size":  382822,
+                      "sha256":  "E6FF9EF0C2AF3359CDDC67F852B6D496AF8C77D2B2CF7F0E4F15C1AEBFE5EE70"
+                  },
+                  {
+                      "path":  "assets/sprites/back_8.png",
+                      "size":  426007,
+                      "sha256":  "6B42157D78AAECD1BEB51B56EFB17E2003EE83D095A869B0D28AADBB6B599B52"
+                  },
+                  {
+                      "path":  "assets/sprites/back_9.png",
+                      "size":  404552,
+                      "sha256":  "F9960EA27C5BB7185262383229E4B74CFC0E9409D45513EAB942D2439B4AE5F3"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/border_trees_overlay.png",
+                      "size":  934945,
+                      "sha256":  "17916030E646AFE9B38F1C2F4B9E0DD80ADAEC4CA9F1546496FC79C58636CB25"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/fence.png",
+                      "size":  7386,
+                      "sha256":  "E5BFF2150D2DC08DD1F3CE2A50A09AE976CDF6C753769E4A57968103D9DD59A9"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/grass_rustle_0.png",
+                      "size":  293,
+                      "sha256":  "C77D18FE0B266BCC6CBA5829AF802AE0F629CADA4A04D51D43FF0713E26FAE72"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/grass_rustle_1.png",
+                      "size":  306,
+                      "sha256":  "696AB4AED4ACB6DAEA971867F9C77D34F011815A36FD21C25758C95F7BBC1EAD"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/grass_rustle_2.png",
+                      "size":  306,
+                      "sha256":  "3B172545BF484631FB74A0FBE3D01EB94DB61CA410EB3E66F94FA237582947AA"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/grass_rustle_3.png",
+                      "size":  280,
+                      "sha256":  "9EF92818EA136D3D3EB46663108F03EED3D9DDF41B97520890649F9F1FFAD9B2"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/log.png",
+                      "size":  5094,
+                      "sha256":  "A3B95E83E843D760E2E7137DEBF9BDF965E6253FCB0A9B70438207655BA602C6"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/pier.png",
+                      "size":  12181,
+                      "sha256":  "1B0692E9EEADBF9D34BE17047F5D498229DF83B8C9C7BB78A1FC7EE96495BC5B"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/rock.png",
+                      "size":  3111,
+                      "sha256":  "AC29BEC076E5E7A3A237C409FC04CFDEDFD3C8036DE74BB47A354F96966908DB"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_fg_0.png",
+                      "size":  1962,
+                      "sha256":  "0049B02170765F710EF612F30D8AD77A106A2F8392E2915C92079CD4DC2C58D9"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_fg_1.png",
+                      "size":  1965,
+                      "sha256":  "AD7B515F84B5917FDF18BEF7CC57E8BA1E29FCD36FDBD48C21F3EC28E6BF9150"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_fg_2.png",
+                      "size":  1954,
+                      "sha256":  "A42649A1D6E72A7DF48EDD7DF834956DF0FBA1448D7CD2D3338E978A6C1BA530"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_fg_3.png",
+                      "size":  1954,
+                      "sha256":  "C3A31F9A85583D3C20748601A754FDD583F62720F081E94B4D7738FF4FCE7C84"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_patch1_0.png",
+                      "size":  4774,
+                      "sha256":  "40010E258CC80A28FEB34B9DFCC5654F22C316BA6B4E029149F4D64BC0F4F044"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_patch1_1.png",
+                      "size":  4743,
+                      "sha256":  "4ECE3EFC2D79A1A5385613FAF35E4139649415F47186182BFA9CB3B24CF6CC47"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_patch1_2.png",
+                      "size":  4774,
+                      "sha256":  "40010E258CC80A28FEB34B9DFCC5654F22C316BA6B4E029149F4D64BC0F4F044"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_patch1_3.png",
+                      "size":  4773,
+                      "sha256":  "F610C5F299AAE67988211EEBABDA10A4DD03966CEC2D41B811E37FD31D19BF0E"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_patch2_0.png",
+                      "size":  6267,
+                      "sha256":  "0246AAB431F38A346BF5C4654BE44C0611FB3EAB0A4372A0296B2F7344DCFCD3"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_patch2_1.png",
+                      "size":  6226,
+                      "sha256":  "61046F231D461F3B73FE27F7B82F6C3CC38BE71AE899ABAFCC5E8C4E8A592041"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_patch2_2.png",
+                      "size":  6267,
+                      "sha256":  "0246AAB431F38A346BF5C4654BE44C0611FB3EAB0A4372A0296B2F7344DCFCD3"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_patch2_3.png",
+                      "size":  6253,
+                      "sha256":  "6CECFBFCB4A179487DC752F1026DD919F86B2E23AF0A5C4A65E5DC9D0DFA291F"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_patch3_0.png",
+                      "size":  5475,
+                      "sha256":  "1F64F1F0256EA047F568116E39431D7B856D5D1B4A9F2B77C5F66B5D4FC3F10E"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_patch3_1.png",
+                      "size":  5440,
+                      "sha256":  "A8B4A2C438B583376B7CF604E5F771790325ADDDD89A69B7DDB8FB9CEA963C30"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_patch3_2.png",
+                      "size":  5475,
+                      "sha256":  "1F64F1F0256EA047F568116E39431D7B856D5D1B4A9F2B77C5F66B5D4FC3F10E"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_patch3_3.png",
+                      "size":  5459,
+                      "sha256":  "7601247433303ABB2C0776624465216B49F97502F8428434188B3FFBE3982538"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_patch4_0.png",
+                      "size":  6236,
+                      "sha256":  "29D4B401B78DDBB43AE396908D63322FE04E24831D7FFDBBE8792136742A9CC6"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_patch4_1.png",
+                      "size":  6196,
+                      "sha256":  "901B143C08159CF3F0DC20BD8EBA1951D2EE957B2034030BAC7C16AAEDF0FEF0"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_patch4_2.png",
+                      "size":  6236,
+                      "sha256":  "29D4B401B78DDBB43AE396908D63322FE04E24831D7FFDBBE8792136742A9CC6"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_patch4_3.png",
+                      "size":  6206,
+                      "sha256":  "E83CF356C26C0FFF01E3CF947F0D2F18A1860130061BAA1A6BBF082AD1E9B8D3"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_stepped_0.png",
+                      "size":  2722,
+                      "sha256":  "5AC45F2AB39808DE71745CDF2667D7F7BC7C1E972255EC10A09A37C6BD67E746"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_stepped_1.png",
+                      "size":  2710,
+                      "sha256":  "FE974BB7CB3C4CEF412FB1D8FEF1FBD51CA4A05360ADCEEDC49AB2850F9DE30E"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_stepped_2.png",
+                      "size":  2722,
+                      "sha256":  "5AC45F2AB39808DE71745CDF2667D7F7BC7C1E972255EC10A09A37C6BD67E746"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tall_grass_stepped_3.png",
+                      "size":  2735,
+                      "sha256":  "EE29F6936F1E0033963652E942AD8622E479B13547EDB2D5B57BBB9F318DB665"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/tree_standard.png",
+                      "size":  10592,
+                      "sha256":  "5CA5898CE3C250F505FDC9AA224EBD9A94828C105E8A0734DA3ADAE5CBEACCED"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/water_lake1_0.png",
+                      "size":  19716,
+                      "sha256":  "2443463A41C8D06EEE90B5C32B3DB29667104BF1AACC832B0A59DC165D082789"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/water_lake1_1.png",
+                      "size":  19629,
+                      "sha256":  "D3D46CC3FA27A63323EFB85D3166AE4F14A86C6BD8FD0B649A32813431A9404A"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/water_lake1_2.png",
+                      "size":  19721,
+                      "sha256":  "08015296DC2C230932AF456D58FA267A8A18A47259B5AE1A5AB1105B715BD67A"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/water_lake1_3.png",
+                      "size":  19692,
+                      "sha256":  "26C6F31B070D766E053309D956D63C358687E5380AB19D1865E54348A9BCFCDC"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/water_lake2_0.png",
+                      "size":  13131,
+                      "sha256":  "36EC15BA391C156DB1DF5E56F2028C057F3822F8E0F5889DD6B95E9060E58082"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/water_lake2_1.png",
+                      "size":  13185,
+                      "sha256":  "47C22F032FB4A43B9C033FFF3DAEEFA98E1C8345F06B5EA7C1A70284B330BAF9"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/water_lake2_2.png",
+                      "size":  13024,
+                      "sha256":  "5C8D1FF03CFA7A791EC08FCBF33E6B3D9C778BF9BBBEDBAE93DC64C21D777B8B"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/water_lake2_3.png",
+                      "size":  12979,
+                      "sha256":  "4A03A84465F0BFD30BBE14C63D01F87AA48BBACB388099FB702BD713E1AAEF14"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/water_rock.png",
+                      "size":  4682,
+                      "sha256":  "466623F84CEA0FB45F1CE4A6697F25BE54A79C8504AE77F44E5DBB901AD20240"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/wind_leaf_0.png",
+                      "size":  229,
+                      "sha256":  "3CC0F74CE31DF5AE77F98E02B98B5BC072AF7FBC3CE9682B331B1FA44797B058"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/wind_leaf_1.png",
+                      "size":  227,
+                      "sha256":  "3D4BDA60CEBFAB1FAD2046370F6CB44ACB83FDB178A8DF2D9F9C9F730488ACF2"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/wind_leaf_2.png",
+                      "size":  236,
+                      "sha256":  "F9310522623C6D59DD6111D4A2528F0E9F88EF64EF1C06A6CA6E9E41394D233D"
+                  },
+                  {
+                      "path":  "assets/sprites/bosque/wind_leaf_3.png",
+                      "size":  232,
+                      "sha256":  "708D78C1E8B3EBCB030B68B8F5D9D7264FEA90B95A11A40B7377000A257AD4FC"
+                  },
+                  {
+                      "path":  "assets/sprites/casa/casa_floor_lamp.png",
+                      "size":  4354,
+                      "sha256":  "8871EE8F5F64096F257FE154831EEA9AA7BB6B95C0DB4C55F70190CC474FA476"
+                  },
+                  {
+                      "path":  "assets/sprites/casa/casa_tree_large.png",
+                      "size":  16958,
+                      "sha256":  "D14DF797D6480D8A9E87476EFCA34EC439F2A0136B59821F3D979DDD01C375A0"
+                  },
+                  {
+                      "path":  "assets/sprites/casa/cave_wardrobe.png",
+                      "size":  42673,
+                      "sha256":  "938E9DB99CD77F99AE930D8BA3725179D229AC72DAEF9A9B4CBD8F8EB4D4606C"
+                  },
+                  {
+                      "path":  "assets/sprites/casa/giralolo_overworld.png",
+                      "size":  12317,
+                      "sha256":  "6E49D70812B0528D47AEDE32DEFC986953E57651B4084E4FE8174C61DB662D02"
+                  },
+                  {
+                      "path":  "assets/sprites/casa/mae.png",
+                      "size":  5858,
+                      "sha256":  "F352ED274FAB917A86EDE9B2A0615DF1531F786A100B9F68A5EE0BB173E22582"
+                  },
+                  {
+                      "path":  "assets/sprites/casa/mae_portrait.png",
+                      "size":  13793,
+                      "sha256":  "40FF2D74EDBBA08342A855B0609C4115E940AED249C7F2F7BFA9894A1F559BF3"
+                  },
+                  {
+                      "path":  "assets/sprites/casa/wardrobe_portal.png",
+                      "size":  45354,
+                      "sha256":  "1E43334C5086C3D04537E7E5957FE002D6466A68B355BDEBDEDD04BD9D4136B0"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/center_door_0.png",
+                      "size":  4284,
+                      "sha256":  "C0BB583A014D71780079E93E653DA194308ECDEBCCAF77202DC8195CCF52E7D4"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/center_door_1.png",
+                      "size":  4249,
+                      "sha256":  "9CA499E874384E2E3418AECE77153C880A21E383ABA7A96499436C63D729BD9F"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/center_door_2.png",
+                      "size":  3962,
+                      "sha256":  "447A51A9DF02D9E901B33A0126F0B9769B3A0B2DA2F33AA77047231205693F37"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/center_door_3.png",
+                      "size":  3514,
+                      "sha256":  "9D396A1414C531587ADB9F0B43CC62431E1760A0DC17AC4BBFD8CA59079E9D71"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/center_door_4.png",
+                      "size":  3005,
+                      "sha256":  "C806C2346ED4088FB21BD2675456AB5B2665C14E714239AEE4104218EB48AA7D"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/center_door_5.png",
+                      "size":  2865,
+                      "sha256":  "4455FC6510054059F68C215C4BFA69FE4AA91D00AFE371CF9477ACBE45163543"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/fountain_0.png",
+                      "size":  28053,
+                      "sha256":  "27595715A4DB78B5E40A65AA5323CCDE95C3CB2212ACA41117FE121DC7A67864"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/fountain_1.png",
+                      "size":  28255,
+                      "sha256":  "574E7F5AF28EC4C61BA56E8617303DD143CECFB7F4B38EB1FD387582C007063C"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/fountain_2.png",
+                      "size":  28144,
+                      "sha256":  "4F392DDD47EF8031368208653FD82A161953669B6A8E47A92D126B56EC05C50D"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/fountain_3.png",
+                      "size":  28184,
+                      "sha256":  "F0B1823E13017DEB4E7CA3C07AD58156E5AC889FFA9BDEB8A29FA84EF9A36883"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/fountain_4.png",
+                      "size":  27751,
+                      "sha256":  "F21DD9FFA11B12EE6CA9BCA3DBBF24350D2BFAC431259FF924B85031F4399103"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/fountain_5.png",
+                      "size":  27582,
+                      "sha256":  "497623DA60BEAF395F4A90EC9D5B2FA1EEFA3656E9E43D3363DE0F1D2C44EBDF"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/fountain_6.png",
+                      "size":  27331,
+                      "sha256":  "AD012CE2064FEA45A351F91BB377B5F2BC00681E0F11B1279CBD2285107064F4"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/fountain_7.png",
+                      "size":  27589,
+                      "sha256":  "9E89C1C956971BF38A73ACD44A52DECD5608DF57E9B29BF9A63D58A995D9D824"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/gym_disciple_east.png",
+                      "size":  5039,
+                      "sha256":  "116695E0FE314E5683E917830AE3FAD402683FFBA0D8AF5823A8B7AAE0BF8555"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/gym_disciple_portrait.png",
+                      "size":  14330,
+                      "sha256":  "0231471D1AFD5E6D1B018156654FE16F76FB2C3AAF8174947E9A77DE3DAC0A23"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/gym_disciple_west.png",
+                      "size":  5026,
+                      "sha256":  "30D4B366F3B0654E5E74C7E7F568ED73759322A31809A48DB88DD2A0C78479C8"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/gym_leader.png",
+                      "size":  9087,
+                      "sha256":  "3B1AB85960148714EFEEC8CEF16F634880133172E6074FECBD832573BE2DDB61"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/gym_leader_portrait.png",
+                      "size":  17316,
+                      "sha256":  "28FBA782ADF5AB7E673908FB592A91289D970198DC52FACB5D3D49177AEFF7EA"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/store_door_0.png",
+                      "size":  4398,
+                      "sha256":  "EDCBE560CC6829F441EC00DC664028515D8D6CE71309B4F658C19DC7BE47785C"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/store_door_1.png",
+                      "size":  4441,
+                      "sha256":  "FE6E3356EC6273717480E5D8F8420268015140BEBB1FB130B0C0E59C1319C068"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/store_door_2.png",
+                      "size":  3928,
+                      "sha256":  "DFE6A349F4287DD4E058DC31D3C5ECCB3966BCACD2FAB245D27ED021E58A1795"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/store_door_3.png",
+                      "size":  3564,
+                      "sha256":  "3984BE986A49F0464211DA2C90D3E57E6AFA2254AC9132ADCF4A463DE3F741C9"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/store_door_4.png",
+                      "size":  3106,
+                      "sha256":  "6019954425382D67527EDFE9FC24F3146FCA85AECC0A202C7B5AE3917B0958EF"
+                  },
+                  {
+                      "path":  "assets/sprites/cidade/store_door_5.png",
+                      "size":  2833,
+                      "sha256":  "2FD1FDDEDC712A0A6902B9D630399CF02E4E45CCCDFA2727A84091038D03A34A"
+                  },
+                  {
+                      "path":  "assets/sprites/front_1.png",
+                      "size":  93849,
+                      "sha256":  "96E0D9B8C820F0389213D287030EC421B2CC4C4D2E049620DC0078A9338FE461"
+                  },
+                  {
+                      "path":  "assets/sprites/front_10.png",
+                      "size":  461519,
+                      "sha256":  "F1ACC17C18BD67F79592B4E6F23B38406DBEF9220586E91412EABE1F212CC699"
+                  },
+                  {
+                      "path":  "assets/sprites/front_11.png",
+                      "size":  225560,
+                      "sha256":  "21C88069338EAEAF8AE7128A864C26DA8AC88460A01714F79B2724C8EEF4EA71"
+                  },
+                  {
+                      "path":  "assets/sprites/front_2.png",
+                      "size":  337883,
+                      "sha256":  "5B6B7434CCC95D65D2458D930D0F7C8C66C4AC755438AF696960E299D5D8062B"
+                  },
+                  {
+                      "path":  "assets/sprites/front_3.png",
+                      "size":  398387,
+                      "sha256":  "72BB5075644736439DA670A614E86C312DEBC07461724EC9CFB94F35496777BB"
+                  },
+                  {
+                      "path":  "assets/sprites/front_4.png",
+                      "size":  318685,
+                      "sha256":  "04867017930B84D4EC24259EB00213BBB4A060CB51CBCC9A1D5B1419EAB217A4"
+                  },
+                  {
+                      "path":  "assets/sprites/front_5.png",
+                      "size":  343086,
+                      "sha256":  "EE8E3D3479DEC1D9069EFF76C5A8C9C13BBDD11305576008DA10713490528BF0"
+                  },
+                  {
+                      "path":  "assets/sprites/front_6.png",
+                      "size":  217763,
+                      "sha256":  "A3A0A605AC19EE38F7C521C0D08FEEEC97098505D28D036B539D5CC6567E52D6"
+                  },
+                  {
+                      "path":  "assets/sprites/front_7.png",
+                      "size":  353058,
+                      "sha256":  "C4C2E65ACAC1B678C92860E216B4AB0875D77F5965FD30A86C76CEACF3AAB93B"
+                  },
+                  {
+                      "path":  "assets/sprites/front_8.png",
+                      "size":  441821,
+                      "sha256":  "6D10910E480B7A86069472DA74B13E5960F39A399EEE1ECA683A276EA69F0111"
+                  },
+                  {
+                      "path":  "assets/sprites/front_9.png",
+                      "size":  304085,
+                      "sha256":  "F6059DF08B23150FC659B1CA6A5E261986F2E7196199384A7DE292A34C80F9A0"
+                  },
+                  {
+                      "path":  "assets/sprites/icon_1.png",
+                      "size":  3645,
+                      "sha256":  "ACDAA169CC6C29102AC0FA2E59DE88181B5ABA7990435D28221D987B2D04F292"
+                  },
+                  {
+                      "path":  "assets/sprites/icon_10.png",
+                      "size":  11569,
+                      "sha256":  "CDC6C91002474F3D384B6C629611A51B86A9F9F4B785E31CD9BA6D38DC76ADCC"
+                  },
+                  {
+                      "path":  "assets/sprites/icon_11.png",
+                      "size":  6114,
+                      "sha256":  "1E96D2CC433FCAA4B46CD131DB9E1914CF8258F94EC7DDD4C312A6F15EF2273B"
+                  },
+                  {
+                      "path":  "assets/sprites/icon_2.png",
+                      "size":  4534,
+                      "sha256":  "843BC34D4231624894F48493D8EFF276C32D7F63B03855A2C76B99A217DCF84F"
+                  },
+                  {
+                      "path":  "assets/sprites/icon_3.png",
+                      "size":  5153,
+                      "sha256":  "44E2C6A9B97B5D48ACE3AEBF7FBFFDA5440348ACAA1E108C16B7F9D46BCA08BA"
+                  },
+                  {
+                      "path":  "assets/sprites/icon_4.png",
+                      "size":  4661,
+                      "sha256":  "56460B296BDD82B549E81DFE1514EB6D8C7BB0FDFD026E691D11BB627BFE58EA"
+                  },
+                  {
+                      "path":  "assets/sprites/icon_5.png",
+                      "size":  9356,
+                      "sha256":  "E7711F6B91BCEB9D86A035BB303A5B3743143D0E0BC09D709169B36CB59586CE"
+                  },
+                  {
+                      "path":  "assets/sprites/icon_6.png",
+                      "size":  6503,
+                      "sha256":  "B9754C26A4323959DB4F54462AEAECF3E88662DD7E5A2398B2A3B2752751B0D5"
+                  },
+                  {
+                      "path":  "assets/sprites/icon_7.png",
+                      "size":  6254,
+                      "sha256":  "8023FC809590270F15E309313B371B0D7B0DC0ED571F6F5D7A230F075ACEA647"
+                  },
+                  {
+                      "path":  "assets/sprites/icon_8.png",
+                      "size":  6129,
+                      "sha256":  "D6369694E29990A4A220DF00B5C645BEC7088EA4E17B3018E515BD30A12874AA"
+                  },
+                  {
+                      "path":  "assets/sprites/icon_9.png",
+                      "size":  9109,
+                      "sha256":  "9BF5F6CCEB0355264709CE1557F15762B86BCFF79CD3E035F50818423A907148"
+                  },
+                  {
+                      "path":  "assets/sprites/lab/capsule_empty_agua.png",
+                      "size":  5342,
+                      "sha256":  "FC021FC391FC11B55E747C6BBFF1C251FD3C115EE7887FB876B3A91E484DEF30"
+                  },
+                  {
+                      "path":  "assets/sprites/lab/capsule_empty_fogo.png",
+                      "size":  4694,
+                      "sha256":  "8CBC265CC5AE4D0DD339C1C091DE81B7620D2796682A20354E86036C947B1458"
+                  },
+                  {
+                      "path":  "assets/sprites/lab/capsule_empty_planta.png",
+                      "size":  5417,
+                      "sha256":  "1E96DBD421E7D567742CF8D3A4D8BC91F9CA320515C4220C77703A701568CB64"
+                  },
+                  {
+                      "path":  "assets/sprites/lab/potted_tree.png",
+                      "size":  28693,
+                      "sha256":  "4B4B88CB9CC62EF4FBA13E8ADAA12C5FACE7F5A312076DEE29B687621D0A3F32"
+                  },
+                  {
+                      "path":  "assets/sprites/lab/prof_carvalho.png",
+                      "size":  6524,
+                      "sha256":  "E49EE30DE517F0AD38AFF55D53DC05ECCCB5119900A1F3D70D9BD339058A5131"
+                  },
+                  {
+                      "path":  "assets/sprites/lab/prof_portrait.png",
+                      "size":  18769,
+                      "sha256":  "07F06E503E201AE834C50C831CFD3F63C23CB19B27146895F84328207746B604"
+                  },
+                  {
+                      "path":  "assets/sprites/portrait_f.png",
+                      "size":  76402,
+                      "sha256":  "9415EF3A30C9174057E437F3CB14B50983AB151591683FA2A0E3B7BD77A5D514"
+                  },
+                  {
+                      "path":  "assets/sprites/portrait_m.png",
+                      "size":  82995,
+                      "sha256":  "238F7378CD7ED8FD35B19D970EA2971B5C2D3AD0E50E8021EA08D06838C7274A"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_1.png",
+                      "size":  60974,
+                      "sha256":  "7C4ABE0DA8AC0B41C8A12E716414BF684B113E006814D57C1A6C3DBED09F842A"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_2.png",
+                      "size":  61318,
+                      "sha256":  "20C32489F88DAEF6D39F2ADEDC677A30B3838560D47322AA59035748CB8CBDD9"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/frente_tras_fem/player_f_down_3.png",
+                      "size":  61254,
+                      "sha256":  "BE68790DE6B0828491E8F6E517B5BAAB038CA84730080CED1BD3F483DF10F56B"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/frente_tras_fem/player_f_run_up_0.png",
+                      "size":  45578,
+                      "sha256":  "48A04B9D678100B541769A9228B169AAB8A25B6299DE31D35600233F39A13FCC"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/frente_tras_fem/player_f_run_up_1.png",
+                      "size":  45850,
+                      "sha256":  "9276678B1ACA7BB2B8C28A66C1CCD760A1071A7F23546DD0CE68DF1969F97EED"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_0.png",
+                      "size":  47443,
+                      "sha256":  "8D7ECC363722319DF9BFC5845EC9F072FF11409904572B6C352B15896297D743"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_1.png",
+                      "size":  47043,
+                      "sha256":  "71550FB2905BD2AD9DA498F15A1F2DBF179F9D60BD34D55CA5F7A2C4204EB7EE"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/frente_tras_fem/player_f_up_2.png",
+                      "size":  47038,
+                      "sha256":  "19105C64D2EED366E1F30EADED854A111F6EB98F6C15C9927EC6E076EF0431C9"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_1.png",
+                      "size":  53586,
+                      "sha256":  "5C363C99889D2EAD4B0313698E05A9C93DB1EB2AFFE03121246FB6840774673C"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_2.png",
+                      "size":  53718,
+                      "sha256":  "67EC268B4E8729C265116BB8C5150BB49EB1AD416EF29D0D109CD1D738CC02E7"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/frente_tras_m/player_m_down_3.png",
+                      "size":  53618,
+                      "sha256":  "4D8D7F635F5F25851EC4B2359A3409D057DB6880B014239CEEEECF2F17FDB4A5"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/frente_tras_m/player_m_run_up_0.png",
+                      "size":  43231,
+                      "sha256":  "81671A5FF4DE6A86DD02B0CE7D9184CD765A0EC0A6B604F5AAFEC75F8B6181A3"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/frente_tras_m/player_m_run_up_1.png",
+                      "size":  43650,
+                      "sha256":  "5729F045B22285FBDF79C943E2CA4C33A05D4DED2BACABA43D9509BBEA370D10"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_0.png",
+                      "size":  45272,
+                      "sha256":  "1C09F8EB85CC90B3783AE20654FC907C3F9E1ECB734FEEF88597834B620A61AF"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_1.png",
+                      "size":  44776,
+                      "sha256":  "7A354DC764E0A24BDA5E3685DA70C864AA1D0EBADE32BF5CD1BEA9A4D76482AC"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/frente_tras_m/player_m_up_2.png",
+                      "size":  44800,
+                      "sha256":  "08F244C4DB8EF47BB8CB210DC24A658F129EBAEC11D8A56BE1F365E778D16507"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/left_fem/player_f_left_1.png",
+                      "size":  55733,
+                      "sha256":  "EC78DE83815B3F56152FEC6F711B15DDDA6219DBD15F20092B8928CBCAFB8365"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/left_fem/player_f_left_3.png",
+                      "size":  47829,
+                      "sha256":  "9923806B0BA10625459A654D7C99D87EC1BF01359441E24C84831E4548075BD5"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/left_fem/player_f_left_4.png",
+                      "size":  54652,
+                      "sha256":  "23218D8A3EFE135DDC7A30E6A16B9BEF0D488C6A9F1F203717F6917511042D89"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/left_fem/player_f_left_5.png",
+                      "size":  47679,
+                      "sha256":  "161B8AC67DB57EC52B8053507F43A305CEAEF8473AFA3D31BEF30E19A1F3AB1F"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/left_fem/player_f_left_6.png",
+                      "size":  48575,
+                      "sha256":  "DB26F1D4496B008B1EFF6264F6A8C8AD14E95DDFA84449A59615561B7ACAD728"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/left_fem/player_f_left_run_pass_a.png",
+                      "size":  44266,
+                      "sha256":  "28528F6CD3ECAC354D7AD646C9AB6999FCA3BE353770EB6F82CCBDECFD72479E"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/left_fem/player_f_left_run_pass_b.png",
+                      "size":  44036,
+                      "sha256":  "8754585BB2F1F12C9CB1183151AFDAF11606259F5B8DF4655EF0AEE3045A9B66"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/left_m/player_m_left_1.png",
+                      "size":  44330,
+                      "sha256":  "F4D564739C802D6E33B0AB40C38DDBE04F2B0F3B6AC8EC8432CE41772D501729"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/left_m/player_m_left_2.png",
+                      "size":  36917,
+                      "sha256":  "2E09423DB5CD4EA7D5B89798E21343216F47C173D6A9C4A0F3D1D4107B6FE7B2"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/left_m/player_m_left_3.png",
+                      "size":  36341,
+                      "sha256":  "C37DBB4AB529E3BA456108507E4C16C92FBA652A2110621E8EB3700DBF26920A"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/left_m/player_m_left_4.png",
+                      "size":  42904,
+                      "sha256":  "5C39B5CF1B0DAAB56CF3EC79826B3B4161CC2EF18CD51748613102D5405AA767"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/left_m/player_m_left_6.png",
+                      "size":  36783,
+                      "sha256":  "EF704165E3D2CCE1EFD012CDE55A9A93512292F965B59522C4934BA75F7B7D2D"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/left_m/player_m_left_run_pass_a.png",
+                      "size":  27697,
+                      "sha256":  "9E491ADF66717D86215E17C8BC73BC3A093975AD9C2AF9B120D55F78E75833E9"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/left_m/player_m_left_run_pass_b.png",
+                      "size":  27409,
+                      "sha256":  "03286AD6CBBC00F565BDF3F075AF3338DE13878F0C6145ED2D4F1321F647BDD1"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/right_fem/player_f_right_1.png",
+                      "size":  52875,
+                      "sha256":  "1C864FE02282272E5F34D3E6C946EAF66122EAD647AB60FEE6AEE81985D4E633"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/right_fem/player_f_right_3.png",
+                      "size":  45238,
+                      "sha256":  "E3A6BDED067BF1DB4B33C7A666D4D45CC9D3BB54526D3B4242407F1667D87853"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/right_fem/player_f_right_4.png",
+                      "size":  51526,
+                      "sha256":  "6BC9D2001D5CECB4C9DC1207F59B7E5BF8DC173592ADEF4A3EC2BA1287D02965"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/right_fem/player_f_right_5.png",
+                      "size":  45272,
+                      "sha256":  "1179A7FB83E0716CDA6691E60E39FC48486EC64A74F45BC068B9477B0820E66D"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/right_fem/player_f_right_6.png",
+                      "size":  45810,
+                      "sha256":  "CF48876B5B9F95A30D870014AC7A3DB9BB42FB0C40B079C30517B29C70C4570C"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/right_fem/player_f_right_run_pass_a.png",
+                      "size":  44166,
+                      "sha256":  "39B37A5705301B36178FB6B4B443420014C5467F6DCEC7DDF1251C3F6303C1C2"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/right_fem/player_f_right_run_pass_b.png",
+                      "size":  43970,
+                      "sha256":  "3EC7B0D501C76191A90DDBB407780EE8A4B62556EB0AFD6ED479028216C2A041"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/right_m/player_m_right_1.png",
+                      "size":  42039,
+                      "sha256":  "807C780D82A13E9F8080593F61A021FF1B3E9D9FDCD5583E3F3BFC70FDA38075"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/right_m/player_m_right_2.png",
+                      "size":  34981,
+                      "sha256":  "354205BD1CE93A7A22E77ABB6BB24D3BAC5D955D269004BC80FEE9288331C700"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/right_m/player_m_right_3.png",
+                      "size":  34387,
+                      "sha256":  "0554EE5F8999D4A6D8C949C89F30BE3C01552E3F07AAF5F42960D22EB144C781"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/right_m/player_m_right_4.png",
+                      "size":  40423,
+                      "sha256":  "90EDEF4B8BF020D1CFAF0AFF46AB7CA2871246BE42A95AFE7CC00363E04667AA"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/right_m/player_m_right_6.png",
+                      "size":  34683,
+                      "sha256":  "5127844FB459B69FD11D0C371CB0AFB24A2383D297BA283C6C2A49506D894425"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/right_m/player_m_right_run_pass_a.png",
+                      "size":  27602,
+                      "sha256":  "24F28EA40B96931D9D1821E2B463A3CCED9D8E87B893D38077824884039E4710"
+                  },
+                  {
+                      "path":  "assets/sprites/sprites atualizados/right_m/player_m_right_run_pass_b.png",
+                      "size":  27358,
+                      "sha256":  "414D500BD8B54A433AE901A65A241090709FFD874ABC43A7CE561015DEEA4A57"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/border_trees_overlay.png",
+                      "size":  236834,
+                      "sha256":  "2BCE68D94CB6FC62CFA2ECD37E0A615C5A33B86981BFF75C834903C4C8E6CAE9"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/house.png",
+                      "size":  142734,
+                      "sha256":  "A295717A28F83A6A37A7CAF87DBB2671C331D6C26C012547CF9C2D09791D8B98"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/house_door_0.png",
+                      "size":  6613,
+                      "sha256":  "8EEC8BDB51E1E09B6086CE7AD7F38841AAEF887AF460334F7C75AB370B0D78E3"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/house_door_1.png",
+                      "size":  6461,
+                      "sha256":  "BD2CB51C86AEB5FCABACD96176BA6962E243BFC86A6102B3A572E9A2A8280459"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/house_door_2.png",
+                      "size":  6471,
+                      "sha256":  "9E2942C3B2799C31FF09BA275FA8DC94F6BDCD30161318C0FED9ED59724C3D7C"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/house_door_3.png",
+                      "size":  5895,
+                      "sha256":  "9E84D473374680804FFBC5212DAA908E91FC91F050FC611331AF48D629299137"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/house_door_4.png",
+                      "size":  4979,
+                      "sha256":  "6CD7B23CC94E2D97A00D37ED992DD854A9CDE22DE2CD0F8C3340DAEDD58384C6"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/house_door_5.png",
+                      "size":  4037,
+                      "sha256":  "C81E4E922602E3265E571A0CF595978F6E38C0D38203D66A2155A5CF9F30A3B2"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/lab.png",
+                      "size":  119010,
+                      "sha256":  "478FC53B48A3AD2C10F0F2AB2502D47564B09A50F7E0231F821B7112934CF7DB"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/lab_door_0.png",
+                      "size":  16010,
+                      "sha256":  "1AB09411114CE603A17030A31670745D2772108B683A959345DFD95C820C4FF2"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/lab_door_1.png",
+                      "size":  12566,
+                      "sha256":  "5B1DD5210794669EC0A4726A823EDEA2C6A224D1BE1D3B61033340610AB220F6"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/lab_door_2.png",
+                      "size":  11576,
+                      "sha256":  "4F71ADA954CF8604887B0B464496265F4CDC9CE3C88F92C401483354504FB886"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/lab_door_3.png",
+                      "size":  10359,
+                      "sha256":  "99A2A70C0B3E213D76D47A640DC33AE36750A748C46C3AE6AFD8826FF185DAAC"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/lab_door_4.png",
+                      "size":  8610,
+                      "sha256":  "6FD5CEE0ACCA7852411D1C7A5A5CF7AE311ECA45310A311E788948013E8AA3FC"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/lab_door_5.png",
+                      "size":  6926,
+                      "sha256":  "B8C706035B0879A91D8B59E290DE29E925DA0E20C1A7BEDABE1E2DB6632EA0A7"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/pier.png",
+                      "size":  73538,
+                      "sha256":  "C4AFA12F37F9F795BE477DF8CFFF05307D3FC9BAC168F1CED18638D2277B38AA"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/water_lake_0.png",
+                      "size":  32940,
+                      "sha256":  "AEA224C16F16FD50390046F0EF7B4D5329E8C1FF50709BE3DA2C01242ECC2CFA"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/water_lake_1.png",
+                      "size":  32811,
+                      "sha256":  "382799E8EFDFA7492A66A333ADADC0096DB8BC8E1FC222BD4E323F817AA7E523"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/water_lake_2.png",
+                      "size":  32769,
+                      "sha256":  "C42481D2B6924C7226799816CA6893F7EB72F44EA894007B64CB43ADA3F51AA5"
+                  },
+                  {
+                      "path":  "assets/sprites/vila/water_lake_3.png",
+                      "size":  32768,
+                      "sha256":  "5D3C9327A6705D2C5090338D9B94D5F882D6BE073D964DC1762DB139E67B53F4"
+                  },
+                  {
+                      "path":  "assets/ui/starter_bg_agua.png",
+                      "size":  423518,
+                      "sha256":  "748D5BE68FE06CC9238C783A46040CE14F3CDFEF6529DB56C73C7D861E469E52"
+                  },
+                  {
+                      "path":  "assets/ui/starter_bg_fogo.png",
+                      "size":  390311,
+                      "sha256":  "F344022E30FA7D6D84051BB10A422C5668244DA4A48339850EFE33CB465017D8"
+                  },
+                  {
+                      "path":  "assets/ui/starter_bg_planta.png",
+                      "size":  377238,
+                      "sha256":  "D7ABFBEEFC23B3C316ABF74B73AE48E1370A51C00DCE4F6A8FF41DD099CD8040"
+                  },
+                  {
+                      "path":  "assets/ui/title_cover.png",
+                      "size":  1259141,
+                      "sha256":  "1215CFADB725BEE66E72E73D6CD39A7603B34AE0894BDCF6B9C5431F73ADB8B2"
+                  },
+                  {
+                      "path":  "assets/ui_bottom_bar.png",
+                      "size":  256570,
+                      "sha256":  "84808F8C41F0C3088A91C630610F7EB4BDD14C4E3B96FA520DF4C2FFA26816E9"
+                  },
+                  {
+                      "path":  "gui_battle.c",
+                      "size":  461462,
+                      "sha256":  "6D056C7BAD81E760F1F8481C9FD8030473A40390066AC8A1D6D954A1CD3D0FE2"
+                  },
+                  {
+                      "path":  "gui_battle.h",
+                      "size":  727,
+                      "sha256":  "27316D1CA1623F835B5CB3D5CC7D29CD9B54B48A4C886CD1ADE076119C634C11"
+                  },
+                  {
+                      "path":  "main.c",
+                      "size":  153,
+                      "sha256":  "F1BB7F5F266E8AA0985B7983264DAD558F39BEFAE56FEBDA7BD15AAD475C3036"
+                  },
+                  {
+                      "path":  "pokemon.c",
+                      "size":  8807,
+                      "sha256":  "9D6A6E47A0FF74242C0A74FFBD1333ED85A4034F374E18D21767A3D7C44BEA12"
+                  },
+                  {
+                      "path":  "pokemon.h",
+                      "size":  5015,
+                      "sha256":  "F83A58C9336F6E9C99DF7B4CD0C8566B96142FFF7BA6D2EEE3AFCCDABFB2F3DC"
+                  },
+                  {
+                      "path":  "pokemon_battle.exe",
+                      "size":  430450,
+                      "sha256":  "3766E82E93BAB5243FD2733E5DE9CD26E9D9DE99A94C1599FA2747011517F3F7"
+                  },
+                  {
+                      "path":  "savegame.bin",
+                      "size":  4856,
+                      "sha256":  "F1F9FAC43CC86B7134AB5C8D5499945FDDE12FD97CB9AAC99A6907D832816937"
+                  },
+                  {
+                      "path":  "stb_image.h",
+                      "size":  283010,
+                      "sha256":  "594C2FE35D49488B4382DBFAEC8F98366DEFCA819D916AC95BECF3E75F4200B3"
+                  },
+                  {
+                      "path":  "types.c",
+                      "size":  3017,
+                      "sha256":  "C8038E263BB0E2218F7ACE023AF0803D52943D935B2EF45C189A9DE36951CF56"
+                  },
+                  {
+                      "path":  "types.h",
+                      "size":  1159,
+                      "sha256":  "ADD4C8D7FE19A65D76B4A495A38C6B7416D0D26D456EA83D9A2023C19A74BE47"
+                  }
+              ]
+}
