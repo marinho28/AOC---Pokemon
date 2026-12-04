@@ -1,3 +1,20 @@
+# ==================== INDICE DE BLOCOS: save_main.s ====================
+# Modulo: Persistencia Atomica (Save/Load), Window Procedure (stdcall), Loop 60 FPS e Entrada _main
+# Navegacao rapida: cada intervalo abaixo aponta o bloco responsavel no codigo.
+# ------------------------------------------------------------------------------
+#  Linhas   249 a   275 | _init_default_care_stats: Inicializa estatisticas padrao do sistema Cuidar (fome, felicidade, energia) dos Lolomons
+#  Linhas   277 a   301 | _get_total_play_seconds: Calcula tempo total jogado em segundos somando tempo salvo + sessao atual (GetTickCount)
+#  Linhas   303 a   338 | _format_play_time: Formata tempo de jogo em string HH:MM:SS para o Perfil e Save
+#  Linhas   340 a   395 | _resolve_save_path: Monta caminho completo do arquivo lolomon_save.dat na pasta do executavel
+#  Linhas   397 a   458 | _does_save_file_exist: Verifica no sistema de arquivos se ja existe um save valido (habilita botao Continuar)
+#  Linhas   460 a   675 | _save_game_to_file: Gravacao atomica do save: Stack Probing de 4 KB, copia rapida via rep movsd, grava .tmp e MoveFileExA
+#  Linhas   677 a   879 | _load_game_from_file: Leitura e validacao de magic/versao do lolomon_save.dat restaurando estado completo na memoria
+#  Linhas   881 a  2226 | _WndProc@16: Window Procedure Win32 (convencao stdcall, ret 16): processa teclado, mouse, timer 60 FPS e pintura
+#  Linhas  2228 a  2599 | _run_main_window_loop: Loop principal de mensagens Win32 com renderizacao a 60 FPS e Double Buffering (sem flickering)
+#  Linhas  2601 a  2664 | _run_gui_game: Cria janela principal, inicializa audio/video, verifica save e entrega controle ao loop principal
+#  Linhas  2666 a  2684 | _main: Ponto de entrada do executavel: inicializa semente aleatoria (srand) e chama _run_gui_game
+# ==================== FIM DO INDICE ====================
+
 # ==============================================================================
 # save_main.s — Phase 8: Save/Load V5, WndProc, Main 60-FPS Loop & Entry (IA-32)
 # Pure GNU Assembler (.intel_syntax noprefix), mingw32 32-bit ABI
@@ -228,6 +245,9 @@ L_gba_yes:
 # ==============================================================================
 .globl _init_default_care_stats
 .def _init_default_care_stats; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _init_default_care_stats] Inicializa estatisticas padrao do sistema Cuidar (fome, felicidade, energia) dos Lolomons
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _init_default_care_stats:
     lea edx, [_g_ctx + CTX_care_stats]
     mov ecx, MAX_TEAM
@@ -253,6 +273,9 @@ L_care_init_loop:
 # ==============================================================================
 .globl _get_total_play_seconds
 .def _get_total_play_seconds; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _get_total_play_seconds] Calcula tempo total jogado em segundos somando tempo salvo + sessao atual (GetTickCount)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _get_total_play_seconds:
     push 0
     call _time
@@ -276,6 +299,9 @@ L_play_sec_add:
 # ==============================================================================
 .globl _format_play_time
 .def _format_play_time; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _format_play_time] Formata tempo de jogo em string HH:MM:SS para o Perfil e Save
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _format_play_time:
     push ebp
     mov ebp, esp
@@ -310,6 +336,9 @@ _format_play_time:
 # ==============================================================================
 .globl _resolve_save_path
 .def _resolve_save_path; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _resolve_save_path] Monta caminho completo do arquivo lolomon_save.dat na pasta do executavel
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _resolve_save_path:
     push ebp
     mov ebp, esp
@@ -364,6 +393,9 @@ L_res_done:
 # ==============================================================================
 .globl _does_save_file_exist
 .def _does_save_file_exist; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _does_save_file_exist] Verifica no sistema de arquivos se ja existe um save valido (habilita botao Continuar)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _does_save_file_exist:
     push ebp
     mov ebp, esp
@@ -424,6 +456,9 @@ L_dse_ret:
 # ==============================================================================
 .globl _save_game_to_file
 .def _save_game_to_file; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _save_game_to_file] Gravacao atomica do save: Stack Probing de 4 KB, copia rapida via rep movsd, grava .tmp e MoveFileExA
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _save_game_to_file:
     push ebp
     mov ebp, esp
@@ -638,6 +673,9 @@ L_save_ret:
 # ==============================================================================
 .globl _load_game_from_file
 .def _load_game_from_file; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _load_game_from_file] Leitura e validacao de magic/versao do lolomon_save.dat restaurando estado completo na memoria
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _load_game_from_file:
     push ebp
     mov ebp, esp
@@ -839,6 +877,9 @@ L_load_ret:
 # ==============================================================================
 .globl _WndProc@16
 .def _WndProc@16; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _WndProc@16] Window Procedure Win32 (convencao stdcall, ret 16): processa teclado, mouse, timer 60 FPS e pintura
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _WndProc@16:
     push ebp
     mov ebp, esp
@@ -2183,6 +2224,9 @@ L_wp_exit:
 # ==============================================================================
 .globl _run_main_window_loop
 .def _run_main_window_loop; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _run_main_window_loop] Loop principal de mensagens Win32 com renderizacao a 60 FPS e Double Buffering (sem flickering)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _run_main_window_loop:
     push ebp
     mov ebp, esp
@@ -2553,6 +2597,9 @@ L_loop_early_ret:
 # ==============================================================================
 .globl _run_gui_game
 .def _run_gui_game; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _run_gui_game] Cria janela principal, inicializa audio/video, verifica save e entrega controle ao loop principal
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _run_gui_game:
     push ebp
     mov ebp, esp
@@ -2615,6 +2662,9 @@ _run_gui_game:
 # ==============================================================================
 .globl _main
 .def _main; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _main] Ponto de entrada do executavel: inicializa semente aleatoria (srand) e chama _run_gui_game
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _main:
     push ebp
     mov ebp, esp

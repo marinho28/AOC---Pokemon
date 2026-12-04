@@ -1,3 +1,17 @@
+# ==================== INDICE DE BLOCOS: audio.s ====================
+# Modulo: Motor de Audio Multithread (Mixer Polifonico 8 Vozes waveOut + BGM via MCI + Parser WAV)
+# Navegacao rapida: cada intervalo abaixo aponta o bloco responsavel no codigo.
+# ------------------------------------------------------------------------------
+#  Linhas   131 a   198 | _get_exe_rel_path: Resolve caminho absoluto de arquivos de audio relativo a pasta do executavel
+#  Linhas   200 a   494 | _load_wav_pcm_mono16: Parser binario de arquivo WAV (cabecalho RIFF/fmt/data) carregando PCM 16-bit mono na memoria
+#  Linhas   496 a   621 | _audio_engine_init: Inicializa motor de audio: CriticalSection, pre-carrega SFX, abre waveOut e cria thread do mixer
+#  Linhas   623 a   649 | _bgm_stop: Interrompe a musica de fundo (BGM) atual via comandos MCI do Windows
+#  Linhas   651 a   767 | _bgm_play: Carrega e toca musica de fundo em loop via mciSendStringA com controle de volume
+#  Linhas   769 a   805 | _update_bgm_for_current_mode: Troca automaticamente a trilha sonora conforme o mapa ou modo (Titulo, Vila, Caverna, Batalha)
+#  Linhas   807 a   899 | _audio_engine_shutdown: Encerra thread do mixer, fecha dispositivo waveOut, libera buffers WAV e destroi CriticalSection
+#  Linhas   901 a   953 | _play_sfx: Dispara efeito sonoro polifonico (ate 8 vozes simultaneas) protegido por EnterCriticalSection
+# ==================== FIM DO INDICE ====================
+
 .intel_syntax noprefix
 .include "lolomon_defs.inc"
 
@@ -113,6 +127,9 @@ g_audio_running:
 #   [ebp+12] = out
 #   [ebp+16] = out_sz
 # ------------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _get_exe_rel_path] Resolve caminho absoluto de arquivos de audio relativo a pasta do executavel
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _get_exe_rel_path:
     push ebp
     mov ebp, esp
@@ -179,6 +196,9 @@ _get_exe_rel_path:
 #   [ebp+16] = out_len
 #   returns 1 on success, 0 on failure
 # ------------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _load_wav_pcm_mono16] Parser binario de arquivo WAV (cabecalho RIFF/fmt/data) carregando PCM 16-bit mono na memoria
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _load_wav_pcm_mono16:
     push ebp
     mov ebp, esp
@@ -472,6 +492,9 @@ audio_mixer_thread:
 # ------------------------------------------------------------------------------
 # void audio_engine_init(void)
 # ------------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _audio_engine_init] Inicializa motor de audio: CriticalSection, pre-carrega SFX, abre waveOut e cria thread do mixer
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _audio_engine_init:
     push ebp
     mov ebp, esp
@@ -596,6 +619,9 @@ _audio_engine_init:
 # ------------------------------------------------------------------------------
 # void bgm_stop(void)
 # ------------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _bgm_stop] Interrompe a musica de fundo (BGM) atual via comandos MCI do Windows
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _bgm_stop:
     push ebp
     mov ebp, esp
@@ -621,6 +647,9 @@ _bgm_stop:
 # void bgm_play(int bgm_id)
 #   [ebp+8] = id
 # ------------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _bgm_play] Carrega e toca musica de fundo em loop via mciSendStringA com controle de volume
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _bgm_play:
     push ebp
     mov ebp, esp
@@ -736,6 +765,9 @@ _bgm_play:
 # ------------------------------------------------------------------------------
 # void update_bgm_for_current_mode(void)
 # ------------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _update_bgm_for_current_mode] Troca automaticamente a trilha sonora conforme o mapa ou modo (Titulo, Vila, Caverna, Batalha)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _update_bgm_for_current_mode:
     push ebp
     mov ebp, esp
@@ -771,6 +803,9 @@ _update_bgm_for_current_mode:
 # ------------------------------------------------------------------------------
 # void audio_engine_shutdown(void)
 # ------------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _audio_engine_shutdown] Encerra thread do mixer, fecha dispositivo waveOut, libera buffers WAV e destroi CriticalSection
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _audio_engine_shutdown:
     push ebp
     mov ebp, esp
@@ -862,6 +897,9 @@ _audio_engine_shutdown:
 # void play_sfx(int sfx_id)
 #   [ebp+8] = id
 # ------------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _play_sfx] Dispara efeito sonoro polifonico (ate 8 vozes simultaneas) protegido por EnterCriticalSection
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _play_sfx:
     push ebp
     mov ebp, esp

@@ -1,3 +1,46 @@
+# ==================== INDICE DE BLOCOS: video_ui.s ====================
+# Modulo: Motor Grafico GDI/GDI+, Carregamento de PNGs, Efeitos Elementais, Captura e Telas de UI
+# Navegacao rapida: cada intervalo abaixo aponta o bloco responsavel no codigo.
+# ------------------------------------------------------------------------------
+#  Linhas   696 a   900 | _load_png_to_hbitmap: Carregador de imagens PNG/JPG usando GDI+ Flat API (converte arquivo em HBITMAP Win32 com alpha)
+#  Linhas   902 a   956 | _load_effect_anim: Carrega sequencia de frames PNG de um efeito de golpe (fogo, agua, planta, eletrico, fisico)
+#  Linhas   958 a   991 | _free_effect_anim: Libera da memoria os HBITMAPs de todos os frames de uma animacao de efeito
+#  Linhas   993 a  1033 | _draw_fill_rect: Helper GDI: desenha retangulo preenchido com cor solida
+#  Linhas  1035 a  1106 | _draw_round_box: Helper GDI: desenha caixa com bordas arredondadas, preenchimento e contorno
+#  Linhas  1108 a  1161 | _draw_text_rect: Helper GDI: renderiza texto alinhado com fonte, cor e retangulo delimitador
+#  Linhas  1163 a  1201 | _draw_ui_btn: Helper GDI: desenha botao interativo estilizado com estado de selecao/foco
+#  Linhas  1203 a  1305 | _draw_alpha_bitmap_rect: Desenha HBITMAP com transparencia alfa (AlphaBlend) em retangulo arbitrario
+#  Linhas  1307 a  1334 | _draw_alpha_bitmap: Desenha HBITMAP com transparencia alfa (opacidade 100%)
+#  Linhas  1336 a  1453 | _draw_alpha_bitmap_with_opacity: Desenha HBITMAP com canal alfa multiplicado por fator de opacidade (fade/dissolve)
+#  Linhas  1455 a  1611 | _draw_contact_shadow: Desenha sombra eliptica semitransparente sob os sprites em batalha
+#  Linhas  1613 a  1713 | _reload_battle_sprites: Recarrega sprites front/back dos Lolomons ativos na arena de combate
+#  Linhas  1715 a  2210 | _render_shutter_transition: Renderiza animacao de transicao de tela (cortina/shutter) ao entrar em batalha ou trocar mapa
+#  Linhas  2212 a  3450 | _draw_status_hud: Renderiza painel HUD de status em batalha (nome, nivel, barra de HP colorida e barra de XP)
+#  Linhas  3452 a  3800 | _render_attack_effect: Renderizador de efeitos visuais dos golpes em batalha (Churrascada, Fogo/Brasa, Agua, Planta, Eletrico, Fisico)
+#    -> Linhas  3521 a  3557 | L_rae_dispatch: SUB-BLOCO [Combate -> Golpe de Fogo Especial]: Despacho do golpe Churrascada (lanca-chamas animado)
+#    -> Linhas  3559 a  3567 | L_rae_is_fire: SUB-BLOCO [Combate -> Golpe de Fogo]: Renderizacao de efeitos de Fogo e Brasa (FX_FIRE / FX_BRASA)
+#    -> Linhas  3569 a  3573 | L_rae_water: SUB-BLOCO [Combate -> Golpe de Agua]: Seleciona sprites animados do efeito FX_WATER
+#    -> Linhas  3575 a  3579 | L_rae_grass: SUB-BLOCO [Combate -> Golpe de Planta]: Seleciona sprites animados do efeito FX_GRASS
+#    -> Linhas  3581 a  3585 | L_rae_elec: SUB-BLOCO [Combate -> Golpe Eletrico]: Seleciona sprites animados do efeito FX_ELECTRIC
+#    -> Linhas  3587 a  3800 | L_rae_phys: SUB-BLOCO [Combate -> Golpe Fisico]: Seleciona sprites animados do efeito FX_PHYSICAL
+#  Linhas  3802 a  5304 | _render_capture_effect: Renderizador completo das 9 fases visuais de captura com Pokebola (usa coprocessador x87)
+#    -> Linhas  3872 a  3992 | L_rce_throw: SUB-BLOCO [Captura Fase 1]: Arremesso parabolico da Pokebola (calculo em ponto flutuante x87)
+#    -> Linhas  3994 a  4162 | L_rce_beam_ext: SUB-BLOCO [Captura Fase 2]: Abertura da Pokebola e expansao do feixe de luz
+#    -> Linhas  4164 a  4515 | L_rce_dissolve: SUB-BLOCO [Captura Fase 3]: Dissolucao da silhueta do Lolomon sendo absorvido
+#    -> Linhas  4517 a  4665 | L_rce_retract: SUB-BLOCO [Captura Fase 4]: Retracao do feixe para dentro da Pokebola
+#    -> Linhas  4667 a  4708 | L_rce_close: SUB-BLOCO [Captura Fase 5]: Fechamento da Pokebola e queda no chao
+#    -> Linhas  4710 a  4788 | L_rce_wobble: SUB-BLOCO [Captura Fase 6]: Balanco de suspense da Pokebola (3 oscilacoes)
+#    -> Linhas  4790 a  4864 | L_rce_success: SUB-BLOCO [Captura Fase 7]: Estrelas douradas e brilho de captura concluida com sucesso
+#    -> Linhas  4866 a  5015 | L_rce_fail_beam: SUB-BLOCO [Captura Fase 8]: Feixe vermelho indicando escape do Lolomon
+#    -> Linhas  5017 a  5304 | L_rce_fail_shatter: SUB-BLOCO [Captura Fase 9]: Estilhacos da Pokebola quebrada quando falha a captura
+#  Linhas  5306 a  7185 | _render_scene: Renderizador principal da cena de combate (cenario, sprites, HUDs, efeitos, captura e menus de luta)
+#  Linhas  7187 a  7404 | _render_title_screen: Renderiza a tela de titulo / capa principal do jogo com botoes Continuar e Novo Jogo
+#  Linhas  7406 a  7866 | _render_character_select: Renderiza a tela de selecao de personagem jogavel (treinador/treinadora)
+#  Linhas  7868 a  8635 | _render_starter_select: Renderiza a tela de escolha do Lolomon inicial no Laboratorio
+#  Linhas  8637 a  9570 | _init_common_window_and_assets: Inicializa GDI+, fontes, buffers de Double Buffering e carrega todos os ~279 sprites/fundos
+#  Linhas  9572 a  9733 | _cleanup_window_and_assets: Libera todos os HBITMAPs, fontes, DCs e encerra GDI+ ao fechar o jogo
+# ==================== FIM DO INDICE ====================
+
 # ==============================================================================
 # video_ui.s — Phase 4: GDI+ PNG Loader, GDI Primitives, Battle UI & Screens
 # Pure 32-bit IA-32 GNU Assembler (.intel_syntax noprefix), mingw32 ABI
@@ -649,6 +692,9 @@ L_bg_p_gym:
 # ==============================================================================
 .globl _load_png_to_hbitmap
 .def _load_png_to_hbitmap; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _load_png_to_hbitmap] Carregador de imagens PNG/JPG usando GDI+ Flat API (converte arquivo em HBITMAP Win32 com alpha)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _load_png_to_hbitmap:
     push ebp
     mov ebp, esp
@@ -852,6 +898,9 @@ L_png_done:
 # ==============================================================================
 .globl _load_effect_anim
 .def _load_effect_anim; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _load_effect_anim] Carrega sequencia de frames PNG de um efeito de golpe (fogo, agua, planta, eletrico, fisico)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _load_effect_anim:
     push ebp
     mov ebp, esp
@@ -905,6 +954,9 @@ L_lfx_done:
 # ==============================================================================
 .globl _free_effect_anim
 .def _free_effect_anim; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _free_effect_anim] Libera da memoria os HBITMAPs de todos os frames de uma animacao de efeito
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _free_effect_anim:
     push ebp
     mov ebp, esp
@@ -937,6 +989,9 @@ L_ffx_done:
 # ==============================================================================
 .globl _draw_fill_rect
 .def _draw_fill_rect; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _draw_fill_rect] Helper GDI: desenha retangulo preenchido com cor solida
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _draw_fill_rect:
     push ebp
     mov ebp, esp
@@ -976,6 +1031,9 @@ _draw_fill_rect:
 # ==============================================================================
 .globl _draw_round_box
 .def _draw_round_box; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _draw_round_box] Helper GDI: desenha caixa com bordas arredondadas, preenchimento e contorno
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _draw_round_box:
     push ebp
     mov ebp, esp
@@ -1046,6 +1104,9 @@ _draw_round_box:
 # ==============================================================================
 .globl _draw_text_rect
 .def _draw_text_rect; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _draw_text_rect] Helper GDI: renderiza texto alinhado com fonte, cor e retangulo delimitador
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _draw_text_rect:
     push ebp
     mov ebp, esp
@@ -1098,6 +1159,9 @@ L_dtr_no_font:
 # ==============================================================================
 .globl _draw_ui_btn
 .def _draw_ui_btn; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _draw_ui_btn] Helper GDI: desenha botao interativo estilizado com estado de selecao/foco
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _draw_ui_btn:
     push ebp
     mov ebp, esp
@@ -1135,6 +1199,9 @@ _draw_ui_btn:
 # ==============================================================================
 .globl _draw_alpha_bitmap_rect
 .def _draw_alpha_bitmap_rect; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _draw_alpha_bitmap_rect] Desenha HBITMAP com transparencia alfa (AlphaBlend) em retangulo arbitrario
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _draw_alpha_bitmap_rect:
     push ebp
     mov ebp, esp
@@ -1236,6 +1303,9 @@ L_dabr_ret:
 # ==============================================================================
 .globl _draw_alpha_bitmap
 .def _draw_alpha_bitmap; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _draw_alpha_bitmap] Desenha HBITMAP com transparencia alfa (opacidade 100%)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _draw_alpha_bitmap:
     push ebp
     mov ebp, esp
@@ -1262,6 +1332,9 @@ _draw_alpha_bitmap:
 # ==============================================================================
 .globl _draw_alpha_bitmap_with_opacity
 .def _draw_alpha_bitmap_with_opacity; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _draw_alpha_bitmap_with_opacity] Desenha HBITMAP com canal alfa multiplicado por fator de opacidade (fade/dissolve)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _draw_alpha_bitmap_with_opacity:
     push ebp
     mov ebp, esp
@@ -1378,6 +1451,9 @@ L_dabwo_ret:
 # ==============================================================================
 .globl _draw_contact_shadow
 .def _draw_contact_shadow; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _draw_contact_shadow] Desenha sombra eliptica semitransparente sob os sprites em batalha
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _draw_contact_shadow:
     push ebp
     mov ebp, esp
@@ -1533,6 +1609,9 @@ L_dcs_cleanup_dc:
 # ==============================================================================
 .globl _reload_battle_sprites
 .def _reload_battle_sprites; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _reload_battle_sprites] Recarrega sprites front/back dos Lolomons ativos na arena de combate
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _reload_battle_sprites:
     push ebp
     mov ebp, esp
@@ -1632,6 +1711,9 @@ L_rbs_en_id_ok:
 # ==============================================================================
 .globl _render_shutter_transition
 .def _render_shutter_transition; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _render_shutter_transition] Renderiza animacao de transicao de tela (cortina/shutter) ao entrar em batalha ou trocar mapa
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _render_shutter_transition:
     push ebp
     mov ebp, esp
@@ -2126,6 +2208,9 @@ L_dgs_done:
 # ==============================================================================
 .globl _draw_status_hud
 .def _draw_status_hud; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _draw_status_hud] Renderiza painel HUD de status em batalha (nome, nivel, barra de HP colorida e barra de XP)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _draw_status_hud:
     push ebp
     mov ebp, esp
@@ -3363,6 +3448,9 @@ L_churr_ret:
 # ==============================================================================
 .globl _render_attack_effect
 .def _render_attack_effect; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _render_attack_effect] Renderizador de efeitos visuais dos golpes em batalha (Churrascada, Fogo/Brasa, Agua, Planta, Eletrico, Fisico)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _render_attack_effect:
     push ebp
     mov ebp, esp
@@ -3429,6 +3517,9 @@ L_rae_enemy_atk:
     mov DWORD PTR [ebp - 24], esi
     mov DWORD PTR [ebp - 28], edi
 
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rae_dispatch] SUB-BLOCO [Combate -> Golpe de Fogo Especial]: Despacho do golpe Churrascada (lanca-chamas animado)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rae_dispatch:
     mov eax, DWORD PTR [_g_ctx + CTX_anim_effect]
     cmp eax, FX_CHURRASCADA
@@ -3464,6 +3555,9 @@ L_rae_not_churr:
     je L_rae_phys
     jmp L_rae_ret
 
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rae_is_fire] SUB-BLOCO [Combate -> Golpe de Fogo]: Renderizacao de efeitos de Fogo e Brasa (FX_FIRE / FX_BRASA)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rae_is_fire:
     mov DWORD PTR [ebp - 40], 1
     lea esi, [_g_ctx + CTX_fx_brasa]
@@ -3471,15 +3565,27 @@ L_rae_is_fire:
     je L_rae_anim_ok
     lea esi, [_g_ctx + CTX_fx_brasa_rev]
     jmp L_rae_anim_ok
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rae_water] SUB-BLOCO [Combate -> Golpe de Agua]: Seleciona sprites animados do efeito FX_WATER
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rae_water:
     lea esi, [_g_ctx + CTX_fx_water]
     jmp L_rae_anim_ok
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rae_grass] SUB-BLOCO [Combate -> Golpe de Planta]: Seleciona sprites animados do efeito FX_GRASS
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rae_grass:
     lea esi, [_g_ctx + CTX_fx_grass]
     jmp L_rae_anim_ok
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rae_elec] SUB-BLOCO [Combate -> Golpe Eletrico]: Seleciona sprites animados do efeito FX_ELECTRIC
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rae_elec:
     lea esi, [_g_ctx + CTX_fx_electric]
     jmp L_rae_anim_ok
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rae_phys] SUB-BLOCO [Combate -> Golpe Fisico]: Seleciona sprites animados do efeito FX_PHYSICAL
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rae_phys:
     lea esi, [_g_ctx + CTX_fx_physical]
 
@@ -3692,6 +3798,9 @@ L_rae_ret:
 # ==============================================================================
 .globl _render_capture_effect
 .def _render_capture_effect; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _render_capture_effect] Renderizador completo das 9 fases visuais de captura com Pokebola (usa coprocessador x87)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _render_capture_effect:
     push ebp
     mov ebp, esp
@@ -3759,6 +3868,9 @@ L_rce_pos_ok:
     jmp L_rce_ret
 
 # --- CAP_PHASE_THROW ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rce_throw] SUB-BLOCO [Captura Fase 1]: Arremesso parabolico da Pokebola (calculo em ponto flutuante x87)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rce_throw:
     fild DWORD PTR [_g_ctx + CTX_capture_timer]
     fdiv DWORD PTR [L_f_24]
@@ -3878,6 +3990,9 @@ L_rce_th_box:
     jmp L_rce_ret
 
 # --- CAP_PHASE_BEAM_EXTEND ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rce_beam_ext] SUB-BLOCO [Captura Fase 2]: Abertura da Pokebola e expansao do feixe de luz
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rce_beam_ext:
     push 120
     push 7
@@ -4045,6 +4160,9 @@ L_rce_be_dome_pop:
     jmp L_rce_ret
 
 # --- CAP_PHASE_SILHOUETTE_DISSOLVE ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rce_dissolve] SUB-BLOCO [Captura Fase 3]: Dissolucao da silhueta do Lolomon sendo absorvido
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rce_dissolve:
     push 120
     push 7
@@ -4395,6 +4513,9 @@ L_rce_fl_loop:
     jmp L_rce_fl_loop
 
 # --- CAP_PHASE_BEAM_RETRACT ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rce_retract] SUB-BLOCO [Captura Fase 4]: Retracao do feixe para dentro da Pokebola
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rce_retract:
     push 120
     push 7
@@ -4542,6 +4663,9 @@ L_rce_ret_fl:
     jmp L_rce_ret_fl
 
 # --- CAP_PHASE_CLOSE ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rce_close] SUB-BLOCO [Captura Fase 5]: Fechamento da Pokebola e queda no chao
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rce_close:
     push 120
     push 7
@@ -4582,6 +4706,9 @@ L_rce_cl_ring:
     jmp L_rce_ret
 
 # --- CAP_PHASE_WOBBLE ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rce_wobble] SUB-BLOCO [Captura Fase 6]: Balanco de suspense da Pokebola (3 oscilacoes)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rce_wobble:
     push 120
     push 7
@@ -4659,6 +4786,9 @@ L_rce_wob_ring:
     jmp L_rce_ret
 
 # --- CAP_PHASE_SUCCESS ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rce_success] SUB-BLOCO [Captura Fase 7]: Estrelas douradas e brilho de captura concluida com sucesso
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rce_success:
     push 120
     push 7
@@ -4732,6 +4862,9 @@ L_rce_suc_draw:
     jmp L_rce_suc_loop
 
 # --- CAP_PHASE_FAIL_RED_BEAM ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rce_fail_beam] SUB-BLOCO [Captura Fase 8]: Feixe vermelho indicando escape do Lolomon
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rce_fail_beam:
     call _rand
     xor edx, edx
@@ -4880,6 +5013,9 @@ L_rce_fb_tip:
     jmp L_rce_ret
 
 # --- CAP_PHASE_FAIL_SHATTER ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rce_fail_shatter] SUB-BLOCO [Captura Fase 9]: Estilhacos da Pokebola quebrada quando falha a captura
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rce_fail_shatter:
     push 120
     push 7
@@ -5166,6 +5302,9 @@ L_rce_ret:
 # ==============================================================================
 .globl _render_scene
 .def _render_scene; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _render_scene] Renderizador principal da cena de combate (cenario, sprites, HUDs, efeitos, captura e menus de luta)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _render_scene:
     push ebp
     mov ebp, esp
@@ -7044,6 +7183,9 @@ L_rs_done:
 # ==============================================================================
 .globl _render_title_screen
 .def _render_title_screen; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _render_title_screen] Renderiza a tela de titulo / capa principal do jogo com botoes Continuar e Novo Jogo
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _render_title_screen:
     push ebp
     mov ebp, esp
@@ -7260,6 +7402,9 @@ L_rts_ret:
 # ==============================================================================
 .globl _render_character_select
 .def _render_character_select; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _render_character_select] Renderiza a tela de selecao de personagem jogavel (treinador/treinadora)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _render_character_select:
     push ebp
     mov ebp, esp
@@ -7719,6 +7864,9 @@ L_dsbr_fill:
 # ==============================================================================
 .globl _render_starter_select
 .def _render_starter_select; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _render_starter_select] Renderiza a tela de escolha do Lolomon inicial no Laboratorio
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _render_starter_select:
     push ebp
     mov ebp, esp
@@ -8485,6 +8633,9 @@ L_rss_footer:
 # ==============================================================================
 .globl _init_common_window_and_assets
 .def _init_common_window_and_assets; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _init_common_window_and_assets] Inicializa GDI+, fontes, buffers de Double Buffering e carrega todos os ~279 sprites/fundos
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _init_common_window_and_assets:
     push ebp
     mov ebp, esp
@@ -9417,6 +9568,9 @@ L_doa_done:
 
 .globl _cleanup_window_and_assets
 .def _cleanup_window_and_assets; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _cleanup_window_and_assets] Libera todos os HBITMAPs, fontes, DCs e encerra GDI+ ao fechar o jogo
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _cleanup_window_and_assets:
     push ebp
     mov ebp, esp

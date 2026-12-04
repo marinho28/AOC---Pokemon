@@ -1,3 +1,31 @@
+# ==================== INDICE DE BLOCOS: menus_care.s ====================
+# Modulo: Menus do Overworld (9 Overlays), Sistema Cuidar (Tamagotchi), Loja, Equipe e Perfil
+# Navegacao rapida: cada intervalo abaixo aponta o bloco responsavel no codigo.
+# ------------------------------------------------------------------------------
+#  Linhas   458 a   552 | _execute_character_select_action: Confirma escolha do personagem e inicia o jogo no Quarto/Casa
+#  Linhas   554 a   615 | _execute_title_screen_action: Trata clique/tecla na Tela de Titulo (Novo Jogo ou Continuar Save existente)
+#  Linhas   617 a   743 | _execute_starter_select_action: Entrega o Lolomon inicial escolhido ao time do jogador e atualiza progresso
+#  Linhas   745 a   853 | _execute_care_action: Executa acoes do modo Cuidar (Alimentar, Brincar, Carinho) atualizando felicidade/fome/energia
+#  Linhas   855 a   978 | _execute_start_menu_action: Navega pelas opcoes do Menu de Pausa (Equipe, Cuidar, Mochila, Salvar, Perfil, Sair)
+#  Linhas   980 a  1022 | _execute_pokecenter_action: Trata opcoes da Lolo Store / Lolo Center (comprar itens ou curar equipe)
+#  Linhas  1024 a  1146 | _execute_release_pokemon: Solta um Lolomon da equipe (com protecao para nao soltar o ultimo)
+#  Linhas  1148 a  1196 | _execute_exit_confirm_action: Trata modal de confirmacao ao sair para o menu ou fechar o jogo
+#  Linhas  1198 a  1293 | _execute_bag_ovw_action: Usa itens da Mochila fora da batalha (Pocao/Revive na equipe)
+#  Linhas  1295 a  1335 | _execute_save_menu_action: Aciona salvamento do jogo a partir do Menu de Pausa
+#  Linhas  1337 a  1660 | _find_giralolo_in_team: Localiza se o jogador possui o lendario Giralolo na equipe
+#  Linhas  1662 a  2212 | _render_learn_move_modal: Renderiza modal especial para ensinar novo golpe (ex: golpe assinatura do Giralolo)
+#  Linhas  2214 a  6048 | _render_overworld_menus: Despachante grafico de todos os 9 overlays/menus do Overworld
+#    -> Linhas  2250 a  2558 | L_rom_dialog: SUB-BLOCO [Menu Overlay 1]: Caixa de Dialogo com NPCs e avisos
+#    -> Linhas  2560 a  2738 | L_rom_pokecenter: SUB-BLOCO [Menu Overlay 2]: Interface da Lolo Store / Pokecenter
+#    -> Linhas  2740 a  2877 | L_rom_start_menu: SUB-BLOCO [Menu Overlay 3]: Menu de Pausa lateral (Start Menu)
+#    -> Linhas  2879 a  3925 | L_rom_care_menu: SUB-BLOCO [Menu Overlay 4]: Tela interativa de Cuidar (Tamagotchi: fome, carinho, diversao)
+#    -> Linhas  3927 a  4739 | L_rom_team_menu: SUB-BLOCO [Menu Overlay 5]: Tela de Gerenciamento da Equipe (ate 6 Lolomons)
+#    -> Linhas  4741 a  5098 | L_rom_bag_menu: SUB-BLOCO [Menu Overlay 6]: Tela da Mochila no Overworld (itens e quantidades)
+#    -> Linhas  5100 a  5416 | L_rom_save_menu: SUB-BLOCO [Menu Overlay 7]: Tela de confirmacao de Salvamento
+#    -> Linhas  5418 a  5820 | L_rom_profile_menu: SUB-BLOCO [Menu Overlay 8]: Cartao de Perfil do Treinador (tempo de jogo, insignias, capturas)
+#    -> Linhas  5822 a  6048 | L_rom_exit_confirm: SUB-BLOCO [Menu Overlay 9]: Modal de Confirmacao de Saida
+# ==================== FIM DO INDICE ====================
+
 # ==============================================================================
 # menus_care.s — Fase 6: Overworld Menu Actions, Care (Pou), Giralolo Learn Move
 #                & Overworld Menu Overlay Renderer
@@ -426,6 +454,9 @@ L_mc_key_yes:
 # ==============================================================================
 .globl _execute_character_select_action
 .def _execute_character_select_action; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _execute_character_select_action] Confirma escolha do personagem e inicia o jogo no Quarto/Casa
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _execute_character_select_action:
     push ebp
     mov ebp, esp
@@ -519,6 +550,9 @@ L_csa_name_ok:
 # ==============================================================================
 .globl _execute_title_screen_action
 .def _execute_title_screen_action; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _execute_title_screen_action] Trata clique/tecla na Tela de Titulo (Novo Jogo ou Continuar Save existente)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _execute_title_screen_action:
     push ebp
     mov ebp, esp
@@ -579,6 +613,9 @@ L_tsa_done:
 # ==============================================================================
 .globl _execute_starter_select_action
 .def _execute_starter_select_action; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _execute_starter_select_action] Entrega o Lolomon inicial escolhido ao time do jogador e atualiza progresso
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _execute_starter_select_action:
     push ebp
     mov ebp, esp
@@ -704,6 +741,9 @@ L_ssa_done:
 # ==============================================================================
 .globl _execute_care_action
 .def _execute_care_action; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _execute_care_action] Executa acoes do modo Cuidar (Alimentar, Brincar, Carinho) atualizando felicidade/fome/energia
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _execute_care_action:
     push ebp
     mov ebp, esp
@@ -811,6 +851,9 @@ L_ca_done:
 # ==============================================================================
 .globl _execute_start_menu_action
 .def _execute_start_menu_action; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _execute_start_menu_action] Navega pelas opcoes do Menu de Pausa (Equipe, Cuidar, Mochila, Salvar, Perfil, Sair)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _execute_start_menu_action:
     push ebp
     mov ebp, esp
@@ -933,6 +976,9 @@ L_sma_done:
 # ==============================================================================
 .globl _execute_pokecenter_action
 .def _execute_pokecenter_action; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _execute_pokecenter_action] Trata opcoes da Lolo Store / Lolo Center (comprar itens ou curar equipe)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _execute_pokecenter_action:
     push ebp
     mov ebp, esp
@@ -974,6 +1020,9 @@ L_pca_done:
 # ==============================================================================
 .globl _execute_release_pokemon
 .def _execute_release_pokemon; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _execute_release_pokemon] Solta um Lolomon da equipe (com protecao para nao soltar o ultimo)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _execute_release_pokemon:
     push ebp
     mov ebp, esp
@@ -1095,6 +1144,9 @@ L_rp_done:
 # ==============================================================================
 .globl _execute_exit_confirm_action
 .def _execute_exit_confirm_action; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _execute_exit_confirm_action] Trata modal de confirmacao ao sair para o menu ou fechar o jogo
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _execute_exit_confirm_action:
     push ebp
     mov ebp, esp
@@ -1142,6 +1194,9 @@ L_eca_done:
 # ==============================================================================
 .globl _execute_bag_ovw_action
 .def _execute_bag_ovw_action; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _execute_bag_ovw_action] Usa itens da Mochila fora da batalha (Pocao/Revive na equipe)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _execute_bag_ovw_action:
     push ebp
     mov ebp, esp
@@ -1236,6 +1291,9 @@ L_boa_done:
 # ==============================================================================
 .globl _execute_save_menu_action
 .def _execute_save_menu_action; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _execute_save_menu_action] Aciona salvamento do jogo a partir do Menu de Pausa
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _execute_save_menu_action:
     push ebp
     mov ebp, esp
@@ -1275,6 +1333,9 @@ L_savm_done:
 # ==============================================================================
 .globl _find_giralolo_in_team
 .def _find_giralolo_in_team; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _find_giralolo_in_team] Localiza se o jogador possui o lendario Giralolo na equipe
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _find_giralolo_in_team:
     xor ecx, ecx
     mov edx, DWORD PTR [_g_ctx + CTX_player_state + PS_TEAM_COUNT]
@@ -1597,6 +1658,9 @@ L_lmhk_done:
 # ==============================================================================
 .globl _render_learn_move_modal
 .def _render_learn_move_modal; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _render_learn_move_modal] Renderiza modal especial para ensinar novo golpe (ex: golpe assinatura do Giralolo)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _render_learn_move_modal:
     push ebp
     mov ebp, esp
@@ -2146,6 +2210,9 @@ L_rlmm_done:
 # ==============================================================================
 .globl _render_overworld_menus
 .def _render_overworld_menus; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _render_overworld_menus] Despachante grafico de todos os 9 overlays/menus do Overworld
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _render_overworld_menus:
     push ebp
     mov ebp, esp
@@ -2179,6 +2246,9 @@ _render_overworld_menus:
 # ------------------------------------------------------------------------------
 # Overlay 1: OVW_SUB_DIALOG
 # ------------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rom_dialog] SUB-BLOCO [Menu Overlay 1]: Caixa de Dialogo com NPCs e avisos
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rom_dialog:
     xor esi, esi                    # speaker = 0
     mov eax, DWORD PTR [_g_ctx + CTX_ovw_dialog_queue_count]
@@ -2486,6 +2556,9 @@ L_dlg_click:
 # ------------------------------------------------------------------------------
 # Overlay 2: OVW_SUB_POKECENTER (Lolo Store)
 # ------------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rom_pokecenter] SUB-BLOCO [Menu Overlay 2]: Interface da Lolo Store / Pokecenter
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rom_pokecenter:
     push 3
     push 0x002DAFF0
@@ -2663,6 +2736,9 @@ L_shop_next:
 # ------------------------------------------------------------------------------
 # Overlay 3: OVW_SUB_START_MENU
 # ------------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rom_start_menu] SUB-BLOCO [Menu Overlay 3]: Menu de Pausa lateral (Start Menu)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rom_start_menu:
     # Panel: mx=515, my=20, mw=260, mh=456
     push 3
@@ -2799,6 +2875,9 @@ L_sm_next:
 # ------------------------------------------------------------------------------
 # Overlay 4: OVW_SUB_CARE_MENU (Pou-style Care System)
 # ------------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rom_care_menu] SUB-BLOCO [Menu Overlay 4]: Tela interativa de Cuidar (Tamagotchi: fome, carinho, diversao)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rom_care_menu:
     cmp DWORD PTR [_g_ctx + CTX_player_state + PS_TEAM_COUNT], 0
     jg L_care_has_team
@@ -3844,6 +3923,9 @@ L_care_footer:
 # ------------------------------------------------------------------------------
 # Overlay 5: OVW_SUB_TEAM_MENU
 # ------------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rom_team_menu] SUB-BLOCO [Menu Overlay 5]: Tela de Gerenciamento da Equipe (ate 6 Lolomons)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rom_team_menu:
     # Panel: px=40, py=15, pw=720, ph=570
     push 3
@@ -4655,6 +4737,9 @@ L_tm_rw_draw:
 # ------------------------------------------------------------------------------
 # Overlay 6: OVW_SUB_BAG_MENU
 # ------------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rom_bag_menu] SUB-BLOCO [Menu Overlay 6]: Tela da Mochila no Overworld (itens e quantidades)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rom_bag_menu:
     # Panel: px=80, py=45, pw=640, ph=510
     push 3
@@ -5011,6 +5096,9 @@ L_bag_bk_d:
 # ------------------------------------------------------------------------------
 # Overlay 7: OVW_SUB_SAVE_MENU
 # ------------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rom_save_menu] SUB-BLOCO [Menu Overlay 7]: Tela de confirmacao de Salvamento
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rom_save_menu:
     # Panel: sx=80, sy=75, sw=640, sh=440
     push 3
@@ -5326,6 +5414,9 @@ L_sav_clk2:
 # ------------------------------------------------------------------------------
 # Overlay 8: OVW_SUB_PROFILE_MENU
 # ------------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rom_profile_menu] SUB-BLOCO [Menu Overlay 8]: Cartao de Perfil do Treinador (tempo de jogo, insignias, capturas)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rom_profile_menu:
     # Panel: px=80, py=40, pw=640, ph=520
     push 3
@@ -5727,6 +5818,9 @@ L_prof_bk_d:
 # ------------------------------------------------------------------------------
 # Overlay 9: OVW_SUB_EXIT_CONFIRM
 # ------------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: L_rom_exit_confirm] SUB-BLOCO [Menu Overlay 9]: Modal de Confirmacao de Saida
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 L_rom_exit_confirm:
     # Panel: ex=130, ey=145, ew=540, eh=290
     push 3

@@ -1,3 +1,29 @@
+# ==================== INDICE DE BLOCOS: battle_logic.s ====================
+# Modulo: Logica de Combate por Turnos, IA Inimiga, Fila de Mensagens e Maquina de Estados de Captura
+# Navegacao rapida: cada intervalo abaixo aponta o bloco responsavel no codigo.
+# ------------------------------------------------------------------------------
+#  Linhas   400 a   442 | _enqueue_message_fx: Enfileira mensagem de combate com animacao elemental, alvo, dano e som sincronizados
+#  Linhas   444 a   471 | _enqueue_message_sfx: Enfileira mensagem de combate com disparo de efeito sonoro (SFX)
+#  Linhas   473 a   490 | _enqueue_message: Enfileira mensagem de texto simples na fila FIFO da batalha
+#  Linhas   492 a   595 | _apply_message_effects: Aplica efeitos pendentes da mensagem atual (dano real no HP, animacao de golpe, flash e som)
+#  Linhas   597 a   645 | _heal_player_team: Restaura 100% do HP e PP de todos os Lolomons da equipe (Lolo Center / Mae)
+#  Linhas   647 a   674 | _sync_active_pokemon_to_team: Sincroniza o estado do Lolomon ativo em batalha de volta para o slot da equipe
+#  Linhas   676 a   960 | _execute_enemy_turn: IA do turno inimigo: escolhe golpe valido, calcula dano e enfileira ataque contra o jogador
+#  Linhas   962 a  1096 | _switch_player_active_pokemon: Troca o Lolomon ativo do jogador em batalha e recarrega sprites/HUD
+#  Linhas  1098 a  1551 | _execute_attack_sequence: Orquestra um turno completo de combate (quem ataca primeiro por agilidade, golpe do jogador e contra-ataque)
+#  Linhas  1553 a  1774 | _advance_message: Avanca a fila de mensagens de batalha, trata desmaio, vitoria, XP, derrota e fim de luta
+#  Linhas  1776 a  1883 | _start_capture_sequence: Inicia tentativa de captura com Pokebola: valida inventario, calcula sucesso e arma fases da animacao
+#  Linhas  1885 a  2367 | _update_capture_animation: Maquina de estados da captura (60 FPS): arremesso, feixe, balanco, fisica x87 de estilhacos e SFX de captura
+#  Linhas  2369 a  2433 | _execute_battle_menu_action: Despacha a escolha do menu principal de batalha (Lutar, Mochila, Equipe, Fugir)
+#  Linhas  2435 a  2480 | _execute_battle_move_action: Executa o golpe escolhido pelo jogador no submenu de ataques (consome PP e inicia turno)
+#  Linhas  2482 a  2706 | _execute_battle_bag_action: Executa item usado na batalha (Pokebola para captura, Pocao de cura ou Revive)
+#  Linhas  2708 a  2727 | _roll_wild_grass_pokemon: Sorteia especie e nivel de Lolomon selvagem ao caminhar na grama alta do Bosque
+#  Linhas  2729 a  2870 | _execute_start_overworld_battle: Prepara contexto da batalha disparada a partir do Overworld (selvagem, treinador ou Giralolo)
+#  Linhas  2872 a  2920 | _start_overworld_battle: Inicia transicao visual (shutter) do mapa Overworld para a tela de combate
+#  Linhas  2922 a  3113 | _launch_pending_overworld_battle: Conclui transicao e entra efetivamente no modo de combate ativo
+#  Linhas  3115 a  3335 | _finish_battle_and_exit: Encerra batalha, restaura estado da equipe, retorna ao Overworld e atualiza musica (BGM)
+# ==================== FIM DO INDICE ====================
+
 # ==============================================================================
 # battle_logic.s — Phase 3: Battle Engine, Turn Loop, Capture & Transitions
 # Pure 32-bit IA-32 GNU Assembler (.intel_syntax noprefix), mingw32 __cdecl ABI
@@ -370,6 +396,9 @@ L_create_tinted_silhouette:
 # ==============================================================================
 .globl _enqueue_message_fx
 .def _enqueue_message_fx; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _enqueue_message_fx] Enfileira mensagem de combate com animacao elemental, alvo, dano e som sincronizados
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _enqueue_message_fx:
     push ebx
     mov eax, DWORD PTR [_g_ctx + CTX_message_count]
@@ -411,6 +440,9 @@ _enqueue_message_fx:
 # ==============================================================================
 .globl _enqueue_message_sfx
 .def _enqueue_message_sfx; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _enqueue_message_sfx] Enfileira mensagem de combate com disparo de efeito sonoro (SFX)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _enqueue_message_sfx:
     push 0                              # effect_target
     push FX_NONE                        # effect
@@ -437,6 +469,9 @@ _enqueue_message_sfx:
 # ==============================================================================
 .globl _enqueue_message
 .def _enqueue_message; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _enqueue_message] Enfileira mensagem de texto simples na fila FIFO da batalha
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _enqueue_message:
     push 0
     push FX_NONE
@@ -453,6 +488,9 @@ _enqueue_message:
 # ==============================================================================
 .globl _apply_message_effects
 .def _apply_message_effects; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _apply_message_effects] Aplica efeitos pendentes da mensagem atual (dano real no HP, animacao de golpe, flash e som)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _apply_message_effects:
     push ebx
     mov ebx, DWORD PTR [esp + 8]        # m
@@ -555,6 +593,9 @@ _apply_message_effects:
 # ==============================================================================
 .globl _heal_player_team
 .def _heal_player_team; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _heal_player_team] Restaura 100% do HP e PP de todos os Lolomons da equipe (Lolo Center / Mae)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _heal_player_team:
     push ebx
     push esi
@@ -602,6 +643,9 @@ _heal_player_team:
 # ==============================================================================
 .globl _sync_active_pokemon_to_team
 .def _sync_active_pokemon_to_team; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _sync_active_pokemon_to_team] Sincroniza o estado do Lolomon ativo em batalha de volta para o slot da equipe
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _sync_active_pokemon_to_team:
     push esi
     push edi
@@ -628,6 +672,9 @@ _sync_active_pokemon_to_team:
 .def _execute_enemy_turn; .scl 2; .type 32; .endef
 .globl _process_enemy_turn
 .def _process_enemy_turn; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _execute_enemy_turn] IA do turno inimigo: escolhe golpe valido, calcula dano e enfileira ataque contra o jogador
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _execute_enemy_turn:
 _process_enemy_turn:
     push ebp
@@ -911,6 +958,9 @@ _process_enemy_turn:
 # ==============================================================================
 .globl _switch_player_active_pokemon
 .def _switch_player_active_pokemon; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _switch_player_active_pokemon] Troca o Lolomon ativo do jogador em batalha e recarrega sprites/HUD
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _switch_player_active_pokemon:
     push ebp
     mov ebp, esp
@@ -1044,6 +1094,9 @@ _switch_player_active_pokemon:
 .def _execute_attack_sequence; .scl 2; .type 32; .endef
 .globl _process_turn
 .def _process_turn; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _execute_attack_sequence] Orquestra um turno completo de combate (quem ataca primeiro por agilidade, golpe do jogador e contra-ataque)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _execute_attack_sequence:
 _process_turn:
     push ebp
@@ -1496,6 +1549,9 @@ _process_turn:
 # ==============================================================================
 .globl _advance_message
 .def _advance_message; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _advance_message] Avanca a fila de mensagens de batalha, trata desmaio, vitoria, XP, derrota e fim de luta
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _advance_message:
     push ebp
     mov ebp, esp
@@ -1716,6 +1772,9 @@ _advance_message:
 # ==============================================================================
 .globl _start_capture_sequence
 .def _start_capture_sequence; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _start_capture_sequence] Inicia tentativa de captura com Pokebola: valida inventario, calcula sucesso e arma fases da animacao
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _start_capture_sequence:
     push ebx
 
@@ -1822,6 +1881,9 @@ _start_capture_sequence:
 # ==============================================================================
 .globl _update_capture_animation
 .def _update_capture_animation; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _update_capture_animation] Maquina de estados da captura (60 FPS): arremesso, feixe, balanco, fisica x87 de estilhacos e SFX de captura
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _update_capture_animation:
     push ebp
     mov ebp, esp
@@ -2303,6 +2365,9 @@ _update_capture_animation:
 # ==============================================================================
 .globl _execute_battle_menu_action
 .def _execute_battle_menu_action; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _execute_battle_menu_action] Despacha a escolha do menu principal de batalha (Lutar, Mochila, Equipe, Fugir)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _execute_battle_menu_action:
     push SFX_CLICK
     call _play_sfx
@@ -2366,6 +2431,9 @@ _execute_battle_menu_action:
 # ==============================================================================
 .globl _execute_battle_move_action
 .def _execute_battle_move_action; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _execute_battle_move_action] Executa o golpe escolhido pelo jogador no submenu de ataques (consome PP e inicia turno)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _execute_battle_move_action:
     push ebx
     mov ebx, DWORD PTR [esp + 8]        # idx
@@ -2410,6 +2478,9 @@ _execute_battle_move_action:
 # ==============================================================================
 .globl _execute_battle_bag_action
 .def _execute_battle_bag_action; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _execute_battle_bag_action] Executa item usado na batalha (Pokebola para captura, Pocao de cura ou Revive)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _execute_battle_bag_action:
     push ebp
     mov ebp, esp
@@ -2633,6 +2704,9 @@ _execute_battle_bag_action:
 # ==============================================================================
 .globl _roll_wild_grass_pokemon
 .def _roll_wild_grass_pokemon; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _roll_wild_grass_pokemon] Sorteia especie e nivel de Lolomon selvagem ao caminhar na grama alta do Bosque
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _roll_wild_grass_pokemon:
     call _rand
     xor edx, edx
@@ -2651,6 +2725,9 @@ _roll_wild_grass_pokemon:
 .globl _execute_start_overworld_battle
 .def _execute_start_overworld_battle_ptr; .scl 2; .type 32; .endef
 .def _execute_start_overworld_battle; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _execute_start_overworld_battle] Prepara contexto da batalha disparada a partir do Overworld (selvagem, treinador ou Giralolo)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _execute_start_overworld_battle:
 _execute_start_overworld_battle_ptr:
     push ebx
@@ -2791,6 +2868,9 @@ _execute_start_overworld_battle_ptr:
 .globl _start_overworld_battle
 .def _start_overworld_battle; .scl 2; .type 32; .endef
 _start_overworld_battle_ptr:
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _start_overworld_battle] Inicia transicao visual (shutter) do mapa Overworld para a tela de combate
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _start_overworld_battle:
     push esi
     push edi
@@ -2838,6 +2918,9 @@ _start_overworld_battle:
 # ==============================================================================
 .globl _launch_pending_overworld_battle
 .def _launch_pending_overworld_battle; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _launch_pending_overworld_battle] Conclui transicao e entra efetivamente no modo de combate ativo
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _launch_pending_overworld_battle:
     push ebp
     mov ebp, esp
@@ -3028,6 +3111,9 @@ _launch_pending_overworld_battle:
 # ==============================================================================
 .globl _finish_battle_and_exit
 .def _finish_battle_and_exit; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _finish_battle_and_exit] Encerra batalha, restaura estado da equipe, retorna ao Overworld e atualiza musica (BGM)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _finish_battle_and_exit:
     push ebx
     push esi

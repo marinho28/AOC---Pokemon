@@ -1,3 +1,38 @@
+# ==================== INDICE DE BLOCOS: overworld.s ====================
+# Modulo: Motor de Exploracao (10 Mapas), Matrizes de Colisao, Camera, Movimento 60 FPS e NPCs
+# Navegacao rapida: cada intervalo abaixo aponta o bloco responsavel no codigo.
+# ------------------------------------------------------------------------------
+#  Linhas    79 a   115 | CAVERNA_GRID: Mapa de colisao binario 20x15 da Caverna de Cristal (0=andavel, 1=parede/cristal)
+#  Linhas   117 a   405 | BOSQUE_GRID: Mapa de colisao e grama alta do Bosque (define caminhos livres, arvores e mato de encontro)
+#  Linhas   407 a   423 | _get_map_title: Retorna o nome exibido no banner do mapa atual (Vila, Bosque, Caverna, Cidade, Ginasio, etc.)
+#  Linhas   425 a   448 | _get_map_cols: Retorna a largura em tiles (colunas) do mapa atual
+#  Linhas   450 a   473 | _get_map_rows: Retorna a altura em tiles (linhas) do mapa atual
+#  Linhas   475 a   533 | _is_tall_grass_tile: Verifica se a coordenada (x, y) no Bosque e grama alta (pode disparar Lolomon selvagem)
+#  Linhas   535 a  1398 | _is_tile_walkable: Motor de colisao dos 10 mapas do jogo (verifica limites, obstaculos e grids de mapa)
+#    -> Linhas   589 a   702 | .L_itw_vila: SUB-BLOCO [Colisao Mapa 1]: Regras de colisao da Vila Inicial
+#    -> Linhas   704 a   790 | .L_itw_casa: SUB-BLOCO [Colisao Mapa 2]: Regras de colisao da Casa (sala + NPC Mae)
+#    -> Linhas   792 a   881 | .L_itw_quarto: SUB-BLOCO [Colisao Mapa 3]: Regras de colisao do Quarto do Jogador
+#    -> Linhas   883 a   988 | .L_itw_lab: SUB-BLOCO [Colisao Mapa 4]: Regras de colisao do Laboratorio do Professor
+#    -> Linhas   990 a  1000 | .L_itw_bosque: SUB-BLOCO [Colisao Mapa 5]: Consulta a matriz BOSQUE_GRID para colisao
+#    -> Linhas  1002 a  1018 | .L_itw_caverna: SUB-BLOCO [Colisao Mapa 6]: Consulta a matriz CAVERNA_GRID (Caverna do Giralolo)
+#    -> Linhas  1020 a  1100 | .L_itw_cidade: SUB-BLOCO [Colisao Mapa 7]: Regras de colisao da Cidade
+#    -> Linhas  1102 a  1201 | .L_itw_ginasio: SUB-BLOCO [Colisao Mapa 8]: Regras de colisao do Ginasio
+#    -> Linhas  1203 a  1296 | .L_itw_center: SUB-BLOCO [Colisao Mapa 9]: Regras de colisao do Lolo Center
+#    -> Linhas  1298 a  1398 | .L_itw_store: SUB-BLOCO [Colisao Mapa 10]: Regras de colisao da Lolo Store
+#  Linhas  1400 a  1535 | _update_camera: Centraliza e limita a camera (viewport) seguindo o jogador nos mapas maiores que a tela
+#  Linhas  1537 a  1590 | _sync_player_screen_pos: Converte coordenadas logicas em tiles do jogador para pixels na tela
+#  Linhas  1592 a  1669 | _start_lab_intro_chat: Dispara dialogo introdutorio do Professor ao entrar no Laboratorio pela primeira vez
+#  Linhas  1671 a  1708 | _start_vila_door_entry: Inicia animacao de abertura de porta e transicao de mapa na Vila
+#  Linhas  1710 a  2118 | _check_overworld_tile_triggers: Verifica portais/portas/escadas entre os 10 mapas e encontros aleatorios na grama alta
+#  Linhas  2120 a  2330 | _start_player_step: Inicia deslocamento suave de 1 tile na direcao escolhida se o destino for andavel
+#  Linhas  2332 a  2426 | _check_continuous_input: Le teclas direcionais (WASD / Setas) e Shift (corrida) para movimento continuo
+#  Linhas  2428 a  3048 | _update_overworld_movement: Atualiza interpolacao de passo (andar/correr), animacao de caminhada e transicoes de mapa a 60 FPS
+#  Linhas  3050 a  3067 | _move_overworld_player: Wrapper de entrada para mover o jogador no Overworld
+#  Linhas  3069 a  4355 | _trigger_overworld_interaction: Trata tecla de interacao (E/Enter/Espaco): conversa com NPCs, placa, Professor, Mae, Lolo Center e Giralolo
+#  Linhas  4357 a  4565 | _draw_player_sprite: Desenha o sprite direcional animado do jogador (parado, andando ou correndo)
+#  Linhas  4567 a  6594 | _render_overworld_scene: Renderiza o cenario completo do Overworld (fundo do mapa, NPCs, Giralolo, jogador, banner e overlays)
+# ==================== FIM DO INDICE ====================
+
 # ==============================================================================
 # overworld.s — Overworld 2D Engine: Maps, Collision, Camera, Movement,
 #               Door/Lab/Stair Cutscenes, NPC/Object Interactions & Renderer
@@ -40,6 +75,9 @@ MAP_TITLE_TABLE:
     .long str_map_lolostore   # 9: MAP_LOLOSTORE
 
 # Collision Grid: Caverna Secreta do Giralolo (32 rows x 25 bytes)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: CAVERNA_GRID] Mapa de colisao binario 20x15 da Caverna de Cristal (0=andavel, 1=parede/cristal)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 CAVERNA_GRID:
     .asciz "########################" # 00
     .asciz "########################" # 01
@@ -75,6 +113,9 @@ CAVERNA_GRID:
     .asciz "##########WWWW##########" # 31
 
 # Collision Grid: Bosque Selvagem (32 rows x 25 bytes)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: BOSQUE_GRID] Mapa de colisao e grama alta do Bosque (define caminhos livres, arvores e mato de encontro)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 BOSQUE_GRID:
     .asciz "###########..###########" # 00
     .asciz "###########..###########" # 01
@@ -362,6 +403,9 @@ str_store_geladeira:
 # ==============================================================================
 .globl _get_map_title
 .def _get_map_title; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _get_map_title] Retorna o nome exibido no banner do mapa atual (Vila, Bosque, Caverna, Cidade, Ginasio, etc.)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _get_map_title:
     mov eax, DWORD PTR [esp + 4]
     cmp eax, MAP_COUNT
@@ -377,6 +421,9 @@ _get_map_title:
 # ==============================================================================
 .globl _get_map_cols
 .def _get_map_cols; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _get_map_cols] Retorna a largura em tiles (colunas) do mapa atual
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _get_map_cols:
     mov eax, DWORD PTR [esp + 4]
     cmp eax, MAP_VILA
@@ -399,6 +446,9 @@ _get_map_cols:
 # ==============================================================================
 .globl _get_map_rows
 .def _get_map_rows; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _get_map_rows] Retorna a altura em tiles (linhas) do mapa atual
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _get_map_rows:
     mov eax, DWORD PTR [esp + 4]
     cmp eax, MAP_VILA
@@ -421,6 +471,9 @@ _get_map_rows:
 # ==============================================================================
 .globl _is_tall_grass_tile
 .def _is_tall_grass_tile; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _is_tall_grass_tile] Verifica se a coordenada (x, y) no Bosque e grama alta (pode disparar Lolomon selvagem)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _is_tall_grass_tile:
     mov eax, DWORD PTR [esp + 4]
     cmp eax, MAP_BOSQUE
@@ -478,6 +531,9 @@ _is_tall_grass_tile:
 # ==============================================================================
 .globl _is_tile_walkable
 .def _is_tile_walkable; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _is_tile_walkable] Motor de colisao dos 10 mapas do jogo (verifica limites, obstaculos e grids de mapa)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _is_tile_walkable:
     push ebx
     push esi
@@ -529,6 +585,9 @@ _is_tile_walkable:
     jmp .L_itw_1
 
 # --- MAP_VILA ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: .L_itw_vila] SUB-BLOCO [Colisao Mapa 1]: Regras de colisao da Vila Inicial
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 .L_itw_vila:
     cmp edi, 1
     jg .L_itw_vila_2
@@ -641,6 +700,9 @@ _is_tile_walkable:
     jmp .L_itw_0
 
 # --- MAP_CASA ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: .L_itw_casa] SUB-BLOCO [Colisao Mapa 2]: Regras de colisao da Casa (sala + NPC Mae)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 .L_itw_casa:
     cmp esi, 0
     jle .L_itw_0
@@ -726,6 +788,9 @@ _is_tile_walkable:
     jmp .L_itw_1
 
 # --- MAP_QUARTO ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: .L_itw_quarto] SUB-BLOCO [Colisao Mapa 3]: Regras de colisao do Quarto do Jogador
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 .L_itw_quarto:
     cmp esi, 0
     jle .L_itw_0
@@ -814,6 +879,9 @@ _is_tile_walkable:
     jmp .L_itw_1
 
 # --- MAP_LABORATORIO ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: .L_itw_lab] SUB-BLOCO [Colisao Mapa 4]: Regras de colisao do Laboratorio do Professor
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 .L_itw_lab:
     cmp esi, 0
     jle .L_itw_0
@@ -918,6 +986,9 @@ _is_tile_walkable:
     jmp .L_itw_1
 
 # --- MAP_BOSQUE ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: .L_itw_bosque] SUB-BLOCO [Colisao Mapa 5]: Consulta a matriz BOSQUE_GRID para colisao
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 .L_itw_bosque:
     imul eax, edi, 25
     add eax, esi
@@ -927,6 +998,9 @@ _is_tile_walkable:
     jmp .L_itw_1
 
 # --- MAP_CAVERNA ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: .L_itw_caverna] SUB-BLOCO [Colisao Mapa 6]: Consulta a matriz CAVERNA_GRID (Caverna do Giralolo)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 .L_itw_caverna:
     imul eax, edi, 25
     add eax, esi
@@ -942,6 +1016,9 @@ _is_tile_walkable:
     jmp .L_itw_1
 
 # --- MAP_CIDADE ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: .L_itw_cidade] SUB-BLOCO [Colisao Mapa 7]: Regras de colisao da Cidade
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 .L_itw_cidade:
     cmp esi, 0
     jle .L_itw_0
@@ -1021,6 +1098,9 @@ _is_tile_walkable:
     jmp .L_itw_1
 
 # --- MAP_GINASIO ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: .L_itw_ginasio] SUB-BLOCO [Colisao Mapa 8]: Regras de colisao do Ginasio
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 .L_itw_ginasio:
     cmp esi, 0
     jle .L_itw_0
@@ -1119,6 +1199,9 @@ _is_tile_walkable:
     jmp .L_itw_1
 
 # --- MAP_LOLOCENTER ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: .L_itw_center] SUB-BLOCO [Colisao Mapa 9]: Regras de colisao do Lolo Center
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 .L_itw_center:
     cmp esi, 0
     jle .L_itw_0
@@ -1211,6 +1294,9 @@ _is_tile_walkable:
     jmp .L_itw_1
 
 # --- MAP_LOLOSTORE ---
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: .L_itw_store] SUB-BLOCO [Colisao Mapa 10]: Regras de colisao da Lolo Store
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 .L_itw_store:
     cmp esi, 0
     jle .L_itw_0
@@ -1310,6 +1396,9 @@ _is_tile_walkable:
 # ==============================================================================
 .globl _update_camera
 .def _update_camera; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _update_camera] Centraliza e limita a camera (viewport) seguindo o jogador nos mapas maiores que a tela
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _update_camera:
     push ebx
     push esi
@@ -1444,6 +1533,9 @@ _update_camera:
 # ==============================================================================
 .globl _sync_player_screen_pos
 .def _sync_player_screen_pos; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _sync_player_screen_pos] Converte coordenadas logicas em tiles do jogador para pixels na tela
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _sync_player_screen_pos:
     sub esp, 4
     mov eax, DWORD PTR [_g_ctx + CTX_player_tx]
@@ -1496,6 +1588,9 @@ _is_lab_cutscene_locking_input:
 # ==============================================================================
 .globl _start_lab_intro_chat
 .def _start_lab_intro_chat; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _start_lab_intro_chat] Dispara dialogo introdutorio do Professor ao entrar no Laboratorio pela primeira vez
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _start_lab_intro_chat:
     push ebx
     mov ebx, OFFSET FLAT:str_bianca
@@ -1572,6 +1667,9 @@ _start_lab_intro_chat:
 # ==============================================================================
 .globl _start_vila_door_entry
 .def _start_vila_door_entry; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _start_vila_door_entry] Inicia animacao de abertura de porta e transicao de mapa na Vila
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _start_vila_door_entry:
     cmp DWORD PTR [_g_ctx + CTX_vila_door_anim_active], 0
     jne .L_svde_ret
@@ -1608,6 +1706,9 @@ _start_vila_door_entry:
 # ==============================================================================
 .globl _check_overworld_tile_triggers
 .def _check_overworld_tile_triggers; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _check_overworld_tile_triggers] Verifica portais/portas/escadas entre os 10 mapas e encontros aleatorios na grama alta
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _check_overworld_tile_triggers:
     push ebx
     push esi
@@ -2015,6 +2116,9 @@ _check_overworld_tile_triggers:
 # ==============================================================================
 .globl _start_player_step
 .def _start_player_step; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _start_player_step] Inicia deslocamento suave de 1 tile na direcao escolhida se o destino for andavel
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _start_player_step:
     push ebx
     push esi
@@ -2224,6 +2328,9 @@ _start_player_step:
 # ==============================================================================
 .globl _check_continuous_input
 .def _check_continuous_input; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _check_continuous_input] Le teclas direcionais (WASD / Setas) e Shift (corrida) para movimento continuo
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _check_continuous_input:
     cmp DWORD PTR [_g_ctx + CTX_ovw_sub], OVW_SUB_NONE
     jne .L_cci_ret
@@ -2317,6 +2424,9 @@ _check_continuous_input:
 # ==============================================================================
 .globl _update_overworld_movement
 .def _update_overworld_movement; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _update_overworld_movement] Atualiza interpolacao de passo (andar/correr), animacao de caminhada e transicoes de mapa a 60 FPS
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _update_overworld_movement:
     push ebx
     push esi
@@ -2936,6 +3046,9 @@ _update_overworld_movement:
 # ==============================================================================
 .globl _move_overworld_player
 .def _move_overworld_player; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _move_overworld_player] Wrapper de entrada para mover o jogador no Overworld
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _move_overworld_player:
     cmp DWORD PTR [_g_ctx + CTX_player_moving], 0
     jne .L_mop_ret
@@ -2952,6 +3065,9 @@ _move_overworld_player:
 # ==============================================================================
 .globl _trigger_overworld_interaction
 .def _trigger_overworld_interaction; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _trigger_overworld_interaction] Trata tecla de interacao (E/Enter/Espaco): conversa com NPCs, placa, Professor, Mae, Lolo Center e Giralolo
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _trigger_overworld_interaction:
     push ebx
     push esi
@@ -4237,6 +4353,9 @@ _draw_screen_fade_overlay:
 # ==============================================================================
 .globl _draw_player_sprite
 .def _draw_player_sprite; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _draw_player_sprite] Desenha o sprite direcional animado do jogador (parado, andando ou correndo)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _draw_player_sprite:
     push ebp
     mov ebp, esp
@@ -4444,6 +4563,9 @@ _draw_player_sprite:
 # ==============================================================================
 .globl _render_overworld_scene
 .def _render_overworld_scene; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _render_overworld_scene] Renderiza o cenario completo do Overworld (fundo do mapa, NPCs, Giralolo, jogador, banner e overlays)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _render_overworld_scene:
     push ebp
     mov ebp, esp

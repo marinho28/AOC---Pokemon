@@ -1,3 +1,14 @@
+# ==================== INDICE DE BLOCOS: types.s ====================
+# Modulo: Tabela de Tipos Elementais (8x8), Efetividade e Cores
+# Navegacao rapida: cada intervalo abaixo aponta o bloco responsavel no codigo.
+# ------------------------------------------------------------------------------
+#  Linhas    22 a    78 | TYPE_CHART: Matriz 8x8 de vantagem elemental em .rodata (0=neutro, 1=super efetivo, -1=nao efetivo)
+#  Linhas    80 a    97 | _get_type_name: Retorna ponteiro para o nome em texto do tipo elemental (ex: Fogo, Agua, Planta)
+#  Linhas    99 a   122 | _get_type_relation: Consulta matriz TYPE_CHART via deslocamento de bits (shl ecx, 3) para efetividade
+#  Linhas   124 a   161 | _get_dual_type_shift: Combina efetividade contra dois tipos (primario + secundario) retornando deslocamento de dano
+#  Linhas   163 a   174 | _get_type_color: Retorna cor RGB hexadecimal (COLORREF) associada a cada tipo elemental para a interface
+# ==================== FIM DO INDICE ====================
+
 # ==============================================================================
 # types.s — Phase 1: Type Chart, Names, Dual-Type Shift, Colors (32-bit IA-32)
 # Pure GNU Assembler (.intel_syntax noprefix), mingw32 __cdecl ABI
@@ -7,6 +18,9 @@
 
 .section .rdata,"dr"
 .p2align 5
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: TYPE_CHART] Matriz 8x8 de vantagem elemental em .rodata (0=neutro, 1=super efetivo, -1=nao efetivo)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 TYPE_CHART:
     #        NONE, Normal, Planta, Fogo, Agua, Terra, Eletrico, Lendario
     .long       0,      0,      0,    0,    0,     0,        0,        0  # 0 NONE
@@ -62,6 +76,9 @@ L_type_str_default:
 # ------------------------------------------------------------------------------
 .globl _get_type_name
 .def _get_type_name; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _get_type_name] Retorna ponteiro para o nome em texto do tipo elemental (ex: Fogo, Agua, Planta)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _get_type_name:
     mov eax, DWORD PTR [esp + 4]
     sub eax, TYPE_NORMAL
@@ -78,6 +95,9 @@ _get_type_name:
 # ------------------------------------------------------------------------------
 .globl _get_type_relation
 .def _get_type_relation; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _get_type_relation] Consulta matriz TYPE_CHART via deslocamento de bits (shl ecx, 3) para efetividade
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _get_type_relation:
     mov ecx, DWORD PTR [esp + 4]
     lea eax, [ecx - TYPE_NORMAL]
@@ -100,6 +120,9 @@ _get_type_relation:
 # ------------------------------------------------------------------------------
 .globl _get_dual_type_shift
 .def _get_dual_type_shift; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _get_dual_type_shift] Combina efetividade contra dois tipos (primario + secundario) retornando deslocamento de dano
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _get_dual_type_shift:
     push ebx
     push esi
@@ -136,6 +159,9 @@ _get_dual_type_shift:
 # ------------------------------------------------------------------------------
 .globl _get_type_color
 .def _get_type_color; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _get_type_color] Retorna cor RGB hexadecimal (COLORREF) associada a cada tipo elemental para a interface
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _get_type_color:
     mov eax, DWORD PTR [esp + 4]
     sub eax, TYPE_NORMAL

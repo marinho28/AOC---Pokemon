@@ -1,3 +1,28 @@
+# ==================== INDICE DE BLOCOS: pokemon.s ====================
+# Modulo: Nucleo de Dados, Especies, Golpes, Formula de Dano AOC, XP, Itens e Regra de Captura
+# Navegacao rapida: cada intervalo abaixo aponta o bloco responsavel no codigo.
+# ------------------------------------------------------------------------------
+#  Linhas    97 a   122 | MOVES_TABLE: Tabela somente leitura (.rodata) com todos os golpes (nome, tipo, poder, PP, efeito)
+#  Linhas   124 a   184 | SPECIES_TABLE: Tabela somente leitura (.rodata) com todas as especies de Lolomons e atributos base
+#  Linhas   186 a   251 | _get_move_by_id: Busca dados de um golpe na MOVES_TABLE pelo ID numerico
+#  Linhas   253 a   266 | _get_struggle_move: Retorna o golpe de emergencia (Investida/Struggle) quando acabam todos os PPs
+#  Linhas   268 a   285 | _is_move_unlocked: Verifica se o golpe ja esta desbloqueado conforme o nivel do Lolomon
+#  Linhas   287 a   311 | _can_use_move: Valida se o Lolomon pode executar o golpe (desbloqueado e com PP > 0)
+#  Linhas   313 a   332 | _consume_move_pp: Decrementa 1 ponto de PP do golpe usado em combate
+#  Linhas   334 a   362 | _add_move: Adiciona um novo golpe ao moveset do Lolomon (ate MAX_MOVES = 4)
+#  Linhas   364 a   378 | _is_fainted: Retorna 1 se o HP atual do Lolomon for <= 0 (desmaiado)
+#  Linhas   380 a   497 | _create_creature_by_id: Instancia uma struct Pokemon completa na memoria a partir da SPECIES_TABLE e nivel
+#  Linhas   499 a   550 | _create_bearso: Fabrica de especie: instancia Bearso (inicial de Terra/Normal)
+#  Linhas   552 a   603 | _create_giralolo: Fabrica de especie: instancia Giralolo (Lendario da Caverna de Cristal)
+#  Linhas   605 a   620 | _create_sparkie: Fabrica de especie: instancia Sparkie (Eletrico)
+#  Linhas   622 a   726 | _calculate_damage_aoc: Formula de dano AOC: efetividade por shift (sal/sar), critico por mascara (and eax, 15) e variacao
+#  Linhas   728 a   768 | _add_xp: Soma experiencia apos vitoria, trata subida de nivel (level up) e recalcula HP/atributos
+#  Linhas   770 a   800 | _use_potion: Cura 40% do HP maximo usando aritmetica de ponto fixo (multiplicacao por 51 e shift >> 7)
+#  Linhas   802 a   825 | _use_revive: Revive Lolomon desmaiado restaurando 50% do HP maximo via deslocamento de bits (>> 1)
+#  Linhas   827 a   847 | _can_capture_wild: Regra de captura sem divisao: checa HP < 25% fazendo HP * 4 < max_HP (shl ecx, 2)
+#  Linhas   849 a   882 | _init_player_state: Inicializa mochila, itens iniciais (Pokebolas/Pocoes/Revives) e time do jogador
+# ==================== FIM DO INDICE ====================
+
 # ==============================================================================
 # pokemon.s — Phase 2: Moves, Species, Damage, XP, Items, PlayerState (IA-32)
 # Pure GNU Assembler (.intel_syntax noprefix), mingw32 __cdecl ABI
@@ -68,6 +93,9 @@ L_sp_n11: .asciz "Sparkie"
 #         infinite_pp(+20), learn_level(+24), effect(+28), desc(+32)
 # ------------------------------------------------------------------------------
 .p2align 2
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: MOVES_TABLE] Tabela somente leitura (.rodata) com todos os golpes (nome, tipo, poder, PP, efeito)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 MOVES_TABLE:
     .long  1, L_mv_n1,  TYPE_NORMAL,   6,  15, 0, 5, EFFECT_NONE,                L_mv_d1
     .long  2, L_mv_n2,  TYPE_NORMAL,   4,  25, 0, 5, EFFECT_NONE,                L_mv_d2
@@ -92,6 +120,9 @@ MOVES_TABLE:
 #         def(+28), agi(+32), m1(+36), m2(+40), m3(+44)
 # ------------------------------------------------------------------------------
 .p2align 2
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: SPECIES_TABLE] Tabela somente leitura (.rodata) com todas as especies de Lolomons e atributos base
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 SPECIES_TABLE:
     .long  1, L_sp_n1,  TYPE_PLANTA,   TYPE_NONE,   0x4D, 40,  8,  9,  6,  2,  4,  3
     .long  2, L_sp_n2,  TYPE_FOGO,     TYPE_NONE,   0x4D, 35, 11,  8,  7,  1,  6,  5
@@ -151,6 +182,9 @@ L_bag2_desc:
 # ------------------------------------------------------------------------------
 .globl _get_move_by_id
 .def _get_move_by_id; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _get_move_by_id] Busca dados de um golpe na MOVES_TABLE pelo ID numerico
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _get_move_by_id:
     push ebx
     push esi
@@ -215,6 +249,9 @@ _get_move_by_id:
 # ------------------------------------------------------------------------------
 .globl _get_struggle_move
 .def _get_struggle_move; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _get_struggle_move] Retorna o golpe de emergencia (Investida/Struggle) quando acabam todos os PPs
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _get_struggle_move:
     push 13
     push DWORD PTR [esp + 8]
@@ -227,6 +264,9 @@ _get_struggle_move:
 # ------------------------------------------------------------------------------
 .globl _is_move_unlocked
 .def _is_move_unlocked; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _is_move_unlocked] Verifica se o golpe ja esta desbloqueado conforme o nivel do Lolomon
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _is_move_unlocked:
     mov edx, DWORD PTR [esp + 4]
     xor eax, eax
@@ -243,6 +283,9 @@ _is_move_unlocked:
 # ------------------------------------------------------------------------------
 .globl _can_use_move
 .def _can_use_move; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _can_use_move] Valida se o Lolomon pode executar o golpe (desbloqueado e com PP > 0)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _can_use_move:
     mov edx, DWORD PTR [esp + 4]
     xor eax, eax
@@ -266,6 +309,9 @@ _can_use_move:
 # ------------------------------------------------------------------------------
 .globl _consume_move_pp
 .def _consume_move_pp; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _consume_move_pp] Decrementa 1 ponto de PP do golpe usado em combate
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _consume_move_pp:
     mov eax, DWORD PTR [esp + 4]
     test eax, eax
@@ -284,6 +330,9 @@ _consume_move_pp:
 # ------------------------------------------------------------------------------
 .globl _add_move
 .def _add_move; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _add_move] Adiciona um novo golpe ao moveset do Lolomon (ate MAX_MOVES = 4)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _add_move:
     push esi
     push edi
@@ -311,6 +360,9 @@ _add_move:
 # ------------------------------------------------------------------------------
 .globl _is_fainted
 .def _is_fainted; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _is_fainted] Retorna 1 se o HP atual do Lolomon for <= 0 (desmaiado)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _is_fainted:
     mov edx, DWORD PTR [esp + 4]
     xor eax, eax
@@ -324,6 +376,9 @@ _is_fainted:
 # ------------------------------------------------------------------------------
 .globl _create_creature_by_id
 .def _create_creature_by_id; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _create_creature_by_id] Instancia uma struct Pokemon completa na memoria a partir da SPECIES_TABLE e nivel
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _create_creature_by_id:
     push ebx
     push esi
@@ -440,6 +495,9 @@ _create_creature_by_id:
 # ------------------------------------------------------------------------------
 .globl _create_bearso
 .def _create_bearso; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _create_bearso] Fabrica de especie: instancia Bearso (inicial de Terra/Normal)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _create_bearso:
     push DWORD PTR [esp + 8]
     push 1
@@ -490,6 +548,9 @@ _create_trincaco:
 
 .globl _create_giralolo
 .def _create_giralolo; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _create_giralolo] Fabrica de especie: instancia Giralolo (Lendario da Caverna de Cristal)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _create_giralolo:
     push DWORD PTR [esp + 8]
     push 6
@@ -540,6 +601,9 @@ _create_richterino:
 
 .globl _create_sparkie
 .def _create_sparkie; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _create_sparkie] Fabrica de especie: instancia Sparkie (Eletrico)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _create_sparkie:
     push DWORD PTR [esp + 8]
     push 11
@@ -554,6 +618,9 @@ _create_sparkie:
 # ------------------------------------------------------------------------------
 .globl _calculate_damage_aoc
 .def _calculate_damage_aoc; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _calculate_damage_aoc] Formula de dano AOC: efetividade por shift (sal/sar), critico por mascara (and eax, 15) e variacao
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _calculate_damage_aoc:
     push ebx
     push esi
@@ -657,6 +724,9 @@ _calculate_damage_aoc:
 # ------------------------------------------------------------------------------
 .globl _add_xp
 .def _add_xp; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _add_xp] Soma experiencia apos vitoria, trata subida de nivel (level up) e recalcula HP/atributos
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _add_xp:
     mov edx, DWORD PTR [esp + 4]
     cmp DWORD PTR [edx + PKMN_LEVEL], MAX_LEVEL
@@ -696,6 +766,9 @@ _add_xp:
 # ------------------------------------------------------------------------------
 .globl _use_potion
 .def _use_potion; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _use_potion] Cura 40% do HP maximo usando aritmetica de ponto fixo (multiplicacao por 51 e shift >> 7)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _use_potion:
     mov edx, DWORD PTR [esp + 4]
     mov ecx, DWORD PTR [edx + PKMN_CURRENT_HP]
@@ -725,6 +798,9 @@ _use_potion:
 # ------------------------------------------------------------------------------
 .globl _use_revive
 .def _use_revive; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _use_revive] Revive Lolomon desmaiado restaurando 50% do HP maximo via deslocamento de bits (>> 1)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _use_revive:
     mov edx, DWORD PTR [esp + 4]
     cmp DWORD PTR [edx + PKMN_CURRENT_HP], 0
@@ -747,6 +823,9 @@ _use_revive:
 # ------------------------------------------------------------------------------
 .globl _can_capture_wild
 .def _can_capture_wild; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _can_capture_wild] Regra de captura sem divisao: checa HP < 25% fazendo HP * 4 < max_HP (shl ecx, 2)
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _can_capture_wild:
     mov edx, DWORD PTR [esp + 4]
     xor eax, eax
@@ -766,6 +845,9 @@ _can_capture_wild:
 # ------------------------------------------------------------------------------
 .globl _init_player_state
 .def _init_player_state; .scl 2; .type 32; .endef
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# [BLOCO: _init_player_state] Inicializa mochila, itens iniciais (Pokebolas/Pocoes/Revives) e time do jogador
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _init_player_state:
     push ebx
     push esi

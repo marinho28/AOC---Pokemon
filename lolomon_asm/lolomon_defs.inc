@@ -1,3 +1,10 @@
+# ==================== INDICE DE BLOCOS: lolomon_defs.inc ====================
+# Modulo: Constantes Compartilhadas, Enums, Offsets de Structs e BattleContext
+# Responsabilidade: Define o layout exato de memoria (bytes) de Pokemon, Move,
+#   PlayerState, SaveFileData, BattleContext (~16 KB) e constantes Win32/GDI+.
+#   Usado por todos os 8 arquivos .s via .include "lolomon_defs.inc".
+# ==================== FIM DO INDICE ====================
+
 # ==============================================================================
 # lolomon_defs.inc — Shared Constants, Enums, Struct Offsets & BattleContext
 # Target: mingw32 (32-bit IA-32, GNU as 2.28, .intel_syntax noprefix)
