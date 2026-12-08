@@ -100,14 +100,14 @@
 # ------------------------------------------------------------------------------
 # External Symbols — GDI+ Flat API (gdiplus.dll, stdcall)
 # ------------------------------------------------------------------------------
-.extern _GdiplusStartup@12
+.extern _GdiplusStartup@12               # inicializa a biblioteca 
 .extern _GdiplusShutdown@4
-.extern _GdipCreateBitmapFromFile@8
-.extern _GdipGetImageWidth@8
-.extern _GdipGetImageHeight@8
+.extern _GdipCreateBitmapFromFile@8      #carrega imagens do jogo 
+.extern _GdipGetImageWidth@8 
+.extern _GdipGetImageHeight@8   #quantidade de bytes passados pela pilha
 .extern _GdipBitmapLockBits@20
-.extern _GdipBitmapUnlockBits@8
-.extern _GdipDisposeImage@4
+.extern _GdipBitmapUnlockBits@8         # obter as dimensoes das imagens e acessar seus pixels 
+.extern _GdipDisposeImage@4             # funcoes seguem a convencao de stdcall 
 
 # ------------------------------------------------------------------------------
 # External Symbols — Game Modules
@@ -696,13 +696,14 @@ L_bg_p_gym:
 # [BLOCO: _load_png_to_hbitmap] Carregador de imagens PNG/JPG usando GDI+ Flat API (converte arquivo em HBITMAP Win32 com alpha)
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 _load_png_to_hbitmap:
-    push ebp
+    push ebp                
     mov ebp, esp
     push ebx
-    push esi
+    push esi            # preserva-se registradores e estabelece referencia a pilha  atarves dos EBPs
     push edi
-    sub esp, 912
+    sub esp, 912      # reservamos para armazenar os dados durante o carreg da imagem 
 
+    # utiliza-se offsets negativos em relacao ao epb e inicializa-se os ponteiros e as dimensoes c 0 
     mov DWORD PTR [ebp - 16], 0     # gpBitmap = NULL
     mov DWORD PTR [ebp - 20], 0     # w = 0
     mov DWORD PTR [ebp - 24], 0     # h = 0
