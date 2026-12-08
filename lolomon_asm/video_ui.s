@@ -732,11 +732,11 @@ _load_png_to_hbitmap:
     push CP_ACP
     call _MultiByteToWideChar@24
 
-    lea eax, [ebp - 16]
+    lea eax, [ebp - 16]      // alcula o endereço de uma variável local e armazena esse endereço em EAX.
+    push eax                // Coloca o endereço na pilha para ser utilizado como parâmetro de saída.
+    lea eax, [ebp - 908]         
     push eax
-    lea eax, [ebp - 908]
-    push eax
-    call _GdipCreateBitmapFromFile@8
+    call _GdipCreateBitmapFromFile@8     // rmazena o endereço de retorno na pilha e transfere a execução para a função externa.
     cmp eax, GP_STATUS_OK
     je L_png_loaded
 
