@@ -3455,7 +3455,7 @@ L_churr_ret:
 _render_attack_effect:
     push ebp
     mov ebp, esp
-    push ebx
+    push ebx                         #verifica-se se tem alguma animação ativa. caso contrario, encerra-se a funcao
     push esi
     push edi
     sub esp, 64
@@ -3471,9 +3471,9 @@ _render_attack_effect:
     mov ecx, 510
     mov edx, 22
     mov esi, 130
-    mov edi, 160
+    mov edi, 160                    # registrador eax armazena o identificador de efeito, e CMP e JE seleciona o bloco responsavel pela animacao correspondente
     cmp eax, BG_FIELD
-    jne L_rae_chk_for
+    jne L_rae_chk_for               # equivalente a logica switch-case em linguagem de alto nivel 
     mov ecx, 444
     mov edx, 63
     mov esi, 158
@@ -3631,13 +3631,14 @@ L_rae_ft2:
 L_rae_ft_ok:
     mov DWORD PTR [ebp - 52], eax
 
+    # utilizamos unidade de ponto flutuante x87 do processador 
     mov eax, DWORD PTR [ebp - 24]
     sub eax, DWORD PTR [ebp - 16]
     mov DWORD PTR [ebp - 56], eax
-    fild DWORD PTR [ebp - 56]
-    fmul DWORD PTR [ebp - 52]
-    fiadd DWORD PTR [ebp - 16]
-    fistp DWORD PTR [ebp - 32]      # cur_cx
+    fild DWORD PTR [ebp - 56]      # valores inteiros 
+    fmul DWORD PTR [ebp - 52]      # realizar a mult 
+    fiadd DWORD PTR [ebp - 16]     # somar a posicao inicial 
+    fistp DWORD PTR [ebp - 32]      # cur_cx    #converter o resultado em uma coordenada
 
     mov eax, DWORD PTR [ebp - 28]
     sub eax, DWORD PTR [ebp - 20]
@@ -3773,7 +3774,7 @@ L_rae_draw_frame:
     push DWORD PTR [ebp - 64]
     push DWORD PTR [ebp - 60]
     mov eax, DWORD PTR [ebp - 64]
-    sar eax, 1
+    sar eax, 1      # calcular a metade das dimensoes da imagem atraves do deslcoamento de bits 
     mov ecx, DWORD PTR [ebp - 36]
     sub ecx, eax
     push ecx
@@ -3845,6 +3846,9 @@ L_rce_pos_ok:
     mov DWORD PTR [ebp - 24], ecx   # enemy_cx
     mov DWORD PTR [ebp - 28], edx   # enemy_cy
 
+
+    #utiliza as instrucoes cmp e je para identificar a fase atual e direcionar a execucao p o bloco correspondente 
+    # arremesso - fpu x87 para calculos em ponto flutuante 
     mov esi, DWORD PTR [ebp + 8]    # hdc
     mov eax, DWORD PTR [_g_ctx + CTX_capture_phase]
 
@@ -3900,7 +3904,7 @@ L_rce_th_t_ok:
     fist DWORD PTR [ebp - 48]       # cur_ground_y
     fld DWORD PTR [ebp - 32]
     fmul DWORD PTR [L_f_314159265]
-    fsin
+    fsin         # trajetoria em arco 
     fmul DWORD PTR [L_f_85]
     fsubp st(1), st(0)
     fistp DWORD PTR [ebp - 44]      # cur_y
