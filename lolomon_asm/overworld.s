@@ -78,6 +78,11 @@ MAP_TITLE_TABLE:
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 # [BLOCO: CAVERNA_GRID] Mapa de colisao binario 20x15 da Caverna de Cristal (0=andavel, 1=parede/cristal)
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+# utiliza matris binaaria de 20 por 15, totalizando 300 posicoes 
+# cada regiao ossui um valor zero ou um, indicando se aquela regiao esta bloqueada ou nao 
+
+
 CAVERNA_GRID:
     .asciz "########################" # 00
     .asciz "########################" # 01
@@ -534,6 +539,11 @@ _is_tall_grass_tile:
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 # [BLOCO: _is_tile_walkable] Motor de colisao dos 10 mapas do jogo (verifica limites, obstaculos e grids de mapa)
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+# verifica se a posicao para a qual o jogador quer se movimentar e acessivel 
+#calcula se o deslocamento de uma posicao utilizando a coordenada Y pela largura da matriz somada a coordenada X
+
+
 _is_tile_walkable:
     push ebx
     push esi
@@ -2427,6 +2437,8 @@ _check_continuous_input:
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 # [BLOCO: _update_overworld_movement] Atualiza interpolacao de passo (andar/correr), animacao de caminhada e transicoes de mapa a 60 FPS
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# funcao responsavel pela atualizacao das coordenadas do personagem / interpolacao entre origem e destino 
+
 _update_overworld_movement:
     push ebx
     push esi
