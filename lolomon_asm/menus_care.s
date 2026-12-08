@@ -2213,6 +2213,10 @@ L_rlmm_done:
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 # [BLOCO: _render_overworld_menus] Despachante grafico de todos os 9 overlays/menus do Overworld
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+# utiliza o estado atual da interface para direcionar o fluxo de execucao ao bloco do codigo 
+# 9 overlays 
+
 _render_overworld_menus:
     push ebp
     mov ebp, esp
